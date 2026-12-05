@@ -64,9 +64,12 @@ describe('system generator', () => {
       }
   });
 
-  it('spaces planets for long-term stability and survives a few hundred orbits', () => {
-    for (const star of ['browndwarf', 'M', 'G', 'binary'] as StarPreset[])
+  // One test per star type, yielding between systems: a single minute-long synchronous test
+  // starves the test runner's worker messages on slow CI machines.
+  it.each(['browndwarf', 'M', 'G', 'binary'] as StarPreset[])('spaces planets around a %s star for long-term stability and survives a few hundred orbits', async (star) => {
+    {
       for (const seed of [11, 12, 13]) {
+        await new Promise((r) => setTimeout(r, 0));
         const sim = new Simulation();
         const sc = systemScenario({ seed, star, planets: 7, habitable: true, life: false, civilization: 'none', moons: false, belt: false });
         sim.loadScenario(sc);
@@ -83,7 +86,8 @@ describe('system generator', () => {
         expect(impacts, `${star}/${seed}`).toBe(0);
         expect(sim.bodies.length, `${star}/${seed}`).toBe(n0);
       }
-  });
+    }
+  }, 60_000);
 
   it('loads as a scenario and runs', () => {
     const sim = new Simulation();
