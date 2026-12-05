@@ -70,8 +70,6 @@ export class Starfield {
   };
   /** Faintest star the sky's own brightness lets through (magnitude; 99 in space or a dark sky). */
   private skyLimit = 99;
-  /** Hide the background Milky Way (inside a galaxy the sandbox draws itself). */
-  hideBand = false;
 
   constructor() {
     const rng = new Rng(20261102);
@@ -244,7 +242,7 @@ export class Starfield {
     (this.skyMat.uniforms.uCamRot.value as THREE.Matrix3).setFromMatrix4(camera.matrixWorld);
     const realistic = view.mode === 'realistic';
     this.group.visible = view.background !== 'black';
-    this.sky.visible = view.background === 'milkyway' && !this.hideBand;
+    this.sky.visible = view.background === 'milkyway';
     // The eye sees point sources by their total light, whatever the field of view: fully dark-
     // adapted it reaches about magnitude 6.5; every 10× less sensitivity (moonlight, twilight,
     // a bright planet in view) costs 2.5 magnitudes. Scale so that a star at the limit peaks

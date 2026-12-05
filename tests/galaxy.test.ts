@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { KPC, MYR, YEAR } from '../src/core/constants';
 import { V3 } from '../src/core/vec3';
 import { circularSpeed, haloMass, GALAXY_PRESETS } from '../src/physics/galaxy';
-import { circularVelocity, imfMass, makeGalaxyCore, starCluster } from '../src/sim/galaxyBuilder';
+import { BLACK_HOLES, circularVelocity, galacticYear, imfMass, isGalaxyCentre, makeBlackHole, makeGalaxyCore, populateGalaxy, starCluster } from '../src/sim/galaxyBuilder';
+import { niceGridStep } from '../src/render/grid';
+import { G, M_SUN } from '../src/core/constants';
 import { findScenario } from '../src/sim/scenarios';
 import { Simulation } from '../src/sim/simulation';
 import { loadSim, serializeSim } from '../src/sim/save';
@@ -68,7 +70,8 @@ describe('galaxies', () => {
     }
     const copy = new Simulation();
     loadSim(copy, serializeSim(sim));
-    expect(copy.bodies[0].galaxy?.v0).toBe(core.galaxy!.v0);
+    expect(core.galaxy).toBeNull();
+    expect(copy.bodies[0].mass).toBe(core.mass);
   });
 
   it('draws mostly small stars', () => {
@@ -85,5 +88,40 @@ describe('galaxies', () => {
     const p = new V3(8 * KPC, 0, 0);
     const v = circularVelocity(core, p, 0, new V3(0, 0, 1), Math.PI / 4);
     expect(Math.abs(v.clone().normalize().z)).toBeCloseTo(Math.SQRT1_2, 3);
+  });
+
+  it('holds a galaxy with a black hole’s mass alone (Keplerian, no halo)', () => {
+    const k = BLACK_HOLES.find((b) => b.id === 'galbh')!;
+    const bh = makeBlackHole(k.mass, 'Galactic black hole');
+    expect(bh.galaxy).toBeNull();
+    expect(isGalaxyCentre(bh)).toBe(true);
+    expect(isGalaxyCentre(makeBlackHole(10))).toBe(false);
+    // 10¹¹ M☉ at 8 kpc: ~230 km/s, ~210 Myr per orbit, as the card says.
+    expect(circularSpeed(bh, 8 * KPC) / 1e3).toBeCloseTo(Math.sqrt((G * 1e11 * M_SUN) / (8 * KPC)) / 1e3, 6);
+    expect(circularSpeed(bh, 8 * KPC) / 1e3).toBeGreaterThan(220);
+    expect(galacticYear(bh, 8 * KPC) / 1e6).toBeGreaterThan(195);
+    expect(galacticYear(bh, 8 * KPC) / 1e6).toBeLessThan(225);
+    const sim = new Simulation();
+    sim.settings.civilizations = false;
+    sim.loadScenario(findScenario('galaxybuild'));
+    const core = sim.bodies[0];
+    const stars = populateGalaxy(core, 30, 4);
+    expect(stars.length).toBe(30);
+    for (const s of stars) sim.addBody(s);
+    for (const s of stars) {
+      const r = V3.sub(s.pos, core.pos).len();
+      expect(r).toBeLessThan(40 * KPC);
+      expect(Math.abs(V3.sub(s.vel, core.vel).len() / circularSpeed(core, r) - 1)).toBeLessThan(0.2);
+      expect(sim.primaryOf(s)).toBe(core);
+    }
+  });
+
+  it('spaces the scale grid in round numbers of a fitting unit', () => {
+    expect(niceGridStep(2.2 * KPC).label).toBe('2 kpc');
+    expect(niceGridStep(4 * KPC).label).toBe('5 kpc');
+    expect(niceGridStep(1.2e11).label).toBe('1 AU');
+    expect(niceGridStep(30 * 3.0857e16).label).toBe('20 pc (65 ly)');
+    expect(niceGridStep(3e7).label).toBe('20,000 km');
+    expect(niceGridStep(3 * KPC).step).toBeCloseTo(2 * KPC, -10);
   });
 });

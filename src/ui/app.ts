@@ -2,7 +2,7 @@ import { AU, DAY, G, HOUR, KPC, KYR, L_SUN, M_EARTH, M_JUP, M_SUN, MINUTE, MYR, 
 import { clamp } from '../core/math';
 import { V3 } from '../core/vec3';
 import { circularSpeed, gravMass, GALAXY_PRESETS, haloTotal } from '../physics/galaxy';
-import { dominantAttractor, circularVelocity, galacticYear, makeGalaxyCore, populateGalaxy, randomStar, starCluster } from '../sim/galaxyBuilder';
+import { BLACK_HOLES, dominantAttractor, circularVelocity, galacticYear, galaxyLayout, isGalaxyCentre, makeBlackHole, makeGalaxyCore, populateGalaxy, randomStar, referenceNormal, starCluster } from '../sim/galaxyBuilder';
 import { Rng } from '../core/rng';
 import { displaySettings, fmtDate, fmtDistance, fmtDuration, fmtMass, fmtPct, fmtPpm, fmtPressure, fmtRadius, fmtRate, fmtTemp, sig } from '../core/format';
 import type { Body } from '../physics/body';
@@ -26,7 +26,7 @@ import { CHALLENGES, updateChallenge, type ChallengeState } from '../sim/challen
 import { deleteSlot, listSlots, loadSim, loadSlot, saveSlot, serializeSim } from '../sim/save';
 import type { Simulation } from '../sim/simulation';
 import type { Renderer } from '../render/renderer';
-import { LAYERS, setView, view, type LayerId } from '../render/viewSettings';
+import { LAYERS, setView, view, type LayerId, viewEvents } from '../render/viewSettings';
 import { drawChart, drawRotationCurve } from './charts';
 import { clear, h, kv, section, slider } from './dom';
 import { ClimateMap } from './map';
@@ -49,6 +49,7 @@ let seedCounter = Math.floor(Math.random() * 1e6);
 const seed = () => ++seedCounter;
 
 const TEMPLATES: Template[] = [
+  ...BLACK_HOLES.map((k): Template => ({ id: `bh-${k.id}`, label: k.card, group: 'Galaxy', color: 'radial-gradient(#000 38%,#b9a8ff 50%,#3a2f6b 62%,#000 74%)', make: () => makeBlackHole(k.mass, k.label, k.text), tip: `${k.label}: ${k.text}` })),
   ...(['milkyway', 'dwarf', 'elliptical'] as const).map(
     (k): Template => ({ id: `gal-${k}`, label: GALAXY_PRESETS[k].label, group: 'Galaxy', color: k === 'elliptical' ? 'radial-gradient(#fff3d6,#c9925a)' : k === 'dwarf' ? 'radial-gradient(#e6efff,#6f8fd8)' : 'conic-gradient(#e8ddff,#7b8cff,#e8ddff,#7b8cff,#e8ddff)', make: () => makeGalaxyCore(k, seed()), tip: GALAXY_PRESETS[k].text }),
   ),
@@ -242,7 +243,7 @@ export class App {
     const layerSel = h('select', { title: 'Data layer on planets and the map' }) as HTMLSelectElement;
     for (const l of LAYERS) layerSel.appendChild(h('option', { value: l.id }, l.label));
     layerSel.addEventListener('change', () => setView('layer', layerSel.value as LayerId));
-    const toggle = (label: string, key: 'orbits' | 'labels' | 'markers' | 'hz' | 'wind' | 'clouds' | 'bloom', title: string) => {
+    const toggle = (label: string, key: 'orbits' | 'labels' | 'markers' | 'hz' | 'grid' | 'wind' | 'clouds' | 'bloom', title: string) => {
       const b = h('button', { title }, label) as HTMLButtonElement;
       const sync = () => b.setAttribute('aria-pressed', String(view[key]));
       b.addEventListener('click', () => {
@@ -250,6 +251,8 @@ export class App {
         sync();
       });
       sync();
+      // Keys (O, N, G) and scenarios change these too.
+      viewEvents.on('changed', (k) => k === key && sync());
       return b;
     };
     const modeBtn = h('button', { title: 'Realistic: physical brightness with eye adaptation. Enhanced: everything visible.' }) as HTMLButtonElement;
@@ -288,7 +291,7 @@ export class App {
         'div',
         { class: 'viewbar panel' },
         h('div', { class: 'row wrap' }, modeBtn, bgSel, qSel),
-        h('div', { class: 'row wrap' }, toggle('Orbits', 'orbits', 'Orbit paths (O)'), toggle('Labels', 'labels', 'Names (N)'), toggle('Dots', 'markers', 'Dots marking bodies too small to see'), toggle('HZ', 'hz', 'Habitable zones'), toggle('Wind', 'wind', 'Wind particles (W in orbit view)'), toggle('Clouds', 'clouds', 'Cloud layers'), toggle('Bloom', 'bloom', 'Glare/bloom')),
+        h('div', { class: 'row wrap' }, toggle('Orbits', 'orbits', 'Orbit paths (O)'), toggle('Labels', 'labels', 'Names (N)'), toggle('Dots', 'markers', 'Dots marking bodies too small to see'), toggle('HZ', 'hz', 'Habitable zones'), toggle('Grid', 'grid', 'Scale grid on the orbital plane, spaced to the zoom (G)'), toggle('Wind', 'wind', 'Wind particles (W in orbit view)'), toggle('Clouds', 'clouds', 'Cloud layers'), toggle('Bloom', 'bloom', 'Glare/bloom')),
         h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Layer'), layerSel, h('button', { onclick: () => this.mapPanel.classList.toggle('hidden'), title: 'Climate map (M)' }, '🗺 Map')),
       ),
     );
@@ -309,6 +312,8 @@ export class App {
 
   loadScenario(sc: Scenario): void {
     this.sim.loadScenario(sc);
+    // Galaxies span kiloparsecs: show the scale grid there.
+    if (sc.id.startsWith('galaxy')) setView('grid', true);
     this.selectedId = this.sim.focusId;
     const f = this.sim.focus();
     if (f) this.r.cam.focus(f, { instant: true });
@@ -404,6 +409,7 @@ export class App {
       else if (k === 'm') this.mapPanel.classList.toggle('hidden');
       else if (k === 'o') setView('orbits', !view.orbits);
       else if (k === 'n') setView('labels', !view.labels);
+      else if (k === 'g') setView('grid', !view.grid);
       else if (k === 'v') setView('mode', view.mode === 'realistic' ? 'enhanced' : 'realistic');
       else if (k === 'escape') this.disarm();
       else if (this.armed && (k === '[' || k === ']')) this.setPlace({ elev: clamp(this.placeOpts.elev + (k === ']' ? 5 : -5), -75, 75) });
@@ -432,7 +438,7 @@ export class App {
   /** Normal of the reference plane: a galactic core's disc, otherwise the ecliptic. */
   private refNormal(): V3 {
     const f = this.sim.focus();
-    return f?.galaxy ? f.spinAxis.clone().normalize() : new V3(0, 0, 1);
+    return referenceNormal(f);
   }
 
   /**
@@ -512,20 +518,20 @@ export class App {
   private fillGalaxy(): void {
     const sel = this.selected();
     const focus = this.sim.focus();
-    let core: Body | null = sel?.galaxy ? sel : focus?.galaxy ? focus : null;
-    const cores = this.sim.bodies.filter((b) => b.galaxy);
+    let core: Body | null = sel && isGalaxyCentre(sel) ? sel : focus && isGalaxyCentre(focus) ? focus : null;
+    const cores = this.sim.bodies.filter((b) => isGalaxyCentre(b));
     if (!core && cores.length) {
       const cam = this.r.cam.pos;
       core = cores.reduce((a, b) => (a.pos.distTo(cam) < b.pos.distTo(cam) ? a : b));
     }
     if (!core) {
-      this.toast('Place a galaxy core first (Galaxy cards), then fill it with stars.', 'warn');
+      this.toast('Place a big black hole or a galaxy core first (Galaxy cards), then fill it with stars.', 'warn');
       return;
     }
     const stars = populateGalaxy(core, 60, seed());
     for (const s of stars) this.sim.addBody(s);
-    const g = core.galaxy!;
-    const r = Math.min(8.2 * KPC, 0.5 * g.rt);
+    const g = galaxyLayout(core);
+    const r = Math.min(8.2 * KPC, 0.2 * g.rt);
     this.toast(`${stars.length} stars added to ${core.name}${g.type === 'spiral' ? ' along its spiral arms' : ''}. One orbit ${sig(r / KPC, 2)} kpc out takes ${sig(galacticYear(core, r) / 1e6, 3)} million years.`, 'success', core.id);
   }
 
@@ -665,8 +671,9 @@ export class App {
       }
     const best = this.attractorAt(p, b.mass);
     // Reference axis for orbits: a galactic core's disc, otherwise the ecliptic pole.
-    const axis = best?.galaxy ? best.spinAxis : new V3(0, 0, 1);
-    if (b.galaxy) {
+    const axis = best && isGalaxyCentre(best) ? best.spinAxis : new V3(0, 0, 1);
+    const centre = isGalaxyCentre(b);
+    if (centre) {
       // A galaxy's disc is tilted by the orbit-tilt setting (about the screen's horizontal).
       const side = V3.perpendicular(this.r.viewDir()).normalize();
       b.setSpinAxis(V3.rotate(new V3(0, 0, 1), side, tilt));
@@ -674,7 +681,7 @@ export class App {
     if (best) {
       if (launch) b.vel.copy(best.vel).add(launch.vel);
       else b.vel.copy(circularVelocity(best, p, b.mass, axis, tilt));
-      if (!b.galaxy) {
+      if (!centre) {
         const orbitN = V3.sub(p, best.pos).cross(V3.sub(b.vel, best.vel)).normalize();
         if (b.tidallyLocked) b.setSpinAxis(orbitN.len() > 0 ? orbitN : new V3(0, 0, 1));
         else b.setSpinAxis(V3.rotate(orbitN.len() > 0 ? orbitN : new V3(0, 0, 1), V3.perpendicular(orbitN).normalize(), (Math.random() * 30 * Math.PI) / 180));
@@ -687,7 +694,10 @@ export class App {
     this.select(b.id);
     const lifted = !launch && g && g.base.distTo(g.p) > 1 ? (V3.sub(g.p, g.base).dot(g.normal) > 0 ? ' above the plane' : ' below the plane') : '';
     this.toast(`${b.name} ${launch ? 'launched' : 'added'}${lifted}${best ? (launch ? ` near ${best.name}` : ` orbiting ${best.name}`) : ''}.`, 'success', b.id);
-    if (b.galaxy) this.toast(`Fill it with stars (✦ Fill galaxy), or place stars and clusters by hand: they orbit at ${sig(circularSpeed(b, b.galaxy.rt * 0.2) / 1e3, 3)} km/s.`, 'info', b.id);
+    if (centre) {
+      const r = galaxyLayout(b).rt * 0.2;
+      this.toast(`Fill it with stars (✦ Fill galaxy), or place stars and clusters by hand: ${fmtDistance(r)} out they orbit at ${sig(circularSpeed(b, r) / 1e3, 3)} km/s.`, 'info', b.id);
+    }
     if (!keepArmed) this.disarm();
   }
 
@@ -760,6 +770,7 @@ export class App {
     clear(this.badgesEl);
     this.badgesEl.appendChild(h('span', { class: 'badge', title: 'Gravity integrator' }, sim.mode === 'nbody' ? 'N-body' : 'Kepler'));
     if (tier) this.badgesEl.appendChild(h('span', { class: `badge ${tier === 'weather' ? 'good' : tier === 'simple' ? 'warn' : ''}`, title: 'Climate model tier for the focused world (faster time → simpler physics)' }, tier === 'weather' ? 'Weather' : tier === 'seasonal' ? 'Seasonal' : 'Simple climate'));
+    if (this.r.grid.label) this.badgesEl.appendChild(h('span', { class: 'badge', title: 'Spacing of the scale grid (G toggles)' }, `▦ ${this.r.grid.label}`));
     this.badgesEl.appendChild(h('span', { class: 'badge muted' }, `${Math.round(this.r.fps)} fps`));
     // Inspector.
     if (this.selectedId === null || !this.selected()) this.selectedId = sim.focusId;
@@ -936,7 +947,7 @@ export class App {
     if (b.climate instanceof TerrestrialClimate && b.climate.driftMyr > 1) rows.push(['Continental drift', `${b.climate.driftMyr.toFixed(0)} Myr of plate motion`]);
     el.appendChild(kv(rows));
     if (b.description) el.appendChild(h('p', { class: 'muted', style: 'margin:10px 0 0;line-height:1.4' }, b.description));
-    if (b.galaxy) this.galaxyInfo(el, b);
+    if (isGalaxyCentre(b)) this.galaxyInfo(el, b);
     const c = b.climate;
     if (c instanceof TerrestrialClimate) {
       const s = c.stats;
@@ -958,35 +969,57 @@ export class App {
     }
   }
 
-  /** A galactic core: its smooth mass, its stars, and its rotation curve. */
+  /** A galaxy's centre: its mass (with or without a dark halo), its stars, and its rotation curve. */
   private galaxyInfo(el: HTMLElement, b: Body): void {
-    const g = b.galaxy!;
+    const g = b.galaxy;
+    const lay = galaxyLayout(b);
     const members = this.sim.bodies.filter((o) => o !== b && o.isStarLike && this.sim.primaryOf(o) === b);
     const planets = this.sim.bodies.filter((o) => !o.isStarLike && members.some((s) => this.sim.primaryOf(o) === s));
+    const rRef = g ? Math.min(8.2 * KPC, 0.5 * g.rt) : 0.2 * lay.rt;
+    const placed: [string, string] = ['Stars placed', `${members.length}${planets.length ? ` (${planets.length} with planets around them)` : ''}`];
     el.appendChild(section('Galaxy'));
     el.appendChild(
-      kv([
-        ['Type', g.type === 'spiral' ? `spiral, ${g.arms} arms` : g.type === 'dwarf' ? 'dwarf irregular' : 'giant elliptical'],
-        ['Black hole', fmtMass(b.mass)],
-        ['Bulge + disc + dark halo', fmtMass(haloTotal(g))],
-        ['Size (halo edge)', fmtDistance(g.rt)],
-        ['Rotation speed', `${sig(g.v0 / 1e3, 3)} km/s (flat beyond ${fmtDistance(2 * g.rc)})`],
-        ['Galactic year', `${sig(galacticYear(b, Math.min(8.2 * KPC, 0.5 * g.rt)) / 1e6, 3)} Myr at ${fmtDistance(Math.min(8.2 * KPC, 0.5 * g.rt))}`],
-        ['Stars placed', `${members.length}${planets.length ? ` (${planets.length} with planets around them)` : ''}`],
-      ]),
+      kv(
+        g
+          ? [
+              ['Type', g.type === 'spiral' ? `spiral, ${g.arms} arms` : g.type === 'dwarf' ? 'dwarf irregular' : 'giant elliptical'],
+              ['Black hole', fmtMass(b.mass)],
+              ['Bulge + disc + dark halo', fmtMass(haloTotal(g))],
+              ['Size (halo edge)', fmtDistance(g.rt)],
+              ['Rotation speed', `${sig(g.v0 / 1e3, 3)} km/s (flat beyond ${fmtDistance(2 * g.rc)})`],
+              ['Galactic year', `${sig(galacticYear(b, rRef) / 1e6, 3)} Myr at ${fmtDistance(rRef)}`],
+              placed,
+            ]
+          : [
+              ['Gravity', 'the black hole’s mass alone'],
+              ['Disc when filled', `${fmtDistance(lay.rt / 4)} across`],
+              ['Orbital speed', `${sig(circularSpeed(b, rRef) / 1e3, 3)} km/s at ${fmtDistance(rRef)}`],
+              ['Galactic year', `${sig(galacticYear(b, rRef) / 1e6, 3)} Myr at ${fmtDistance(rRef)}`],
+              placed,
+            ],
+      ),
     );
     const cv = h('canvas', { class: 'chart', style: 'height:130px' }) as HTMLCanvasElement;
     el.appendChild(cv);
-    el.appendChild(h('p', { class: 'muted', style: 'margin:6px 0 0;font-size:12px;line-height:1.4' }, 'Rotation curve: orbital speed against distance. With the black hole alone (dashed) speeds would fall off; the bulge, disc and dark halo keep them flat, as observed. Dots are your stars.'));
-    const r1 = g.rt * 0.6;
+    el.appendChild(
+      h(
+        'p',
+        { class: 'muted', style: 'margin:6px 0 0;font-size:12px;line-height:1.4' },
+        g
+          ? 'Rotation curve: orbital speed against distance. With the black hole alone (dashed) speeds would fall off; the bulge, disc and dark halo keep them flat, as observed. Dots are your stars.'
+          : 'Rotation curve: orbital speed against distance. With only the black hole’s mass, speeds fall off farther out, like the planets around the Sun (real galaxies stay flat: dark matter). Dots are your stars.',
+      ),
+    );
+    const r1 = lay.rt * 0.6;
     const curve = Array.from({ length: 80 }, (_, i) => {
       const r = (r1 * (i + 1)) / 80;
       return { r: r / KPC, v: circularSpeed(b, r) / 1e3, vBH: Math.sqrt((G * b.mass) / r) / 1e3 };
     });
     const stars = members.map((s) => ({ r: s.pos.distTo(b.pos) / KPC, v: V3.sub(s.vel, b.vel).len() / 1e3 }));
+    const draw = () => drawRotationCurve(cv, curve, stars, 'kpc', !!g);
     // The overview is rebuilt every few frames: draw now (it is in the page), not on a later frame.
-    if (cv.isConnected) drawRotationCurve(cv, curve, stars, 'kpc');
-    else requestAnimationFrame(() => drawRotationCurve(cv, curve, stars, 'kpc'));
+    if (cv.isConnected) draw();
+    else requestAnimationFrame(draw);
   }
 
   private starTab(el: HTMLElement, b: Body): void {
@@ -1432,13 +1465,15 @@ export class App {
     }
     body.appendChild(section('Physical'));
     body.appendChild(
-      logS('Mass', b.mass, 1e15, 100 * M_SUN, fmtMass, (m) => {
+      logS('Mass', b.mass, 1e15, b.kind === 'blackHole' ? 1e13 * M_SUN : 100 * M_SUN, fmtMass, (m) => {
         b.mass = m;
         if (b.star && b.star.model === 'track') b.star.initialMass = m;
         sim.bodyChanged(b);
         this.lastSelected = -1;
       }),
     );
+    if (isGalaxyCentre(b))
+      body.appendChild(h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => this.fillGalaxy(), title: 'A spiral disc of stars sized from the mass, each on a circular orbit' }, '✦ Add 60 stars around it')));
     if (!b.isStarLike) {
       body.appendChild(
         slider('Day length (h)', {
@@ -2097,7 +2132,7 @@ export class App {
           h('kbd', null, ', .'), h('span', null, 'Slower / faster'),
           h('kbd', null, 'V'), h('span', null, 'Realistic ↔ Enhanced brightness'),
           h('kbd', null, 'M'), h('span', null, 'Climate map (click it to place a weather station)'),
-          h('kbd', null, 'O / N'), h('span', null, 'Toggle orbits / names'),
+          h('kbd', null, 'O / N / G'), h('span', null, 'Toggle orbits / names / scale grid (its spacing shows at the bottom, e.g. ▦ 2 kpc)'),
           h('kbd', null, 'Del'), h('span', null, 'Delete the selected body'),
           h('kbd', null, 'Esc'), h('span', null, 'Cancel a placement tool'),
           h('kbd', null, '[ ] / Shift+wheel'), h('span', null, 'While placing: lift the point above or below the plane'),
@@ -2109,8 +2144,8 @@ export class App {
         ),
         section('Ideas'),
         h('ul', { class: 'muted', style: 'line-height:1.6;padding-left:18px' },
-          h('li', null, 'Load Build a galaxy: fill it with stars (✦), spray clusters above and below the disc, then double-click a star and give it planets. Run a million years per second and watch the arms turn.'),
-          h('li', null, 'Place a dwarf galaxy core near a spiral, or drag-launch a second spiral at the first: galaxies orbit and collide like everything else.'),
+          h('li', null, 'Load Build a galaxy — just a black hole with a galaxy’s mass: fill it with stars (✦), spray clusters above and below the disc, then double-click a star and give it planets. Read distances off the grid (G).'),
+          h('li', null, 'Compare a galaxy-mass black hole (speeds fall off with distance) with a spiral galaxy core (dark matter keeps them flat) on the rotation curve in Overview. Drag-launch one galaxy at another: they orbit and collide like everything else.'),
           h('li', null, 'Push Earth toward the Sun (Edit → orbit) and watch the oceans boil away.'),
           h('li', null, 'Add CO₂ and engineered gases to Mars, then speed time up.'),
           h('li', null, 'Fire a 10 km asteroid at Earth: crater, fireball, impact winter.'),

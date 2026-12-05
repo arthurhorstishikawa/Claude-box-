@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { V3 } from '../core/vec3';
 import type { Body } from '../physics/body';
+import { galaxyLayout, isGalaxyCentre } from '../sim/galaxyBuilder';
 import { toThree } from './units';
 
 export type CamMode = 'orbit' | 'surface';
@@ -51,8 +52,8 @@ export class CameraController {
     this.target = b;
     this.mode = 'orbit';
     const k = b.isStarLike ? 5 : b.isGiant ? 3.2 : 3.6;
-    // A galactic core: frame the whole galaxy, not the black hole.
-    this.dist = opts.dist ?? (b.galaxy ? b.galaxy.rt * 1.6 : Math.max(b.radius * k, 2e3));
+    // A galaxy's centre: frame the whole galaxy (the disc its stars fill), not the black hole.
+    this.dist = opts.dist ?? (isGalaxyCentre(b) ? galaxyLayout(b).rt * (b.galaxy ? 1.6 : 1.2) : Math.max(b.radius * k, 2e3));
     if (!opts.instant) this.trans = { from, fromQ, t: 0, dur: 1.6 };
     else this.trans = null;
   }

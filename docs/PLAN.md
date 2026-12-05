@@ -76,6 +76,9 @@ and issue commands.
   random planes for ellipticals and dwarfs), each on a circular orbit plus a few percent of
   random motion. Positions are doubles, so a planet 1 AU from a star 8 kpc out keeps ~30 km
   absolute precision, and its climate runs as anywhere else.
+  Mass-only galaxy centres are plain black holes (4.3×10⁶, 6.5×10⁹, 10¹¹, 10¹² M☉) with no halo:
+  orbits around them are Keplerian. Any black hole of ≥ 10⁵ M☉ can be filled with stars, in a
+  spiral disc whose size scales as √M (40 kpc to the edge for 10¹¹ M☉, Rd ≈ 4.4 kpc).
 * **3D placement.** Clicks intersect the reference plane through the focus (a core's disc, else
   the ecliptic), optionally lifted by an elevation angle, or a camera-facing plane through the
   focus; circular orbits are built in the plane through the attractor that contains the point
@@ -271,16 +274,10 @@ and the generated hypsometry. Any world's terrain can be re-rolled from the insp
 * Data layers on the globe and a 2D map: temperature, precipitation, clouds, wind, pressure
   (isobars), ice, biomes, habitability, insolation, elevation.
 
-* **Galaxy light.** The unresolved stars of a galactic core are drawn on a back-faced sphere
-  (0.55 rt) so the volume is covered from outside and from within. Each pixel ray-marches the
-  slab |z| < 5h of an exponential disc (Rd ≈ rt/9, h ≈ 0.006 rt for spirals) with logarithmic
-  arms (cos^3 of the arm phase, pitch from the preset), star-forming knots from noise strung
-  along the arms, and a thinner dust layer concentrated on the arms' inner edges that absorbs
-  light behind it (edge-on, a dark mid-plane lane). The bulge or elliptical body is an analytic
-  oblate Sérsic (n = 2) profile at the ray's closest approach, dimmed by half the dust optical
-  depth. The arm pattern turns at about a quarter of the stars' angular speed (a density wave),
-  so stars drift through the arms. Inside a galaxy, its own band replaces the background
-  Milky Way.
+* **Scale grid.** Lines on the reference plane through the focus (a galaxy centre's disc, else
+  the ecliptic), 12 spacings either side, fading toward the rim; the spacing is the 1-2-5 step
+  nearest a seventh of the camera distance, in km below 0.05 AU, AU below 0.1 pc, then pc, kpc
+  and Mpc.
 
 ## 6. Gameplay
 

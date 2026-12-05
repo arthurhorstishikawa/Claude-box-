@@ -69,16 +69,18 @@ civilization industrialize — and watch the climate respond.
   that the climate comes out the same whether time runs slowly or fast.
 - **Tides and giant impacts**: tides heat Io, lock close-in worlds, push the Moon outward by
   centimetres a year and lengthen the day; a glancing planet-sized impact leaves a moon behind.
-- **Build galaxies by hand**: place a galactic core — a supermassive black hole carrying the
-  gravity of its bulge, disc and dark-matter halo (spiral, dwarf or giant elliptical) — then add
-  stars one by one, spray star clusters, or fill the spiral arms in one click; double-click any
-  star and give it planets, which keep their climates while riding a 230-million-year galactic
-  orbit. Stars follow the real mix of masses (mostly red dwarfs). The core's Overview shows the
-  galaxy's rotation curve with your stars on it, flat where the black hole alone would let it
-  fall. Each galaxy glows with its unresolved starlight — ray-marched disc, spiral arms with
-  pink star-forming knots, dust lanes (dark across an edge-on bulge) and a slowly turning
-  density-wave pattern — and becomes a band across the sky from inside. Galaxies attract each
-  other: launch one at another.
+- **Build galaxies by hand**: start from a black hole whose own mass holds the galaxy
+  together — supermassive (Sgr A*-like), ultramassive (M87*-like), or one with the mass of a
+  whole galaxy (10¹¹ or 10¹² M☉) — or from a galactic core whose black hole also carries the
+  gravity of a bulge, disc and dark-matter halo (spiral, dwarf or giant elliptical). Then add
+  stars one by one, spray star clusters, or fill a spiral disc in one click; double-click any
+  star and give it planets, which keep their climates while riding a 200-million-year galactic
+  orbit. Stars follow the real mix of masses (mostly red dwarfs). The Overview shows the
+  rotation curve with your stars on it: falling off around a bare black hole, flat where dark
+  matter holds it up. Galaxies attract each other: launch one at another.
+- **Scale grid** (`G`, or *Grid* in the view panel): a grid on the orbital plane through the
+  focus whose spacing follows the zoom in round numbers (km, AU, pc, kpc, Mpc); the current
+  spacing shows at the bottom (▦ 2 kpc). It switches on in the galaxy scenarios.
 - **Place in 3D**: with a toolbox item armed, a bar lifts the point above or below the plane
   (`[` `]` or Shift + wheel), tilts the orbit out of the plane (`{` `}`), or switches to the plane
   facing the camera (`P`) so you can put bodies anywhere by turning the view. A ghost marker with a

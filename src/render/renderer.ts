@@ -9,6 +9,7 @@ import { AU, G, S_EARTH } from '../core/constants';
 import { clamp, smoothstep } from '../core/math';
 import { V3 } from '../core/vec3';
 import { circularSpeed, gravMass } from '../physics/galaxy';
+import { referenceNormal } from '../sim/galaxyBuilder';
 import type { Body } from '../physics/body';
 import { orbitFromState, orbitPoints } from '../physics/orbits';
 import { blackbodyRGB } from '../stars/blackbody';
@@ -18,8 +19,8 @@ import type { Simulation } from '../sim/simulation';
 import { CameraController } from './camera';
 import { EyeAdaptation } from './exposure';
 import { GroundWeather } from './fx';
+import { ScaleGrid } from './grid';
 import { Starfield } from './starfield';
-import { GalaxyGlow } from './galaxyView';
 import { makeNoise3D } from './textures';
 import { fromThree, rel, toThree } from './units';
 import { BodyView, GiantView, RockyView, StarView, type FrameCtx, type LightSrc } from './views';
@@ -58,6 +59,8 @@ export class Renderer {
   private orbitGroup = new THREE.Group();
   private orbitLines = new Map<number, THREE.Line>();
   private markers: THREE.Points;
+  /** Reference grid on the orbital plane through the focus, for reading off distances. */
+  readonly grid = new ScaleGrid();
   private markerMat: THREE.PointsMaterial;
   private hzGroup = new THREE.Group();
   private effects: Effect[] = [];
@@ -135,6 +138,7 @@ export class Renderer {
     this.markers.frustumCulled = false;
     this.markers.renderOrder = 10;
     this.overlay.add(this.markers);
+    this.overlay.add(this.grid.object);
     this.labelsEl = document.createElement('div');
     this.labelsEl.className = 'labels';
     overlay.appendChild(this.labelsEl);
@@ -212,36 +216,6 @@ export class Renderer {
     this.resize();
     // Give the new size time to show its frame rate.
     this.frameMs = 22;
-  }
-
-  private galaxies = new Map<number, GalaxyGlow>();
-  /**
-   * The diffuse light of every galactic core. A built galaxy stands in for our own, so the
-   * background Milky Way band is hidden whenever one exists (inside it, its own glow is the band).
-   */
-  private updateGalaxies(camPos: V3, simTime: number): void {
-    let any = false;
-    const seen = new Set<number>();
-    for (const b of this.sim.bodies) {
-      if (!b.galaxy) continue;
-      seen.add(b.id);
-      let g = this.galaxies.get(b.id);
-      if (!g) {
-        g = new GalaxyGlow(b);
-        this.galaxies.set(b.id, g);
-        this.scene.add(g.mesh);
-      }
-      rel(b.pos, camPos, g.mesh.position);
-      g.update(camPos, simTime, view.mode === 'realistic', this.eye.exposure);
-      any = true;
-    }
-    for (const [id, g] of this.galaxies)
-      if (!seen.has(id)) {
-        this.scene.remove(g.mesh);
-        g.dispose();
-        this.galaxies.delete(id);
-      }
-    this.starfield.hideBand = any;
   }
 
   /** Tell the starfield about the air the camera is looking out through (if any). */
@@ -367,7 +341,6 @@ export class Renderer {
       if (v.group.visible) v.update(ctx);
     }
     for (const id of [...this.views.keys()]) if (!alive.has(id)) this.removeView({ id } as Body);
-    this.updateGalaxies(camPos, sim.time);
     // Near/far planes from the closest surface.
     let near = Infinity;
     for (const b of sim.bodies) near = Math.min(near, camPos.distTo(b.pos) - b.radius * 1.05);
@@ -377,6 +350,7 @@ export class Renderer {
     this.starfield.update(this.eye.exposure, this.renderer.getPixelRatio(), this.canvas.clientHeight, this.cam.camera, this.eye.starExposure);
     this.updateOrbits(camPos);
     this.updateMarkers(camPos);
+    this.grid.update(camPos, focus ? focus.pos : null, referenceNormal(focus), view.grid && this.cam.mode !== 'surface');
     this.updateHZ(camPos, lights);
     this.updateVoyages(camPos);
     this.updatePreview(camPos);

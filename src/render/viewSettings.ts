@@ -14,6 +14,8 @@ export interface ViewSettings {
   /** Dots marking where planets and other bodies are when they are too small to see. */
   markers: boolean;
   hz: boolean;
+  /** Reference grid on the orbital plane, spaced to the zoom, for judging distances. */
+  grid: boolean;
   wind: boolean;
   clouds: boolean;
   layer: LayerId;
@@ -36,6 +38,7 @@ export const view: ViewSettings = {
   labels: true,
   markers: true,
   hz: false,
+  grid: false,
   wind: false,
   clouds: true,
   layer: 'true',

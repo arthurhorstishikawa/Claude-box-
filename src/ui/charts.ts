@@ -61,7 +61,7 @@ export function drawChart(canvas: HTMLCanvasElement, t: number[], ys: { values: 
  * A galaxy's rotation curve: circular speed against radius (line) with the measured speeds of
  * the stars around it (dots) — the classic plot that revealed dark matter.
  */
-export function drawRotationCurve(canvas: HTMLCanvasElement, curve: { r: number; v: number; vBH: number }[], stars: { r: number; v: number }[], rUnit: string): void {
+export function drawRotationCurve(canvas: HTMLCanvasElement, curve: { r: number; v: number; vBH: number }[], stars: { r: number; v: number }[], rUnit: string, halo = true): void {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const W = canvas.clientWidth || 300;
   const H = canvas.clientHeight || 130;
@@ -100,8 +100,8 @@ export function drawRotationCurve(canvas: HTMLCanvasElement, curve: { r: number;
     ctx.stroke();
     ctx.setLineDash([]);
   };
-  line('vBH', 'rgba(255,170,120,0.8)', [4, 3]);
-  line('v', '#8bd8ff', []);
+  line('vBH', 'rgba(255,170,120,0.8)', halo ? [4, 3] : []);
+  if (halo) line('v', '#8bd8ff', []);
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   for (const s of stars) if (s.r <= r1) {
     ctx.beginPath();
@@ -110,6 +110,11 @@ export function drawRotationCurve(canvas: HTMLCanvasElement, curve: { r: number;
   }
   // Legend in the empty middle band, clear of the flat curve above and the Keplerian one below.
   const ly = Y(v1 * 0.55);
+  ctx.fillStyle = 'rgba(255,170,120,0.9)';
+  if (!halo) {
+    ctx.fillText('— black hole only', W - R - 110, ly);
+    return;
+  }
   ctx.fillStyle = '#8bd8ff';
   ctx.fillText('— with halo', W - R - 110, ly);
   ctx.fillStyle = 'rgba(255,170,120,0.9)';

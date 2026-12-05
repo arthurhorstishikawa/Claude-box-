@@ -5,7 +5,7 @@ import { eclipticFromRaDec, frameFromPole, makeGiant, makeRocky, makeSmallBody, 
 import { habitableZone } from '../stars/habitableZone';
 import { systemScenario } from './generator';
 import { TerrestrialClimate } from '../climate/terrestrial';
-import { circularVelocity, makeGalaxyCore, populateGalaxy } from './galaxyBuilder';
+import { BLACK_HOLES, circularVelocity, makeBlackHole, makeGalaxyCore, populateGalaxy } from './galaxyBuilder';
 import { KPC, MYR } from '../core/constants';
 import type { Empires } from './empires';
 
@@ -385,10 +385,11 @@ function buildGalaxy(): Body[] {
   return [core, ...stars, home, world];
 }
 
-/** Just a galactic core: place stars, clusters and planets yourself. */
+/** Just a black hole with a galaxy's mass: place stars, clusters and planets yourself. */
 function buildEmptyGalaxy(): Body[] {
   resetBodyIds(1);
-  return [makeGalaxyCore('milkyway', 99, 'Galactic core')];
+  const k = BLACK_HOLES.find((b) => b.id === 'galbh')!;
+  return [makeBlackHole(k.mass, 'Galactic black hole', k.text)];
 }
 
 function buildEmpty(): Body[] {
@@ -430,7 +431,7 @@ export const SCENARIOS: Scenario[] = [
   { id: 'rogue', name: 'Starless rogue planet', description: 'A free-floating world kept warm by internal heat under thick hydrogen.', epochMs: null, focus: 'Rogue world', speed: DAY, build: buildRogue },
   { id: 'ember', name: 'Brown dwarf habitable zone', description: 'Hearth orbits a 65-Jupiter-mass brown dwarf every few days. Brown dwarfs cool forever: speed time up and watch the habitable zone slide inward and the world freeze.', epochMs: null, focus: 'Hearth', speed: 3 * 3600, build: buildEmber },
   { id: 'galaxy', name: 'Spiral galaxy', description: 'A Milky Way–like galaxy: a supermassive black hole, stars along two spiral arms, and a Sun-like star with an Earth-like world 8 kpc out. Galactic years take about 230 million years.', epochMs: null, focus: 'Galactic core', speed: MYR, build: buildGalaxy },
-  { id: 'galaxybuild', name: 'Build a galaxy', description: 'An empty galactic core. Place stars, star clusters and planets by hand (Galaxy and Stars cards), lift them out of the plane, or fill the arms in one click.', epochMs: null, focus: 'Galactic core', speed: MYR, build: buildEmptyGalaxy },
+  { id: 'galaxybuild', name: 'Build a galaxy', description: 'A black hole with the mass of a whole galaxy (100 billion M☉) and nothing else. Place stars, star clusters and planets by hand (Galaxy and Stars cards), lift them out of the plane, or fill a spiral disc in one click.', epochMs: null, focus: 'Galactic black hole', speed: MYR, build: buildEmptyGalaxy },
   { id: 'empty', name: 'Empty system', description: 'Just a Sun-like star. Build your own system with the toolbox.', epochMs: null, focus: 'Sun', speed: DAY, build: buildEmpty },
 ];
 

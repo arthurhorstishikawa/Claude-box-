@@ -1,8 +1,8 @@
-import { YEAR } from '../core/constants';
+import { KPC, M_SUN, YEAR } from '../core/constants';
 import { Rng } from '../core/rng';
 import { V3 } from '../core/vec3';
 import { Body } from '../physics/body';
-import { circularSpeed, GALAXY_PRESETS, gravMass } from '../physics/galaxy';
+import { circularSpeed, GALAXY_PRESETS, gravMass, type GalaxyHalo } from '../physics/galaxy';
 import { msLifetime } from '../stars/stellar';
 import { makeStar } from './factory';
 
@@ -16,6 +16,45 @@ export function makeGalaxyCore(preset: GalaxyPreset, seed: number, name?: string
   b.description = p.text;
   b.color = preset === 'elliptical' ? '#ffd9a8' : preset === 'dwarf' ? '#bcd3ff' : '#e8ddff';
   return b;
+}
+
+/**
+ * Black holes that hold a galaxy together with nothing but their own mass: no hidden bulge,
+ * disc or dark halo, so stars orbit them like planets orbit a sun (slower farther out).
+ */
+export const BLACK_HOLES = [
+  { id: 'smbh', label: 'Supermassive black hole', card: 'Black hole 4×10⁶ M☉', mass: 4.3e6, text: 'Like Sagittarius A* at the centre of the Milky Way: 4.3 million M☉. On its own it only holds the stars of a small, tight cluster.' },
+  { id: 'umbh', label: 'Ultramassive black hole', card: 'Black hole 6×10⁹ M☉', mass: 6.5e9, text: 'Like M87*: 6.5 billion M☉, enough to hold a compact galaxy a few kiloparsecs across.' },
+  { id: 'galbh', label: 'Galaxy-mass black hole', card: 'Black hole 10¹¹ M☉ (a galaxy)', mass: 1e11, text: 'A whole Milky Way of mass (100 billion M☉) in one black hole: stars 8 kpc out circle it at about 230 km/s, once every 210 million years.' },
+  { id: 'giantbh', label: 'Giant galaxy-mass black hole', card: 'Black hole 10¹² M☉', mass: 1e12, text: 'A trillion M☉, as much as a giant galaxy with its dark matter: room for a disc a hundred kiloparsecs across.' },
+] as const;
+
+/** A black hole of `massSun` solar masses whose gravity is its mass alone. */
+export function makeBlackHole(massSun: number, name = 'Black hole', text = ''): Body {
+  const b = makeStar({ name, mass: massSun, age: 1e10, remnant: 'BH' });
+  b.description = text;
+  b.color = '#cfc6ff';
+  return b;
+}
+
+/** A body that stars can be filled around: a galactic core, or a black hole of ≥ 10⁵ M☉. */
+export function isGalaxyCentre(b: Body | null | undefined): boolean {
+  return !!b && (!!b.galaxy || (b.kind === 'blackHole' && b.mass >= 1e5 * M_SUN));
+}
+
+/** The plane things are placed on and the grid lies in: a galaxy centre's disc, else the ecliptic. */
+export function referenceNormal(focus: Body | null | undefined): V3 {
+  return focus && isGalaxyCentre(focus) ? focus.spinAxis.clone().normalize() : new V3(0, 0, 1);
+}
+
+/**
+ * Where a galaxy's stars go: a core's own galaxy, or for a bare black hole a spiral disc sized
+ * from its mass (a 10¹¹ M☉ hole gets a Milky Way–sized one, 40 kpc to the edge).
+ */
+export function galaxyLayout(core: Body): GalaxyHalo {
+  if (core.galaxy) return core.galaxy;
+  const rt = 40 * KPC * Math.sqrt(core.mass / (1e11 * M_SUN));
+  return { v0: 0, rc: rt / 27, rt, type: 'spiral', arms: 2, pitch: 0.22, seed: core.id };
 }
 
 /**
@@ -105,11 +144,11 @@ export function starCluster(bodies: Body[], center: V3, radius: number, n: numbe
 /**
  * Fill a galaxy with n stars where its light is: logarithmic spiral arms in an exponential disc
  * for spirals, a puffy random swarm for ellipticals and dwarfs. Orbits are circular in the
- * galaxy's own potential, with a few percent of random motion.
+ * galaxy's own potential (or the black hole's alone), with a few percent of random motion.
  */
 export function populateGalaxy(core: Body, n: number, seed: number): Body[] {
-  const g = core.galaxy;
-  if (!g) return [];
+  if (!isGalaxyCentre(core)) return [];
+  const g = galaxyLayout(core);
   const rng = new Rng(seed);
   const axis = core.spinAxis.clone().normalize();
   const ex = V3.perpendicular(axis).normalize();
