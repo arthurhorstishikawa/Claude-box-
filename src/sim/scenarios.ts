@@ -5,6 +5,8 @@ import { eclipticFromRaDec, frameFromPole, makeGiant, makeRocky, makeSmallBody, 
 import { habitableZone } from '../stars/habitableZone';
 import { systemScenario } from './generator';
 import { TerrestrialClimate } from '../climate/terrestrial';
+import { circularVelocity, makeGalaxyCore, populateGalaxy } from './galaxyBuilder';
+import { KPC, MYR } from '../core/constants';
 import type { Empires } from './empires';
 
 export interface Scenario {
@@ -365,6 +367,30 @@ function buildEmber(): Body[] {
   return [bd, cinder, hearth, ash];
 }
 
+/**
+ * A spiral galaxy: a Milky Way–like core, stars along two arms, and one Sun-like star at 8 kpc
+ * with an Earth-like world — the same planets as anywhere else, now on a galactic orbit.
+ */
+function buildGalaxy(): Body[] {
+  resetBodyIds(1);
+  const core = makeGalaxyCore('milkyway', 4242, 'Galactic core');
+  const stars = populateGalaxy(core, 70, 777);
+  const home = makeStar({ name: 'Sol', mass: 1, age: 4.6e9 });
+  home.pos.set(8.2 * KPC, 0, 0.02 * KPC);
+  home.vel.copy(circularVelocity(core, home.pos, home.mass, core.spinAxis));
+  const world = makeRocky({ name: 'Terra', mass: M_EARTH, rotationHours: 24, atmosphere: { N2: 78000, O2: 21000, Ar: 900, CO2: 40 }, waterGEL: 2600, biosphere: true, terrain: 'earthlike', seed: 31, initialTemp: 288, iceCapLat: 70, color: '#4f86c6' });
+  world.pos.copy(home.pos).add(new V3(AU, 0, 0));
+  world.vel.copy(home.vel).add(new V3(0, Math.sqrt((G * (home.mass + world.mass)) / AU), 0));
+  setObliquity(world, home, 23.4);
+  return [core, ...stars, home, world];
+}
+
+/** Just a galactic core: place stars, clusters and planets yourself. */
+function buildEmptyGalaxy(): Body[] {
+  resetBodyIds(1);
+  return [makeGalaxyCore('milkyway', 99, 'Galactic core')];
+}
+
 function buildEmpty(): Body[] {
   resetBodyIds(1);
   return [sun()];
@@ -403,6 +429,8 @@ export const SCENARIOS: Scenario[] = [
   { id: 'flyby', name: 'Rogue star flyby', description: 'A 0.6 M☉ star plunges through the outer Solar System.', epochMs: EPOCH_TODAY, focus: 'Sun', speed: 30 * DAY, build: buildFlyby },
   { id: 'rogue', name: 'Starless rogue planet', description: 'A free-floating world kept warm by internal heat under thick hydrogen.', epochMs: null, focus: 'Rogue world', speed: DAY, build: buildRogue },
   { id: 'ember', name: 'Brown dwarf habitable zone', description: 'Hearth orbits a 65-Jupiter-mass brown dwarf every few days. Brown dwarfs cool forever: speed time up and watch the habitable zone slide inward and the world freeze.', epochMs: null, focus: 'Hearth', speed: 3 * 3600, build: buildEmber },
+  { id: 'galaxy', name: 'Spiral galaxy', description: 'A Milky Way–like galaxy: a supermassive black hole, stars along two spiral arms, and a Sun-like star with an Earth-like world 8 kpc out. Galactic years take about 230 million years.', epochMs: null, focus: 'Galactic core', speed: MYR, build: buildGalaxy },
+  { id: 'galaxybuild', name: 'Build a galaxy', description: 'An empty galactic core. Place stars, star clusters and planets by hand (Galaxy and Stars cards), lift them out of the plane, or fill the arms in one click.', epochMs: null, focus: 'Galactic core', speed: MYR, build: buildEmptyGalaxy },
   { id: 'empty', name: 'Empty system', description: 'Just a Sun-like star. Build your own system with the toolbox.', epochMs: null, focus: 'Sun', speed: DAY, build: buildEmpty },
 ];
 

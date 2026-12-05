@@ -69,6 +69,20 @@ civilization industrialize — and watch the climate respond.
   that the climate comes out the same whether time runs slowly or fast.
 - **Tides and giant impacts**: tides heat Io, lock close-in worlds, push the Moon outward by
   centimetres a year and lengthen the day; a glancing planet-sized impact leaves a moon behind.
+- **Build galaxies by hand**: place a galactic core — a supermassive black hole carrying the
+  gravity of its bulge, disc and dark-matter halo (spiral, dwarf or giant elliptical) — then add
+  stars one by one, spray star clusters, or fill the spiral arms in one click; double-click any
+  star and give it planets, which keep their climates while riding a 230-million-year galactic
+  orbit. Stars follow the real mix of masses (mostly red dwarfs). The core's Overview shows the
+  galaxy's rotation curve with your stars on it, flat where the black hole alone would let it
+  fall. Each galaxy glows with its unresolved starlight — ray-marched disc, spiral arms with
+  pink star-forming knots, dust lanes (dark across an edge-on bulge) and a slowly turning
+  density-wave pattern — and becomes a band across the sky from inside. Galaxies attract each
+  other: launch one at another.
+- **Place in 3D**: with a toolbox item armed, a bar lifts the point above or below the plane
+  (`[` `]` or Shift + wheel), tilts the orbit out of the plane (`{` `}`), or switches to the plane
+  facing the camera (`P`) so you can put bodies anywhere by turning the view. A ghost marker with a
+  stem down to the plane shows exactly where it will go.
 - **Launch anything**: arm a toolbox item and *drag* to throw it — a preview line shows the
   orbit (or the escape, or the crash) before you let go. A plain click still gives a circular
   orbit.
@@ -115,7 +129,8 @@ civilization industrialize — and watch the climate respond.
 The Solar System today, Earth & Moon, TRAPPIST-1, a Proxima b eyeball world, twin suns,
 Alpha Centauri, a hot Jupiter and lava world, Snowball Earth, Early Mars, Earth in a billion
 years, a red-giant Sun, a rogue-star flyby, a starless rogue planet, a brown-dwarf habitable
-zone, Reaching the stars, Rival empires, and an empty system to build from scratch. Challenges: terraform Mars, cool Venus,
+zone, Reaching the stars, Rival empires, a spiral galaxy with a home world 8 kpc out, an empty
+galactic core to build a galaxy in, and an empty system to build from scratch. Challenges: terraform Mars, cool Venus,
 escape Snowball Earth, keep a modern civilization below +2 °C, wake a frozen eyeball world,
 and outlast the brightening Sun.
 
@@ -126,6 +141,9 @@ and outlast the brightening Sun.
 | Drag / wheel / pinch | Orbit and zoom (zoom all the way in to land) |
 | Double-click a body | Focus it |
 | Toolbox item, then click / drag | Place on a circular orbit / launch with your own velocity |
+| `[` `]`, Shift + wheel (placing) | Lift the point above / below the plane |
+| `{` `}` (placing) | Tilt the new orbit (or a galaxy's disc) |
+| `P` (placing) | Place on the orbital plane ↔ on the plane facing the camera |
 | `L` | Land / take off (dive into a gas giant) |
 | `W A S D`, `Q` `E`, `Shift` | Fly over a surface (`Shift` = fast) |
 | `Space` | Pause (climb, when flying) |

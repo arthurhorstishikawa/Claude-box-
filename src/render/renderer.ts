@@ -8,6 +8,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { AU, G, S_EARTH } from '../core/constants';
 import { clamp, smoothstep } from '../core/math';
 import { V3 } from '../core/vec3';
+import { circularSpeed, gravMass } from '../physics/galaxy';
 import type { Body } from '../physics/body';
 import { orbitFromState, orbitPoints } from '../physics/orbits';
 import { blackbodyRGB } from '../stars/blackbody';
@@ -18,8 +19,9 @@ import { CameraController } from './camera';
 import { EyeAdaptation } from './exposure';
 import { GroundWeather } from './fx';
 import { Starfield } from './starfield';
+import { GalaxyGlow } from './galaxyView';
 import { makeNoise3D } from './textures';
-import { rel, toThree } from './units';
+import { fromThree, rel, toThree } from './units';
 import { BodyView, GiantView, RockyView, StarView, type FrameCtx, type LightSrc } from './views';
 import { view } from './viewSettings';
 
@@ -212,6 +214,36 @@ export class Renderer {
     this.frameMs = 22;
   }
 
+  private galaxies = new Map<number, GalaxyGlow>();
+  /**
+   * The diffuse light of every galactic core. A built galaxy stands in for our own, so the
+   * background Milky Way band is hidden whenever one exists (inside it, its own glow is the band).
+   */
+  private updateGalaxies(camPos: V3, simTime: number): void {
+    let any = false;
+    const seen = new Set<number>();
+    for (const b of this.sim.bodies) {
+      if (!b.galaxy) continue;
+      seen.add(b.id);
+      let g = this.galaxies.get(b.id);
+      if (!g) {
+        g = new GalaxyGlow(b);
+        this.galaxies.set(b.id, g);
+        this.scene.add(g.mesh);
+      }
+      rel(b.pos, camPos, g.mesh.position);
+      g.update(camPos, simTime, view.mode === 'realistic', this.eye.exposure);
+      any = true;
+    }
+    for (const [id, g] of this.galaxies)
+      if (!seen.has(id)) {
+        this.scene.remove(g.mesh);
+        g.dispose();
+        this.galaxies.delete(id);
+      }
+    this.starfield.hideBand = any;
+  }
+
   /** Tell the starfield about the air the camera is looking out through (if any). */
   private updateSky(camPos: V3, lights: LightSrc[]): FrameCtx['sky'] {
     const t = this.cam.target;
@@ -335,11 +367,12 @@ export class Renderer {
       if (v.group.visible) v.update(ctx);
     }
     for (const id of [...this.views.keys()]) if (!alive.has(id)) this.removeView({ id } as Body);
+    this.updateGalaxies(camPos, sim.time);
     // Near/far planes from the closest surface.
     let near = Infinity;
     for (const b of sim.bodies) near = Math.min(near, camPos.distTo(b.pos) - b.radius * 1.05);
     this.cam.camera.near = clamp(near * 0.3, 0.2, 1e7);
-    this.cam.camera.far = 1e21;
+    this.cam.camera.far = 1e25;
     this.cam.camera.updateProjectionMatrix();
     this.starfield.update(this.eye.exposure, this.renderer.getPixelRatio(), this.canvas.clientHeight, this.cam.camera, this.eye.starExposure);
     this.updateOrbits(camPos);
@@ -347,6 +380,7 @@ export class Renderer {
     this.updateHZ(camPos, lights);
     this.updateVoyages(camPos);
     this.updatePreview(camPos);
+    this.updateGhost(camPos);
     this.updateEffects(camPos, dt);
     const fv = focus ? this.views.get(focus.id) : null;
     this.wind.update(fv instanceof RockyView && view.wind ? fv : null, focus, camPos, dt, this.realTime);
@@ -375,7 +409,7 @@ export class Renderer {
     for (const b of this.sim.bodies) {
       const p = this.sim.primaryOf(b);
       if (!p || b.isStarLike && b.mass > 0.2 * p.mass) continue;
-      const o = orbitFromState(V3.sub(b.pos, p.pos), V3.sub(b.vel, p.vel), G * (p.mass + b.mass), 0);
+      const o = orbitFromState(V3.sub(b.pos, p.pos), V3.sub(b.vel, p.vel), G * (gravMass(p, b.pos.distTo(p.pos)) + b.mass), 0);
       const pts = orbitPoints(o, 360, 200 * AU);
       let line = this.orbitLines.get(b.id);
       if (!line) {
@@ -543,7 +577,7 @@ export class Renderer {
     const pts: THREE.Vector3[] = [];
     const pr = p.primary;
     if (pr && p.vel.len() > 0) {
-      const o = orbitFromState(V3.sub(p.from, pr.pos), p.vel, G * pr.mass, 0);
+      const o = orbitFromState(V3.sub(p.from, pr.pos), p.vel, G * gravMass(pr, p.from.distTo(pr.pos)), 0);
       const reach = Math.max(p.from.distTo(pr.pos) * 12, 1);
       for (const q of orbitPoints(o, 240, reach)) pts.push(rel(V3.add(pr.pos, q), camPos));
     } else {
@@ -552,7 +586,7 @@ export class Renderer {
     this.previewLine.geometry.setFromPoints(pts);
     // Arrow from the launch point along the velocity (same scale the drag uses).
     const r = pr ? p.from.distTo(pr.pos) : 1e11;
-    const vc = pr ? Math.sqrt((G * pr.mass) / r) : 1e4;
+    const vc = pr ? circularSpeed(pr, r) : 1e4;
     const tip = p.from.clone().addScaled(p.vel, (0.4 * r) / vc);
     this.previewArrow!.geometry.setFromPoints([rel(p.from, camPos), rel(tip, camPos)]);
   }
@@ -889,18 +923,75 @@ export class Renderer {
 
   /** Point on the plane through `through` (ecliptic-parallel) under the cursor (for placing bodies). */
   planePoint(x: number, y: number, through: V3): V3 | null {
+    return this.rayPlane(x, y, through, new V3(0, 0, 1));
+  }
+
+  /** Unit view ray through a screen point, in the physics frame. */
+  screenRay(x: number, y: number): V3 {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     const ndc = new THREE.Vector3((x / w) * 2 - 1, -(y / h) * 2 + 1, 0.5);
     ndc.unproject(this.cam.camera);
-    const dir = ndc.normalize();
-    const origin = rel(through, this.cam.pos);
-    // Plane y = origin.y in render space.
-    if (Math.abs(dir.y) < 1e-6) return null;
-    const t = origin.y / dir.y;
-    if (t <= 0) return null;
-    const p = dir.multiplyScalar(t);
-    return new V3(this.cam.pos.x + p.x, this.cam.pos.y - p.z, this.cam.pos.z + p.y);
+    return fromThree(ndc.normalize()).normalize();
+  }
+
+  /** Camera forward direction in the physics frame. */
+  viewDir(): V3 {
+    const d = new THREE.Vector3();
+    this.cam.camera.getWorldDirection(d);
+    return fromThree(d).normalize();
+  }
+
+  /** Where the view ray through (x, y) meets the plane through `through` with normal n. */
+  rayPlane(x: number, y: number, through: V3, n: V3): V3 | null {
+    const d = this.screenRay(x, y);
+    const den = d.dot(n);
+    if (Math.abs(den) < 1e-6) return null;
+    const t = V3.sub(through, this.cam.pos).dot(n) / den;
+    if (!(t > 0) || !Number.isFinite(t)) return null;
+    return this.cam.pos.clone().addScaled(d, t);
+  }
+
+  private ghost: { p: V3; base: V3; normal: V3 } | null = null;
+  private ghostLines: THREE.LineSegments | null = null;
+  /**
+   * Show where a body will be placed: a ring at the point, a ring where it projects onto the
+   * reference plane, and the stem between them (depth cue for placing above or below it).
+   */
+  setPlacementGhost(g: { p: V3; base: V3; normal: V3 } | null): void {
+    this.ghost = g;
+  }
+  private updateGhost(camPos: V3): void {
+    if (!this.ghostLines) {
+      this.ghostLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8bd8ff, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false }));
+      this.ghostLines.frustumCulled = false;
+      this.ghostLines.renderOrder = 21;
+      this.overlay.add(this.ghostLines);
+    }
+    const g = this.ghost;
+    this.ghostLines.visible = !!g;
+    if (!g) return;
+    const n = g.normal.clone().normalize();
+    const u = V3.perpendicular(n).normalize();
+    const v = n.cross(u).normalize();
+    const pts: THREE.Vector3[] = [];
+    const ring = (c: V3, r: number, seg = 48) => {
+      for (let i = 0; i < seg; i++) {
+        const a0 = (i / seg) * 2 * Math.PI,
+          a1 = ((i + 1) / seg) * 2 * Math.PI;
+        pts.push(rel(c.clone().addScaled(u, r * Math.cos(a0)).addScaled(v, r * Math.sin(a0)), camPos));
+        pts.push(rel(c.clone().addScaled(u, r * Math.cos(a1)).addScaled(v, r * Math.sin(a1)), camPos));
+      }
+    };
+    const size = 0.025 * camPos.distTo(g.p);
+    ring(g.p, size);
+    // Cross-hair at the point itself, so it reads as a 3D position.
+    for (const ax of [u, v, n]) pts.push(rel(g.p.clone().addScaled(ax, -size * 0.5), camPos), rel(g.p.clone().addScaled(ax, size * 0.5), camPos));
+    if (g.base.distTo(g.p) > size * 0.2) {
+      ring(g.base, size * 0.6, 32);
+      pts.push(rel(g.base, camPos), rel(g.p, camPos));
+    }
+    this.ghostLines.geometry.setFromPoints(pts);
   }
 
   climateOf(b: Body | null): TerrestrialClimate | null {

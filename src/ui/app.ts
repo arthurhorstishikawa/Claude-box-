@@ -1,6 +1,9 @@
-import { AU, DAY, G, HOUR, KYR, L_SUN, M_EARTH, M_JUP, M_SUN, MINUTE, MYR, GYR, R_EARTH, YEAR } from '../core/constants';
+import { AU, DAY, G, HOUR, KPC, KYR, L_SUN, M_EARTH, M_JUP, M_SUN, MINUTE, MYR, GYR, R_EARTH, YEAR } from '../core/constants';
 import { clamp } from '../core/math';
 import { V3 } from '../core/vec3';
+import { circularSpeed, gravMass, GALAXY_PRESETS, haloTotal } from '../physics/galaxy';
+import { dominantAttractor, circularVelocity, galacticYear, makeGalaxyCore, populateGalaxy, randomStar, starCluster } from '../sim/galaxyBuilder';
+import { Rng } from '../core/rng';
 import { displaySettings, fmtDate, fmtDistance, fmtDuration, fmtMass, fmtPct, fmtPpm, fmtPressure, fmtRadius, fmtRate, fmtTemp, sig } from '../core/format';
 import type { Body } from '../physics/body';
 import { kindLabel } from '../physics/classify';
@@ -24,7 +27,7 @@ import { deleteSlot, listSlots, loadSim, loadSlot, saveSlot, serializeSim } from
 import type { Simulation } from '../sim/simulation';
 import type { Renderer } from '../render/renderer';
 import { LAYERS, setView, view, type LayerId } from '../render/viewSettings';
-import { drawChart } from './charts';
+import { drawChart, drawRotationCurve } from './charts';
 import { clear, h, kv, section, slider } from './dom';
 import { ClimateMap } from './map';
 
@@ -33,15 +36,24 @@ const SPEEDS = [1, 10, MINUTE, 10 * MINUTE, HOUR, 6 * HOUR, DAY, 7 * DAY, 30 * D
 interface Template {
   id: string;
   label: string;
-  group: 'Stars' | 'Planets' | 'Moons & small bodies';
+  group: 'Galaxy' | 'Stars' | 'Planets' | 'Moons & small bodies';
   color: string;
   make: () => Body;
+  /** A brush: place this many stars at once, scattered around the click. */
+  cluster?: number;
+  /** Tooltip. */
+  tip?: string;
 }
 
 let seedCounter = Math.floor(Math.random() * 1e6);
 const seed = () => ++seedCounter;
 
 const TEMPLATES: Template[] = [
+  ...(['milkyway', 'dwarf', 'elliptical'] as const).map(
+    (k): Template => ({ id: `gal-${k}`, label: GALAXY_PRESETS[k].label, group: 'Galaxy', color: k === 'elliptical' ? 'radial-gradient(#fff3d6,#c9925a)' : k === 'dwarf' ? 'radial-gradient(#e6efff,#6f8fd8)' : 'conic-gradient(#e8ddff,#7b8cff,#e8ddff,#7b8cff,#e8ddff)', make: () => makeGalaxyCore(k, seed()), tip: GALAXY_PRESETS[k].text }),
+  ),
+  { id: 'cluster', label: 'Star cluster (24)', group: 'Galaxy', color: 'radial-gradient(#ffffff,#9bb0ff)', make: () => randomStar(new Rng(seed())), cluster: 24, tip: 'A brush: 24 young stars of random masses scattered around the click, each on its own orbit. Zoom out for a wider spray.' },
+  { id: 'fieldstar', label: 'Random star', group: 'Galaxy', color: 'radial-gradient(#ffd2a1,#ff8a50)', make: () => randomStar(new Rng(seed())), tip: 'One star drawn from the real mix of stellar masses: mostly red dwarfs.' },
   { id: 'O', label: 'O-type giant', group: 'Stars', color: '#9bb0ff', make: () => makeStar({ name: 'O star', mass: 25, age: 2e6 }) },
   { id: 'B', label: 'B star', group: 'Stars', color: '#aabfff', make: () => makeStar({ name: 'B star', mass: 6, age: 3e7 }) },
   { id: 'A', label: 'A star', group: 'Stars', color: '#cad7ff', make: () => makeStar({ name: 'A star', mass: 2, age: 3e8 }) },
@@ -83,6 +95,11 @@ export class App {
   selectedId: number | null = null;
   private tab: Tab = 'overview';
   private armed: Template | null = null;
+  /** 3D placement: which plane clicks land on, height above it (deg), orbit tilt (deg). */
+  private placeOpts = { plane: 'orbital' as 'orbital' | 'camera', elev: 0, tilt: 0 };
+  private placeBar!: HTMLElement;
+  private placeSync: (() => void) | null = null;
+  private hover: { x: number; y: number } | null = null;
   private impactor: { size: number; icy: boolean } | null = null;
   private inspector!: HTMLElement;
   private inspBody!: HTMLElement;
@@ -145,9 +162,14 @@ export class App {
     );
     // Toolbox.
     const tb = h('div', { class: 'toolbox panel' });
-    for (const group of ['Stars', 'Planets', 'Moons & small bodies'] as const) {
+    for (const group of ['Galaxy', 'Stars', 'Planets', 'Moons & small bodies'] as const) {
       tb.appendChild(h('h3', null, group));
       const cards = h('div', { class: 'cards' });
+      if (group === 'Galaxy') {
+        const f = h('div', { class: 'card wide', title: 'Add 60 stars along the spiral arms (or through the body of an elliptical) of the selected or nearest galaxy' }, h('span', { class: 'dot', style: 'background:conic-gradient(#fff,#9bb0ff,#fff,#9bb0ff,#fff)' }), '✦ Fill galaxy with stars');
+        f.addEventListener('click', () => this.fillGalaxy());
+        cards.appendChild(f);
+      }
       if (group === 'Planets') {
         const d = h('div', { class: 'card wide', title: 'Set mass, orbit, air, water, terrain and life, then add it' }, h('span', { class: 'dot', style: 'background:conic-gradient(#4f86c6,#d9b06a,#c1440e,#8fc3e0,#4f86c6)' }), '✎ Design a planet…');
         d.addEventListener('click', () => this.planetDesignerModal());
@@ -162,7 +184,7 @@ export class App {
         cards.appendChild(d);
       }
       for (const t of TEMPLATES.filter((x) => x.group === group)) {
-        const card = h('div', { class: 'card', title: `Click, then click in space to place a ${t.label}` }, h('span', { class: 'dot', style: `background:${t.color}` }), t.label);
+        const card = h('div', { class: 'card', title: t.tip ?? `Click, then click in space to place a ${t.label}` }, h('span', { class: 'dot', style: `background:${t.color}` }), t.label);
         card.addEventListener('click', () => this.arm(t, card));
         cards.appendChild(card);
       }
@@ -186,6 +208,7 @@ export class App {
     this.hintEl = h('div', { class: 'hint hidden' });
     tb.appendChild(this.hintEl);
     r.appendChild(tb);
+    r.appendChild(this.buildPlaceBar());
     // Inspector.
     this.inspHead = h('div', { class: 'insp-head' });
     this.tabsEl = h('div', { class: 'tabs' });
@@ -312,6 +335,10 @@ export class App {
       }
     });
     canvas.addEventListener('pointermove', (e) => {
+      if (this.armed && pointers.size === 0) {
+        this.hover = { x: e.clientX, y: e.clientY };
+        this.showGhost();
+      }
       const p = pointers.get(e.pointerId);
       if (!p) return;
       const dx = e.clientX - p.x;
@@ -349,6 +376,11 @@ export class App {
       'wheel',
       (e) => {
         e.preventDefault();
+        // While placing, Shift + wheel lifts the point above (or sinks it below) the plane.
+        if (this.armed && e.shiftKey) {
+          this.setPlace({ elev: clamp(this.placeOpts.elev - Math.sign(e.deltaY || e.deltaX) * 3, -75, 75) });
+          return;
+        }
         this.r.cam.zoom(e.deltaY * (e.deltaMode === 1 ? 30 : 1));
       },
       { passive: false },
@@ -374,6 +406,9 @@ export class App {
       else if (k === 'n') setView('labels', !view.labels);
       else if (k === 'v') setView('mode', view.mode === 'realistic' ? 'enhanced' : 'realistic');
       else if (k === 'escape') this.disarm();
+      else if (this.armed && (k === '[' || k === ']')) this.setPlace({ elev: clamp(this.placeOpts.elev + (k === ']' ? 5 : -5), -75, 75) });
+      else if (this.armed && (k === '{' || k === '}')) this.setPlace({ tilt: clamp(this.placeOpts.tilt + (k === '}' ? 10 : -10), -90, 90) });
+      else if (this.armed && k === 'p') this.setPlace({ plane: this.placeOpts.plane === 'orbital' ? 'camera' : 'orbital' });
       else if (k === 'delete' || k === 'backspace') {
         const b = this.selected();
         if (b && b.id !== this.sim.focusId) this.sim.removeBody(b);
@@ -387,47 +422,139 @@ export class App {
 
   // ------------------------------------------------------------------ drag to launch
 
-  private launch: { p: V3; primary: Body | null; vel: V3 } | null = null;
+  private launch: { p: V3; primary: Body | null; vel: V3; normal: V3 } | null = null;
 
-  /** The body that dominates gravity at a point (for a new body of mass m). */
+  /** The body that dominates gravity at a point (for a new body of mass m), halos included. */
   private attractorAt(p: V3, m: number): Body | null {
-    let best: Body | null = null,
-      bestA = 0;
-    for (const o of this.sim.bodies) {
-      const a = o.mass / Math.max(o.pos.distTo(p), 1) ** 2;
-      if (a > bestA && o.mass > m) {
-        bestA = a;
-        best = o;
-      }
-    }
-    return best;
+    return dominantAttractor(this.sim.bodies, p, m);
   }
 
-  private launchStart(x: number, y: number): { p: V3; primary: Body | null; vel: V3 } | null {
+  /** Normal of the reference plane: a galactic core's disc, otherwise the ecliptic. */
+  private refNormal(): V3 {
+    const f = this.sim.focus();
+    return f?.galaxy ? f.spinAxis.clone().normalize() : new V3(0, 0, 1);
+  }
+
+  /**
+   * Where a click at (x, y) places a body, in 3D: on the reference plane through the focus and
+   * lifted by the height angle, or on the plane through the focus that faces the camera.
+   * `base` is the point's shadow on the reference plane (drawn as a depth cue).
+   */
+  private pickPlacement(x: number, y: number): { p: V3; base: V3; normal: V3 } | null {
+    const f = this.sim.focus();
+    const o = f ? f.pos : new V3();
+    const n = this.refNormal();
+    if (this.placeOpts.plane === 'camera') {
+      const p = this.r.rayPlane(x, y, o, this.r.viewDir());
+      if (!p) return null;
+      return { p, base: p.clone().addScaled(n, -V3.sub(p, o).dot(n)), normal: n };
+    }
+    const base = this.r.rayPlane(x, y, o, n);
+    if (!base) return null;
+    const lift = base.distTo(o) * Math.tan((this.placeOpts.elev * Math.PI) / 180);
+    return { p: base.clone().addScaled(n, lift), base, normal: n };
+  }
+
+  private showGhost(): void {
+    const g = this.hover && this.armed ? this.pickPlacement(this.hover.x, this.hover.y) : null;
+    this.r.setPlacementGhost(g);
+  }
+
+  private setPlace(o: Partial<App['placeOpts']>): void {
+    Object.assign(this.placeOpts, o);
+    this.placeSync?.();
+    this.showGhost();
+  }
+
+  /** The bar of 3D placement controls shown while a body is armed. */
+  private buildPlaceBar(): HTMLElement {
+    const seg = (label: string, plane: 'orbital' | 'camera', tip: string) => {
+      const b = h('button', { title: tip }, label) as HTMLButtonElement;
+      b.addEventListener('click', () => this.setPlace({ plane }));
+      return b;
+    };
+    const bOrb = seg('Orbital plane', 'orbital', 'Clicks land on the orbital plane through the focus (a galaxy core: its disc), lifted by the height setting (P toggles)');
+    const bCam = seg('Facing camera', 'camera', 'Clicks land on the plane through the focus that faces you: turn the view to put bodies anywhere in 3D (P toggles)');
+    const mk = (min: number, max: number, on: (v: number) => void) => {
+      const i = h('input', { type: 'range', min, max, step: 1 }) as HTMLInputElement;
+      i.addEventListener('input', () => on(parseFloat(i.value)));
+      return i;
+    };
+    const elev = mk(-75, 75, (v) => this.setPlace({ elev: v }));
+    const tilt = mk(-90, 90, (v) => this.setPlace({ tilt: v }));
+    const elevV = h('span', { class: 'val' });
+    const tiltV = h('span', { class: 'val' });
+    const elevBox = h('label', { title: 'Height above (or below) the plane, as an angle seen from the focus. [ and ] or Shift + wheel' }, 'Height ', elev, elevV);
+    this.placeSync = () => {
+      const o = this.placeOpts;
+      bOrb.classList.toggle('active', o.plane === 'orbital');
+      bCam.classList.toggle('active', o.plane === 'camera');
+      elev.value = String(o.elev);
+      tilt.value = String(o.tilt);
+      elevV.textContent = `${o.elev > 0 ? '+' : ''}${o.elev}°`;
+      tiltV.textContent = `${o.tilt}°`;
+      elevBox.classList.toggle('disabled', o.plane === 'camera');
+      elev.disabled = o.plane === 'camera';
+    };
+    this.placeSync();
+    this.placeBar = h(
+      'div',
+      { class: 'placebar panel hidden' },
+      h('span', { class: 'muted' }, 'Place on'),
+      h('div', { class: 'seg' }, bOrb, bCam),
+      elevBox,
+      h('label', { title: 'Tilt of a circular orbit out of the plane (for a galaxy core: the tilt of its disc). { and }' }, 'Orbit tilt ', tilt, tiltV),
+    );
+    return this.placeBar;
+  }
+
+  /** Add stars to a galaxy: the selected core, else the focus, else the nearest core. */
+  private fillGalaxy(): void {
+    const sel = this.selected();
     const focus = this.sim.focus();
-    const p = this.r.planePoint(x, y, focus ? focus.pos : new V3());
-    if (!p || !this.armed) return null;
-    return { p, primary: this.attractorAt(p, 0), vel: new V3() };
+    let core: Body | null = sel?.galaxy ? sel : focus?.galaxy ? focus : null;
+    const cores = this.sim.bodies.filter((b) => b.galaxy);
+    if (!core && cores.length) {
+      const cam = this.r.cam.pos;
+      core = cores.reduce((a, b) => (a.pos.distTo(cam) < b.pos.distTo(cam) ? a : b));
+    }
+    if (!core) {
+      this.toast('Place a galaxy core first (Galaxy cards), then fill it with stars.', 'warn');
+      return;
+    }
+    const stars = populateGalaxy(core, 60, seed());
+    for (const s of stars) this.sim.addBody(s);
+    const g = core.galaxy!;
+    const r = Math.min(8.2 * KPC, 0.5 * g.rt);
+    this.toast(`${stars.length} stars added to ${core.name}${g.type === 'spiral' ? ' along its spiral arms' : ''}. One orbit ${sig(r / KPC, 2)} kpc out takes ${sig(galacticYear(core, r) / 1e6, 3)} million years.`, 'success', core.id);
+  }
+
+  private launchStart(x: number, y: number): { p: V3; primary: Body | null; vel: V3; normal: V3 } | null {
+    const g = this.pickPlacement(x, y);
+    if (!g || !this.armed) return null;
+    // Drag on the plane through the point: the orbital plane, or the one facing the camera.
+    const normal = this.placeOpts.plane === 'camera' ? this.r.viewDir() : g.normal;
+    return { p: g.p, primary: this.attractorAt(g.p, 0), vel: new V3(), normal };
   }
 
   /** Dragging sets the velocity: the arrow's length relative to the distance from the attractor. */
   private launchDrag(x: number, y: number): void {
     const L = this.launch;
     if (!L) return;
-    const focus = this.sim.focus();
-    const q = this.r.planePoint(x, y, focus ? focus.pos : new V3());
+    const q = this.r.rayPlane(x, y, L.p, L.normal);
     if (!q) return;
+    this.r.setPlacementGhost(null);
     const d = V3.sub(q, L.p);
     const pr = L.primary;
     const r = pr ? L.p.distTo(pr.pos) : 1e11;
-    const vc = pr ? Math.sqrt((G * pr.mass) / r) : 1e4;
+    const vc = pr ? circularSpeed(pr, r) : 1e4;
     // An arrow as long as 40% of the distance to the attractor means circular-orbit speed.
     L.vel = d.clone().scale(vc / (0.4 * r));
     this.r.setLaunchPreview({ from: L.p, vel: L.vel, primary: pr });
     const v = L.vel.len();
     let fate = 'drifts freely';
     if (pr) {
-      const o = orbitFromState(V3.sub(L.p, pr.pos), L.vel, G * pr.mass, 0);
+      const o = orbitFromState(V3.sub(L.p, pr.pos), L.vel, G * gravMass(pr, L.p.distTo(pr.pos)), 0);
       if (o.e >= 1) fate = `escapes ${pr.name}`;
       else if (o.a * (1 - o.e) < pr.radius) fate = `hits ${pr.name}`;
       else fate = `orbits ${pr.name}: e = ${o.e.toFixed(2)}, period ${fmtDuration(orbitPeriod(o))}`;
@@ -477,8 +604,11 @@ export class App {
     this.armed = t;
     card.classList.add('active');
     this.r.renderer.domElement.classList.add('placing');
-    this.hintEl.textContent = `Click in space to place a ${t.label} on a circular orbit — or drag to launch it with your own speed and direction (a preview shows where it will go). Esc to cancel.`;
+    this.hintEl.textContent = t.cluster
+      ? `Click to spray ${t.cluster} stars around the point (zoom out for a wider spray), each on its own orbit. Use the bar below to place them above the plane or anywhere in 3D. Esc to cancel.`
+      : `Click to place a ${t.label} on a circular orbit — or drag to launch it with your own speed and direction (a preview shows where it will go). The bar below lifts it off the plane ([ ], Shift + wheel), tilts its orbit ({ }) or places it on the plane facing you (P) — anywhere in 3D. Esc to cancel.`;
     this.hintEl.classList.remove('hidden');
+    this.placeBar.classList.remove('hidden');
   }
 
   private armImpactor(size: number, card: HTMLElement, icy = false): void {
@@ -497,18 +627,33 @@ export class App {
     this.root.querySelectorAll('.card.active').forEach((c) => c.classList.remove('active'));
     this.r.renderer.domElement.classList.remove('placing');
     this.hintEl.classList.add('hidden');
+    this.placeBar?.classList.add('hidden');
+    this.hover = null;
+    this.r.setPlacementGhost(null);
   }
 
   /**
-   * Place a body from a template where the click ray meets the focus body's orbital plane.
-   * A plain click puts it on a circular orbit around the strongest attractor there; a drag
-   * (`launch`) gives it the velocity you drew. Shift keeps the tool armed.
+   * Place a body from a template at the 3D point under the click (see pickPlacement). A plain
+   * click puts it on a circular orbit around the strongest attractor there, tilted by the orbit
+   * tilt; a drag (`launch`) gives it the velocity you drew. Shift keeps the tool armed.
    */
   private place(t: Template, x: number, y: number, keepArmed = false, launch: { p: V3; primary: Body | null; vel: V3 } | null = null): void {
-    const focus = this.sim.focus();
-    const p = launch ? launch.p : this.r.planePoint(x, y, focus ? focus.pos : new V3());
+    const g = launch ? null : this.pickPlacement(x, y);
+    const p = launch ? launch.p : g?.p;
     if (!p) {
-      this.toast('Click on the orbital plane (not toward the horizon).', 'warn');
+      this.toast(this.placeOpts.plane === 'camera' ? 'Click in front of the camera.' : 'Click on the orbital plane (not toward the horizon), or switch to “Facing camera”.', 'warn');
+      return;
+    }
+    const tilt = (this.placeOpts.tilt * Math.PI) / 180;
+    if (t.cluster) {
+      // Spray width: a few percent of the view, so it scales from star systems to galaxies.
+      const radius = 0.05 * this.r.cam.pos.distTo(p);
+      const stars = starCluster(this.sim.bodies, p, radius, t.cluster, this.refNormal(), seed());
+      if (launch) for (const s of stars) s.vel.copy(launch.primary?.vel ?? new V3()).add(launch.vel);
+      for (const s of stars) this.sim.addBody(s);
+      const about = this.attractorAt(p, 1);
+      this.toast(`${stars.length} stars added${about ? ` orbiting ${about.name}` : ''}.`, 'success', stars[0]?.id);
+      if (!keepArmed) this.disarm();
       return;
     }
     const b = t.make();
@@ -519,22 +664,30 @@ export class App {
         return;
       }
     const best = this.attractorAt(p, b.mass);
+    // Reference axis for orbits: a galactic core's disc, otherwise the ecliptic pole.
+    const axis = best?.galaxy ? best.spinAxis : new V3(0, 0, 1);
+    if (b.galaxy) {
+      // A galaxy's disc is tilted by the orbit-tilt setting (about the screen's horizontal).
+      const side = V3.perpendicular(this.r.viewDir()).normalize();
+      b.setSpinAxis(V3.rotate(new V3(0, 0, 1), side, tilt));
+    }
     if (best) {
-      const r = V3.sub(p, best.pos);
       if (launch) b.vel.copy(best.vel).add(launch.vel);
-      else {
-        const speed = Math.sqrt((G * (best.mass + b.mass)) / r.len());
-        b.vel.copy(best.vel).addScaled(new V3(0, 0, 1).cross(r).normalize(), speed);
+      else b.vel.copy(circularVelocity(best, p, b.mass, axis, tilt));
+      if (!b.galaxy) {
+        const orbitN = V3.sub(p, best.pos).cross(V3.sub(b.vel, best.vel)).normalize();
+        if (b.tidallyLocked) b.setSpinAxis(orbitN.len() > 0 ? orbitN : new V3(0, 0, 1));
+        else b.setSpinAxis(V3.rotate(orbitN.len() > 0 ? orbitN : new V3(0, 0, 1), V3.perpendicular(orbitN).normalize(), (Math.random() * 30 * Math.PI) / 180));
       }
-      if (b.tidallyLocked) b.setSpinAxis(new V3(0, 0, 1));
-      else b.setSpinAxis(V3.rotate(new V3(0, 0, 1), new V3(1, 0, 0), (Math.random() * 30 * Math.PI) / 180));
     } else if (launch) b.vel.copy(launch.vel);
     let n = 1;
     const base = b.name;
     while (this.sim.bodies.some((o) => o.name === b.name)) b.name = `${base} ${++n}`;
     this.sim.addBody(b);
     this.select(b.id);
-    this.toast(`${b.name} ${launch ? 'launched' : 'added'}${best ? (launch ? ` near ${best.name}` : ` orbiting ${best.name}`) : ''}.`, 'success', b.id);
+    const lifted = !launch && g && g.base.distTo(g.p) > 1 ? (V3.sub(g.p, g.base).dot(g.normal) > 0 ? ' above the plane' : ' below the plane') : '';
+    this.toast(`${b.name} ${launch ? 'launched' : 'added'}${lifted}${best ? (launch ? ` near ${best.name}` : ` orbiting ${best.name}`) : ''}.`, 'success', b.id);
+    if (b.galaxy) this.toast(`Fill it with stars (✦ Fill galaxy), or place stars and clusters by hand: they orbit at ${sig(circularSpeed(b, b.galaxy.rt * 0.2) / 1e3, 3)} km/s.`, 'info', b.id);
     if (!keepArmed) this.disarm();
   }
 
@@ -761,7 +914,7 @@ export class App {
       ['Rotation', b.tidallyLocked ? 'tidally locked' : `${fmtDuration(Math.abs(b.rotationPeriod))}${b.rotationPeriod < 0 ? ' (retrograde)' : ''}`],
     ];
     if (p) {
-      const o = orbitFromState(V3.sub(b.pos, p.pos), V3.sub(b.vel, p.vel), G * (p.mass + b.mass), 0);
+      const o = orbitFromState(V3.sub(b.pos, p.pos), V3.sub(b.vel, p.vel), G * (gravMass(p, b.pos.distTo(p.pos)) + b.mass), 0);
       rows.push(['Orbits', p.name]);
       if (o.e < 1) {
         rows.push(['Semi-major axis', fmtDistance(o.a)]);
@@ -783,6 +936,7 @@ export class App {
     if (b.climate instanceof TerrestrialClimate && b.climate.driftMyr > 1) rows.push(['Continental drift', `${b.climate.driftMyr.toFixed(0)} Myr of plate motion`]);
     el.appendChild(kv(rows));
     if (b.description) el.appendChild(h('p', { class: 'muted', style: 'margin:10px 0 0;line-height:1.4' }, b.description));
+    if (b.galaxy) this.galaxyInfo(el, b);
     const c = b.climate;
     if (c instanceof TerrestrialClimate) {
       const s = c.stats;
@@ -802,6 +956,37 @@ export class App {
         ),
       );
     }
+  }
+
+  /** A galactic core: its smooth mass, its stars, and its rotation curve. */
+  private galaxyInfo(el: HTMLElement, b: Body): void {
+    const g = b.galaxy!;
+    const members = this.sim.bodies.filter((o) => o !== b && o.isStarLike && this.sim.primaryOf(o) === b);
+    const planets = this.sim.bodies.filter((o) => !o.isStarLike && members.some((s) => this.sim.primaryOf(o) === s));
+    el.appendChild(section('Galaxy'));
+    el.appendChild(
+      kv([
+        ['Type', g.type === 'spiral' ? `spiral, ${g.arms} arms` : g.type === 'dwarf' ? 'dwarf irregular' : 'giant elliptical'],
+        ['Black hole', fmtMass(b.mass)],
+        ['Bulge + disc + dark halo', fmtMass(haloTotal(g))],
+        ['Size (halo edge)', fmtDistance(g.rt)],
+        ['Rotation speed', `${sig(g.v0 / 1e3, 3)} km/s (flat beyond ${fmtDistance(2 * g.rc)})`],
+        ['Galactic year', `${sig(galacticYear(b, Math.min(8.2 * KPC, 0.5 * g.rt)) / 1e6, 3)} Myr at ${fmtDistance(Math.min(8.2 * KPC, 0.5 * g.rt))}`],
+        ['Stars placed', `${members.length}${planets.length ? ` (${planets.length} with planets around them)` : ''}`],
+      ]),
+    );
+    const cv = h('canvas', { class: 'chart', style: 'height:130px' }) as HTMLCanvasElement;
+    el.appendChild(cv);
+    el.appendChild(h('p', { class: 'muted', style: 'margin:6px 0 0;font-size:12px;line-height:1.4' }, 'Rotation curve: orbital speed against distance. With the black hole alone (dashed) speeds would fall off; the bulge, disc and dark halo keep them flat, as observed. Dots are your stars.'));
+    const r1 = g.rt * 0.6;
+    const curve = Array.from({ length: 80 }, (_, i) => {
+      const r = (r1 * (i + 1)) / 80;
+      return { r: r / KPC, v: circularSpeed(b, r) / 1e3, vBH: Math.sqrt((G * b.mass) / r) / 1e3 };
+    });
+    const stars = members.map((s) => ({ r: s.pos.distTo(b.pos) / KPC, v: V3.sub(s.vel, b.vel).len() / 1e3 }));
+    // The overview is rebuilt every few frames: draw now (it is in the page), not on a later frame.
+    if (cv.isConnected) drawRotationCurve(cv, curve, stars, 'kpc');
+    else requestAnimationFrame(() => drawRotationCurve(cv, curve, stars, 'kpc'));
   }
 
   private starTab(el: HTMLElement, b: Body): void {
@@ -1227,6 +1412,24 @@ export class App {
     const sim = this.sim;
     const logS = (label: string, value: number, min: number, max: number, fmt: (v: number) => string, apply: (v: number) => void) =>
       slider(label, { min: Math.log10(min), max: Math.log10(max), value: Math.log10(Math.max(value, min)), fmt: (x) => fmt(Math.pow(10, x)), onInput: () => {}, onCommit: (x) => apply(Math.pow(10, x)) });
+    if (b.galaxy) {
+      const g = b.galaxy;
+      body.appendChild(section('Galaxy'));
+      const changed = () => {
+        sim.bodyChanged(b);
+        this.lastSelected = -1;
+      };
+      body.appendChild(logS('Black hole mass', b.mass, 1e4 * M_SUN, 2e10 * M_SUN, fmtMass, (m) => {
+        b.mass = m;
+        if (b.star) b.star.initialMass = m;
+        changed();
+      }));
+      body.appendChild(slider('Rotation speed', { min: 20, max: 450, step: 5, value: g.v0 / 1e3, fmt: (v) => `${v.toFixed(0)} km/s`, onInput: () => {}, onCommit: (v) => ((g.v0 = v * 1e3), changed()), title: 'Flat rotation speed set by the bulge, disc and dark halo (stars keep their current speeds)' }));
+      body.appendChild(logS('Size (halo edge)', g.rt, 1 * KPC, 200 * KPC, fmtDistance, (r) => ((g.rt = r), (g.rc = Math.min(g.rc, r / 4)), changed())));
+      if (g.type === 'spiral') body.appendChild(slider('Spiral arms', { min: 1, max: 6, step: 1, value: g.arms, fmt: (v) => v.toFixed(0), onInput: () => {}, onCommit: (v) => ((g.arms = v), changed()), title: 'Used when filling the galaxy with stars, and for its glow' }));
+      body.appendChild(h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => this.fillGalaxy() }, '✦ Add 60 stars')));
+      return;
+    }
     body.appendChild(section('Physical'));
     body.appendChild(
       logS('Mass', b.mass, 1e15, 100 * M_SUN, fmtMass, (m) => {
@@ -1253,7 +1456,7 @@ export class App {
       );
       const p = sim.primaryOf(b);
       if (p) {
-        const o = orbitFromState(V3.sub(b.pos, p.pos), V3.sub(b.vel, p.vel), G * (p.mass + b.mass), 0);
+        const o = orbitFromState(V3.sub(b.pos, p.pos), V3.sub(b.vel, p.vel), G * (gravMass(p, b.pos.distTo(p.pos)) + b.mass), 0);
         const obl = (Math.acos(clamp(b.spinAxis.dot(o.W), -1, 1)) * 180) / Math.PI;
         body.appendChild(
           slider('Axial tilt', {
@@ -1897,12 +2100,17 @@ export class App {
           h('kbd', null, 'O / N'), h('span', null, 'Toggle orbits / names'),
           h('kbd', null, 'Del'), h('span', null, 'Delete the selected body'),
           h('kbd', null, 'Esc'), h('span', null, 'Cancel a placement tool'),
+          h('kbd', null, '[ ] / Shift+wheel'), h('span', null, 'While placing: lift the point above or below the plane'),
+          h('kbd', null, '{ }'), h('span', null, 'While placing: tilt the orbit out of the plane (a galaxy: its disc)'),
+          h('kbd', null, 'P'), h('span', null, 'While placing: switch between the orbital plane and the plane facing you (place anywhere in 3D)'),
           h('kbd', null, 'Place + drag'), h('span', null, 'With a toolbox item armed: click = circular orbit, drag = launch at your own speed and direction (the green line is the predicted path)'),
           h('kbd', null, '✨ Create'), h('span', null, 'Generate a star system around any star — even a brown dwarf'),
           h('kbd', null, '✎ Design'), h('span', null, 'Build a planet by hand: mass, orbit, air, water, terrain, life'),
         ),
         section('Ideas'),
         h('ul', { class: 'muted', style: 'line-height:1.6;padding-left:18px' },
+          h('li', null, 'Load Build a galaxy: fill it with stars (✦), spray clusters above and below the disc, then double-click a star and give it planets. Run a million years per second and watch the arms turn.'),
+          h('li', null, 'Place a dwarf galaxy core near a spiral, or drag-launch a second spiral at the first: galaxies orbit and collide like everything else.'),
           h('li', null, 'Push Earth toward the Sun (Edit → orbit) and watch the oceans boil away.'),
           h('li', null, 'Add CO₂ and engineered gases to Mars, then speed time up.'),
           h('li', null, 'Fire a 10 km asteroid at Earth: crater, fireball, impact winter.'),

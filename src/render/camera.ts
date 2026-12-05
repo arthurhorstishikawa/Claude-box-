@@ -14,6 +14,9 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
  * - surface: attached to the body's rotating frame at (lat, lon, altitude) with free look and
  *   WASD flight — lets you land on rocky worlds or sink into a gas giant's cloud decks.
  */
+/** Farthest the camera may pull back (≈ 3 Mpc: room for groups of galaxies). */
+const MAX_DIST = 1e23;
+
 export class CameraController {
   camera: THREE.PerspectiveCamera;
   /** Camera position in the physics frame (m). */
@@ -48,7 +51,8 @@ export class CameraController {
     this.target = b;
     this.mode = 'orbit';
     const k = b.isStarLike ? 5 : b.isGiant ? 3.2 : 3.6;
-    this.dist = opts.dist ?? Math.max(b.radius * k, 2e3);
+    // A galactic core: frame the whole galaxy, not the black hole.
+    this.dist = opts.dist ?? (b.galaxy ? b.galaxy.rt * 1.6 : Math.max(b.radius * k, 2e3));
     if (!opts.instant) this.trans = { from, fromQ, t: 0, dur: 1.6 };
     else this.trans = null;
   }
@@ -74,7 +78,7 @@ export class CameraController {
     const f = Math.exp(clamp(delta, -400, 400) * 0.0012);
     const b = this.target;
     if (this.mode === 'orbit') {
-      this.dist = clamp(this.dist * f, this.minDistance(), 5e17);
+      this.dist = clamp(this.dist * f, this.minDistance(), MAX_DIST);
       if (b && !b.isStarLike && b.kind !== 'smallBody' && this.dist < b.radius * 1.035 && f < 1) this.enterSurface();
     } else if (b) {
       const ground = this.groundAt(b);
@@ -115,7 +119,7 @@ export class CameraController {
     const b = this.target;
     if (!b) return;
     this.mode = 'orbit';
-    this.dist = clamp(b.radius + this.alt, this.minDistance(), 5e17);
+    this.dist = clamp(b.radius + this.alt, this.minDistance(), MAX_DIST);
     // Keep looking at the same side of the planet.
     const rel = V3.sub(this.pos, b.pos).normalize();
     const r = toThree(rel);

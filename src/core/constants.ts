@@ -9,6 +9,8 @@ export const AMU = 1.6605390666e-27;
 
 export const AU = 1.495978707e11;
 export const LY = 9.4607e15;
+export const PARSEC = 3.0857e16;
+export const KPC = 1e3 * PARSEC;
 export const M_SUN = 1.98847e30;
 export const R_SUN = 6.957e8;
 export const L_SUN = 3.828e26;

@@ -32,6 +32,10 @@ export function tempValue(k: number, unit: TempUnit = displaySettings.temp): num
 
 export function fmtDistance(m: number): string {
   const a = Math.abs(m);
+  const pc = 3.0857e16;
+  if (a >= 1e6 * pc) return `${sig(m / (1e6 * pc), 3)} Mpc`;
+  if (a >= 1e3 * pc) return `${sig(m / (1e3 * pc), 3)} kpc`;
+  if (a >= 0.2 * pc) return `${sig(m / pc, 3)} pc (${sig(m / 9.4607e15, 3)} ly)`;
   if (a >= 0.05 * AU) return `${sig(m / AU, 3)} AU`;
   if (a >= 1e3) return `${sig(m / 1e3, 4)} km`;
   return `${sig(m, 3)} m`;

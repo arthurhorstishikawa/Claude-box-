@@ -56,3 +56,62 @@ export function drawChart(canvas: HTMLCanvasElement, t: number[], ys: { values: 
     ctx.stroke();
   }
 }
+
+/**
+ * A galaxy's rotation curve: circular speed against radius (line) with the measured speeds of
+ * the stars around it (dots) — the classic plot that revealed dark matter.
+ */
+export function drawRotationCurve(canvas: HTMLCanvasElement, curve: { r: number; v: number; vBH: number }[], stars: { r: number; v: number }[], rUnit: string): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = canvas.clientWidth || 300;
+  const H = canvas.clientHeight || 130;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (curve.length < 2) return;
+  const r1 = curve[curve.length - 1].r;
+  let v1 = 0;
+  for (const c of curve) v1 = Math.max(v1, c.v);
+  for (const s of stars) if (s.r <= r1) v1 = Math.max(v1, s.v);
+  v1 *= 1.15;
+  const L = 34, R = 8, T = 8, B = 18;
+  const X = (r: number) => L + (r / r1) * (W - L - R);
+  const Y = (v: number) => T + (1 - v / v1) * (H - T - B);
+  ctx.font = '10px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#8d9bb3';
+  ctx.strokeStyle = 'rgba(140,170,220,0.15)';
+  for (let i = 0; i <= 3; i++) {
+    const v = (v1 * i) / 3;
+    ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(W - R, Y(v)); ctx.stroke();
+    ctx.fillText(v.toFixed(0), 2, Y(v) + 3);
+  }
+  ctx.fillText('km/s', 2, H - 4);
+  const lab = `${r1.toPrecision(2)} ${rUnit}`;
+  ctx.fillText(lab, W - R - ctx.measureText(lab).width, H - 4);
+  ctx.fillText('0', L, H - 4);
+  const line = (key: 'v' | 'vBH', col: string, dash: number[]) => {
+    ctx.strokeStyle = col;
+    ctx.setLineDash(dash);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    curve.forEach((c, i) => (i ? ctx.lineTo(X(c.r), Y(Math.min(c[key], v1))) : ctx.moveTo(X(c.r), Y(Math.min(c[key], v1)))));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  line('vBH', 'rgba(255,170,120,0.8)', [4, 3]);
+  line('v', '#8bd8ff', []);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  for (const s of stars) if (s.r <= r1) {
+    ctx.beginPath();
+    ctx.arc(X(s.r), Y(Math.min(s.v, v1)), 1.8, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  // Legend in the empty middle band, clear of the flat curve above and the Keplerian one below.
+  const ly = Y(v1 * 0.55);
+  ctx.fillStyle = '#8bd8ff';
+  ctx.fillText('— with halo', W - R - 110, ly);
+  ctx.fillStyle = 'rgba(255,170,120,0.9)';
+  ctx.fillText('-- black hole only', W - R - 110, ly + 13);
+}

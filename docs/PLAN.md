@@ -61,6 +61,26 @@ and issue commands.
 * **Giant impacts make moons**: an oblique collision between a rocky planet and a body of at
   least 2% of its mass leaves part of the debris in orbit as a new moon and resets the planet's
   spin from the impact's angular momentum.
+* **Galaxies.** A galactic core is a black hole carrying a smooth potential for its bulge, disc
+  and dark halo: a cored logarithmic halo, v_c(r)² = v0² r²/(r² + rc²) inside the truncation
+  radius rt (Keplerian outside). Presets: Milky Way–like spiral (4.3×10⁶ M☉ hole, 220 km/s,
+  rc 1.5 kpc, rt 40 kpc → ~10¹² M☉), dwarf (10⁵ M☉, 45 km/s, 6 kpc) and M87-like giant
+  elliptical (6.5×10⁹ M☉, 340 km/s, 80 kpc). N-body adds the halo pull of every core to every
+  other body (cores pull each other with their enclosed halo mass, so galaxies attract,
+  orbit and merge) and uses 1/ω of the halo as a dynamical time for the step size. Kepler mode
+  treats an orbit around a core as Keplerian in the halo mass enclosed when the hierarchy is
+  built (exact for circular orbits); the hierarchy sorts and computes Hill radii with total
+  bound mass, so a dwarf galaxy keeps its own stars while orbiting a spiral. Stars come from a
+  broken power-law IMF (Kroupa: 0.1–30 M☉) with ages inside their main-sequence lifetime; the
+  fill tool places them in an exponential disc along logarithmic arms (or a puffy swarm on
+  random planes for ellipticals and dwarfs), each on a circular orbit plus a few percent of
+  random motion. Positions are doubles, so a planet 1 AU from a star 8 kpc out keeps ~30 km
+  absolute precision, and its climate runs as anywhere else.
+* **3D placement.** Clicks intersect the reference plane through the focus (a core's disc, else
+  the ecliptic), optionally lifted by an elevation angle, or a camera-facing plane through the
+  focus; circular orbits are built in the plane through the attractor that contains the point
+  and is closest to the reference axis, then tilted about the radius vector. Drags set the
+  velocity on the same plane. A ghost marker with a stem to the reference plane shows depth.
 * Mass–radius relations per class (rocky, ice giant, gas giant, brown dwarf, star, white
   dwarf, neutron star, black hole). Gaining mass can turn a gas giant into a brown dwarf or
   ignite it as a star.
@@ -250,6 +270,17 @@ and the generated hypsometry. Any world's terrain can be re-rolled from the insp
   supernova effects, animated wind particles on the globe.
 * Data layers on the globe and a 2D map: temperature, precipitation, clouds, wind, pressure
   (isobars), ice, biomes, habitability, insolation, elevation.
+
+* **Galaxy light.** The unresolved stars of a galactic core are drawn on a back-faced sphere
+  (0.55 rt) so the volume is covered from outside and from within. Each pixel ray-marches the
+  slab |z| < 5h of an exponential disc (Rd ≈ rt/9, h ≈ 0.006 rt for spirals) with logarithmic
+  arms (cos^3 of the arm phase, pitch from the preset), star-forming knots from noise strung
+  along the arms, and a thinner dust layer concentrated on the arms' inner edges that absorbs
+  light behind it (edge-on, a dark mid-plane lane). The bulge or elliptical body is an analytic
+  oblate Sérsic (n = 2) profile at the ray's closest approach, dimmed by half the dust optical
+  depth. The arm pattern turns at about a quarter of the stars' angular speed (a density wave),
+  so stars drift through the arms. Inside a galaxy, its own band replaces the background
+  Milky Way.
 
 ## 6. Gameplay
 

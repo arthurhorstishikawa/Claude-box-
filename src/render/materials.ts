@@ -1087,6 +1087,10 @@ export function makeGlowMaterial(): THREE.ShaderMaterial {
         mv.xy += position.xy * scale;
         gl_Position = projectionMatrix * mv;
         ${LOGDEPTH_V}
+        // Same point, smaller numbers: a star kiloparsecs away has w ~ 10²⁰ m, and perspective-
+        // correct interpolation would overflow 32-bit floats (the sprite turns into a flat square).
+        // All four corners share w, so this changes nothing else.
+        gl_Position /= max(abs(gl_Position.w), 1.0);
       }`,
     // Glare of a bright star (its point-spread function): the core, a veiling halo of light
     // scattered in the eye that falls off like a Moffat profile, and either the eye's own

@@ -1,6 +1,10 @@
 import { G } from '../core/constants';
 import { V3 } from '../core/vec3';
 import type { Body } from './body';
+import { haloMass, haloPull, haloTotal, type GalaxyHalo } from './galaxy';
+
+/** Mass that holds a system together: a galactic core counts its whole halo. */
+const bindMass = (b: Body): number => b.mass + (b.galaxy ? haloTotal(b.galaxy) : 0);
 import { hillRadius, orbitFromState, orbitState, periapsis, type Orbit } from './orbits';
 
 /**
@@ -19,6 +23,8 @@ export class NBody {
   minDyn = Infinity;
   minCross = Infinity;
   collision: [number, number] | null = null;
+  /** Bodies carrying a galaxy's smooth mass (index, halo). */
+  private halos: { i: number; h: GalaxyHalo }[] = [];
   private accValid = false;
 
   load(bodies: Body[]): void {
@@ -42,6 +48,8 @@ export class NBody {
       this.mass[i] = b.mass;
       this.rad[i] = b.radius;
     }
+    this.halos = [];
+    for (let i = 0; i < n; i++) if (bodies[i].galaxy) this.halos.push({ i, h: bodies[i].galaxy! });
     this.accValid = false;
   }
 
@@ -100,6 +108,27 @@ export class NBody {
         }
       }
     }
+    // Galaxies: every other body feels the smooth bulge + disc + halo of each galactic core
+    // (the reaction on the core is negligible: the halo outweighs any star by far).
+    for (const { i: hi, h } of this.halos) {
+      const hx = pos[3 * hi],
+        hy = pos[3 * hi + 1],
+        hz = pos[3 * hi + 2];
+      for (let i = 0; i < n; i++) {
+        if (i === hi) continue;
+        const dx = hx - pos[3 * i];
+        const dy = hy - pos[3 * i + 1];
+        const dz = hz - pos[3 * i + 2];
+        const r = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1;
+        const k = haloPull(h, r);
+        acc[3 * i] += dx * k;
+        acc[3 * i + 1] += dy * k;
+        acc[3 * i + 2] += dz * k;
+        // Orbital time scale in the halo: 1/ω with ω² = k.
+        const td = 1 / Math.sqrt(k);
+        if (td < minDyn) minDyn = td;
+      }
+    }
     this.minDyn = minDyn;
     this.minCross = minCross;
     this.accValid = true;
@@ -146,6 +175,9 @@ interface KeplerEntry {
   center: Body[];
   orbit: Orbit | null;
   hill: number;
+  /** Halo mass inside the orbit when the primary is a galactic core (kept fixed: the orbit is
+   * treated as Keplerian in the enclosed mass, which is exact for circular orbits). */
+  halo: number;
 }
 
 /**
@@ -161,7 +193,7 @@ export class KeplerSystem {
   private lastT = 0;
 
   build(bodies: Body[], t: number): void {
-    const sorted = bodies.slice().sort((a, b) => b.mass - a.mass);
+    const sorted = bodies.slice().sort((a, b) => bindMass(b) - bindMass(a));
     const info = new Map<number, KeplerEntry & { children: Body[] }>();
     this.entries = [];
     for (const b of sorted) {
@@ -169,16 +201,18 @@ export class KeplerSystem {
       let bestCenter: Body[] = [];
       for (const e of info.values()) {
         const p = e.body;
-        if (p.mass < b.mass) continue;
+        if (bindMass(p) < bindMass(b)) continue;
         const r = b.pos.distTo(p.pos);
         if (r > e.hill) continue;
         const center = [p, ...e.children.filter((c) => {
           const ce = info.get(c.id);
           return ce?.orbit && ce.orbit.e < 1 && ce.orbit.a < 0.45 * r;
         })];
-        const { pos: cp, vel: cv, mass: cm } = barycenter(center);
-        const mu = G * (cm + b.mass);
+        const { pos: cp, vel: cv, mass: cm0 } = barycenter(center);
         const rr = V3.sub(b.pos, cp);
+        // A galactic core's halo binds whatever lies inside it.
+        const cm = cm0 + (p.galaxy ? haloMass(p.galaxy, rr.len()) : 0);
+        const mu = G * (cm + b.mass);
         const vv = V3.sub(b.vel, cv);
         const energy = 0.5 * vv.len2() - mu / rr.len();
         if (energy >= 0) continue;
@@ -189,12 +223,14 @@ export class KeplerSystem {
       }
       let entry: KeplerEntry & { children: Body[] };
       if (!best) {
-        entry = { body: b, primary: null, center: [], orbit: null, hill: Infinity, children: [] };
+        entry = { body: b, primary: null, center: [], orbit: null, hill: Infinity, halo: 0, children: [] };
       } else {
-        const { pos: cp, vel: cv, mass: cm } = barycenter(bestCenter);
+        const { pos: cp, vel: cv, mass: cm0 } = barycenter(bestCenter);
+        const halo = best.body.galaxy ? haloMass(best.body.galaxy, b.pos.distTo(cp)) : 0;
+        const cm = cm0 + halo;
         const orbit = orbitFromState(V3.sub(b.pos, cp), V3.sub(b.vel, cv), G * (cm + b.mass), t);
-        const hill = orbit.e < 1 ? hillRadius(orbit.a, orbit.e, b.mass, cm) : 0;
-        entry = { body: b, primary: best.body, center: bestCenter, orbit, hill, children: [] };
+        const hill = orbit.e < 1 ? hillRadius(orbit.a, orbit.e, bindMass(b), cm) : 0;
+        entry = { body: b, primary: best.body, center: bestCenter, orbit, hill, halo, children: [] };
         best.children.push(b);
       }
       info.set(b.id, entry);
@@ -219,7 +255,7 @@ export class KeplerSystem {
   adjustMasses(t: number): void {
     for (const e of this.entries) {
       if (!e.orbit) continue;
-      let cm = 0;
+      let cm = e.halo;
       for (const c of e.center) cm += c.mass;
       const mu = G * (cm + e.body.mass);
       const o = e.orbit;

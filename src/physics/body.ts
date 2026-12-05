@@ -4,6 +4,7 @@ import type { StarPhase, StarSnapshot } from '../stars/stellar';
 import type { TerrestrialClimate } from '../climate/terrestrial';
 import type { GasGiantClimate } from '../climate/gasGiant';
 import type { TerrainStyle } from '../climate/terrain';
+import type { GalaxyHalo } from './galaxy';
 
 export type BodyKind =
   | 'star'
@@ -116,6 +117,8 @@ export class Body {
   world: WorldSpec | null = null;
   giant: GiantSpec | null = null;
   rings: RingSystem | null = null;
+  /** A galactic core: the smooth bulge, disc and dark halo this (black hole) carries. */
+  galaxy: GalaxyHalo | null = null;
   /** Baseline internal heat flux (W/m²): geothermal or intrinsic planetary heat. */
   internalHeat = 0.087;
   /** Tidal heating (W/m²), computed each frame. */

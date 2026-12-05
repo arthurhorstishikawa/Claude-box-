@@ -3,6 +3,7 @@ import { Emitter } from '../core/events';
 import { clamp, wrap2Pi } from '../core/math';
 import { Rng } from '../core/rng';
 import { V3 } from '../core/vec3';
+import { gravMass } from '../physics/galaxy';
 import { fmtMass, sig } from '../core/format';
 import { Body } from '../physics/body';
 import { classifyBody, updateRadius } from '../physics/classify';
@@ -383,7 +384,7 @@ export class Simulation {
           const ref = b.primeRef;
           const ang = Math.atan2(z.dot(ref.cross(x)), ref.dot(x));
           b.rotationAngle = wrap2Pi(ang);
-          const o = orbitFromState(V3.sub(b.pos, p.pos), V3.sub(b.vel, p.vel), G * (p.mass + b.mass), 0);
+          const o = orbitFromState(V3.sub(b.pos, p.pos), V3.sub(b.vel, p.vel), G * (gravMass(p, b.pos.distTo(p.pos)) + b.mass), 0);
           const P = orbitPeriod(o);
           if (Number.isFinite(P)) b.rotationPeriod = P * Math.sign(o.W.dot(z) || 1);
         }
@@ -410,7 +411,7 @@ export class Simulation {
       }
       const rel = V3.sub(b.pos, p.pos);
       const relV = V3.sub(b.vel, p.vel);
-      const o = orbitFromState(rel, relV, G * (p.mass + b.mass), 0);
+      const o = orbitFromState(rel, relV, G * (gravMass(p, rel.len()) + b.mass), 0);
       if (!(o.e < 1)) {
         b.tidalHeat = 0;
         continue;
@@ -815,7 +816,7 @@ export class Simulation {
       const ecl = this.eclipseFactor(P, S, dir, r);
       const flux = (S.star.L / (4 * Math.PI * r * r)) * P.insolationFactor;
       const A = this.ancestorBelow(P, S);
-      const o = orbitFromState(V3.sub(A.pos, S.pos), V3.sub(A.vel, S.vel), G * (S.mass + A.mass), 0);
+      const o = orbitFromState(V3.sub(A.pos, S.pos), V3.sub(A.vel, S.vel), G * (gravMass(S, A.pos.distTo(S.pos)) + A.mass), 0);
       const period = orbitPeriod(o);
       const bound = o.e < 1 && Number.isFinite(period);
       const meanFlux = bound ? ((S.star.L / (4 * Math.PI * o.a * o.a * Math.sqrt(1 - o.e * o.e))) * P.insolationFactor) : flux;

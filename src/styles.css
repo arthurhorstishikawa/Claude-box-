@@ -100,6 +100,16 @@ input[type='text'], input[type='number'] { background: rgba(20, 28, 42, 0.9); bo
 .timebar .speed { font-family: var(--mono); min-width: 120px; text-align: center; font-size: 12px; }
 .timebar input[type='range'] { width: 170px; }
 .timebar .badges { display: flex; gap: 4px; }
+/* 3D placement controls (shown while a body is armed). */
+.placebar { position: fixed; bottom: 66px; left: calc(50% + 160px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 10px; font-size: 12px; z-index: 4; }
+.placebar .seg { display: flex; }
+.placebar .seg button { border-radius: 0; padding: 4px 8px; }
+.placebar .seg button:first-child { border-radius: 6px 0 0 6px; }
+.placebar .seg button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.placebar label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.placebar label.disabled { opacity: 0.4; }
+.placebar input[type='range'] { width: 110px; }
+.placebar .val { font-family: var(--mono); min-width: 36px; text-align: right; }
 
 /* View bar */
 .viewbar { position: fixed; bottom: 12px; left: 12px; padding: 7px 8px; display: flex; flex-direction: column; gap: 6px; max-width: 300px; }
@@ -160,6 +170,7 @@ kbd { font-family: var(--mono); background: rgba(140, 170, 220, 0.15); border: 1
   .toolbox { max-height: calc(100vh - 150px); }
   .viewbar { display: none; }
   .timebar { left: 50%; }
+  .placebar { left: 50%; }
 }
 @media (max-width: 900px) {
   .toolbox { width: 180px; }
@@ -171,6 +182,7 @@ kbd { font-family: var(--mono); background: rgba(140, 170, 220, 0.15); border: 1
   .inspector { width: calc(100vw - 24px); max-height: 40vh; top: auto; bottom: 70px; }
   .timebar { left: 12px; right: 12px; transform: none; flex-wrap: wrap; justify-content: center; }
   .timebar input[type='range'] { width: 110px; }
+  .placebar { left: 12px; right: 12px; transform: none; bottom: 110px; flex-wrap: wrap; justify-content: center; }
 }
 /* Evolution timeline and tree of life (Life tab). */
 .evo-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; font-size: 12px; margin: 6px 0; }

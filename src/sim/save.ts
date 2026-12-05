@@ -27,6 +27,7 @@ export function serializeSim(sim: Simulation): string {
     world: b.world,
     giant: b.giant,
     rings: b.rings,
+    galaxy: b.galaxy,
     internalHeat: b.internalHeat,
     impactHeat: b.impactHeat,
     insolationFactor: b.insolationFactor,
@@ -79,6 +80,7 @@ export function loadSim(sim: Simulation, json: string): void {
     b.world = s.world as WorldSpec | null;
     b.giant = s.giant;
     b.rings = s.rings;
+    b.galaxy = s.galaxy ?? null;
     b.internalHeat = s.internalHeat;
     b.impactHeat = s.impactHeat ?? 0;
     b.insolationFactor = s.insolationFactor ?? 1;
