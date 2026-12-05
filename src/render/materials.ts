@@ -82,6 +82,9 @@ export function makeTerrainMaterial(): THREE.ShaderMaterial {
       uElevTex: { value: null },
       uClimA: { value: null },
       uClimB: { value: null },
+      uClimC: { value: null },
+      uBloomCol: { value: v3(0.03, 0.12, 0.09) },
+      uCrustCol: { value: v3(0.11, 0.09, 0.06) },
       uLayerTex: { value: null },
       uLayer: { value: 0 },
       uLayerRange: { value: new THREE.Vector2(0, 1) },
@@ -130,7 +133,8 @@ export function makeTerrainMaterial(): THREE.ShaderMaterial {
       uniform vec3 uPlanetCenter;
       ${SHADE_GLSL}
       ${OCC_GLSL}
-      uniform sampler2D uElevTex, uClimA, uClimB, uLayerTex;
+      uniform sampler2D uElevTex, uClimA, uClimB, uClimC, uLayerTex;
+      uniform vec3 uBloomCol, uCrustCol;
       uniform int uLayer, uPalette;
       uniform vec2 uLayerRange;
       uniform float uSeaLevel, uHasOcean, uWetWorld, uLightsScale, uExposure, uTime, uHasAtm;
@@ -150,6 +154,8 @@ export function makeTerrainMaterial(): THREE.ShaderMaterial {
         vec4 B = sampleEq(uClimB, d);
         float Ts = A.r, snow = A.g, seaIce = A.b, veg = A.a;
         float cloud = B.r, precip = B.g, lights = B.b, frost = B.a;
+        vec4 Cc = sampleEq(uClimC, d);
+        float iceH = Cc.r, plank = Cc.g, algae = Cc.b, crust = Cc.a;
         float n1 = nz(d, 180.0);
         float n2 = nz(d + 3.0, 900.0);
         // Close-up ground texture (km to tens of metres), faded in only where resolved.
@@ -167,6 +173,13 @@ export function makeTerrainMaterial(): THREE.ShaderMaterial {
           albedo = mix(uLiquidShallow, uLiquidDeep, smoothstep(5.0, 2500.0, depth));
           // Shallow shelves: the sandy bottom shows through a few metres of clear water.
           albedo = mix(uSand * 0.55 * uWetWorld + albedo * (1.0 - uWetWorld), albedo, smoothstep(0.5, 18.0, depth));
+          // Plankton blooms: swirls drawn out by eddies along coasts and in cold, upwelling seas.
+          if (plank > 0.03) {
+            vec3 wq = d + 0.004 * vec3(snoise(d * 160.0), snoise(d * 160.0 + 7.0), snoise(d * 160.0 + 13.0));
+            float sw = nz(wq, 420.0) * 0.65 + nz(wq + 5.0, 1300.0) * 0.35;
+            float bloom = clamp(plank * (0.2 + 1.3 * smoothstep(0.45, 0.85, sw)), 0.0, 1.0);
+            albedo = mix(albedo, uBloomCol, bloom * 0.6);
+          }
           float iceCov = smoothstep(0.03, 0.6, seaIce + (n1 - 0.5) * 0.25);
           albedo = mix(albedo, uSeaIceCol * (0.85 + 0.15 * n2 + micro * 0.3), iceCov);
           spec = 1.0 - iceCov;
@@ -203,10 +216,29 @@ export function makeTerrainMaterial(): THREE.ShaderMaterial {
           // Beaches: a band of sand just above the shoreline on gentle coasts.
           if (uHasOcean > 0.5) ground = mix(ground, uSand * (0.95 + 0.25 * n1 + micro * 0.4), uWetWorld * (1.0 - smoothstep(1.5, 7.0, elev - uSeaLevel)) * (1.0 - smoothstep(0.05, 0.15, slope)));
           if (uHasOcean > 0.5) vegCov *= smoothstep(2.0, 8.0, elev - uSeaLevel);
-          albedo = mix(ground, plant, vegCov);
+          // Microbial mats and soil crusts: dark (or, before oxygenic life, purple) films on
+          // wet ground where plants don't (yet) grow.
+          if (crust > 0.02) albedo = mix(ground, uCrustCol * (0.8 + 0.4 * n2 + micro), clamp(crust * (0.5 + 0.6 * n1), 0.0, 1.0) * 0.55);
+          else albedo = ground;
+          albedo = mix(albedo, plant, vegCov);
           // Snow: thicker on flatter ground, patchy at the edges.
-          float sc = smoothstep(4.0, 80.0, snow * (0.6 + 0.8 * n1 + micro)) * (1.0 - smoothstep(0.25, 0.6, slope) * 0.6);
-          albedo = mix(albedo, uSnow * (1.0 + micro * 0.15), sc);
+          float sheet = smoothstep(30.0, 300.0, iceH);
+          float sc = max(smoothstep(4.0, 80.0, snow * (0.6 + 0.8 * n1 + micro)) * (1.0 - smoothstep(0.25, 0.6, slope) * 0.6), sheet);
+          vec3 snowCol = uSnow * (1.0 + micro * 0.15);
+          if (sheet > 0.0) {
+            // Ice sheets: wind-packed snow over glacier ice. Toward the margins the ice thins
+            // and speeds up: crevasse fields, and bare blue ice where summers melt the snow off.
+            float margin = 1.0 - smoothstep(150.0, 1000.0, iceH);
+            float blue = clamp(smoothstep(266.0, 274.0, Ts) * 0.7 + margin * 0.25 * n2, 0.0, 1.0);
+            float crev = margin * smoothstep(0.82, 0.97, 1.0 - abs(snoise(d * 2600.0 + vec3(n1 * 3.0, 0.0, n2 * 3.0)))) * aa(2600.0);
+            vec3 iceCol = mix(snowCol, uSnow * vec3(0.62, 0.8, 0.98), blue) * (1.0 - 0.45 * crev);
+            // Sastrugi: wind-carved ripples on the high plateau, only when resolved.
+            iceCol *= 1.0 + (nz(d * vec3(1.0, 1.0, 3.0), 60000.0) - 0.5) * 0.06;
+            snowCol = mix(snowCol, iceCol, sheet);
+          }
+          // Snow algae: pink-red "watermelon snow" in patches on melting snow.
+          if (algae > 0.02) snowCol *= mix(vec3(1.0), vec3(1.0, 0.7, 0.72), clamp(algae * smoothstep(0.4, 0.75, n2 + micro), 0.0, 1.0) * 0.5);
+          albedo = mix(albedo, snowCol, sc);
           albedo = mix(albedo, uFrost, smoothstep(1.0, 30.0, frost * (0.5 + n2)));
           // Lake/shore wetness darkening near sea level.
           if (uHasOcean > 0.5) albedo *= 1.0 - 0.25 * smoothstep(40.0, 0.0, elev - uSeaLevel);
@@ -561,9 +593,11 @@ export function makeVolumeCloudMaterial(noise3d: THREE.Data3DTexture): THREE.Sha
         float h = (r - uShellIn) / (uShellOut - uShellIn);
         if (h < 0.0 || h > 1.0) return 0.0;
         vec3 db = uBodyRot * (pc / r);
-        vec3 q = pc * uScale + vec3(uTime * 0.002, 0.0, uTime * 0.001);
-        float n = texture(uNoise, q).r * 0.62 + texture(uNoise, q * 3.1).r * 0.28 + texture(uNoise, q * 9.7).r * 0.1;
         if (uGiant == 1) {
+          // (Only giants use this noise: fetching it for rocky worlds cost three wasted texture
+          // reads per sample.)
+          vec3 q = pc * uScale + vec3(uTime * 0.002, 0.0, uTime * 0.001);
+          float n = texture(uNoise, q).r * 0.62 + texture(uNoise, q * 3.1).r * 0.28 + texture(uNoise, q * 9.7).r * 0.1;
           // Three decks — ammonia ice (~0.6 bar), ammonium hydrosulfide (~2 bar) and water
           // (~6 bar). The upper deck is broken, with convective towers punching up through it;
           // zones (bright bands) are cloudier than belts.
@@ -653,7 +687,10 @@ export function makeVolumeCloudMaterial(noise3d: THREE.Data3DTexture): THREE.Sha
               float od = 0.0;
               float st = ls * 0.5;
               uDetailOn = false;
+              // Far away (pre-filtered clouds) two light samples are enough.
+              int nl = gSoft > 0.5 ? 2 : 4;
               for (int k = 0; k < 4; k++) {
+                if (k >= nl) { od *= 1.6; break; }
                 od += density(p + Ld * st * (float(k) + 0.5) * float(k + 1)) * uDensity * st * float(k + 1);
               }
               uDetailOn = true;
@@ -1039,7 +1076,7 @@ export function makeStarMaterial(): THREE.ShaderMaterial {
 /** Camera-facing glow/corona sprite for stars and distant bright points. */
 export function makeGlowMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: v3(1, 1, 1) }, uIntensity: { value: 1 }, uCore: { value: 0.1 }, uRays: { value: 1 } },
+    uniforms: { uColor: { value: v3(1, 1, 1) }, uIntensity: { value: 1 }, uCore: { value: 0.1 }, uRays: { value: 1 }, uMode: { value: 0 }, uSeed: { value: 0 } },
     vertexShader: /* glsl */ `
       ${LOGDEPTH_PARS_V}
       varying vec2 vUv;
@@ -1051,18 +1088,37 @@ export function makeGlowMaterial(): THREE.ShaderMaterial {
         gl_Position = projectionMatrix * mv;
         ${LOGDEPTH_V}
       }`,
+    // Glare of a bright star (its point-spread function): the core, a veiling halo of light
+    // scattered in the eye that falls off like a Moffat profile, and either the eye's own
+    // fine radial streaks (ciliary corona) with a faint rainbow ring (lenticular halo) —
+    // Realistic — or four soft diffraction spikes, Enhanced.
     fragmentShader: /* glsl */ `
       ${LOGDEPTH_PARS_F}
-      uniform vec3 uColor; uniform float uIntensity, uCore, uRays;
+      uniform vec3 uColor; uniform float uIntensity, uCore, uRays, uMode, uSeed;
       varying vec2 vUv;
       void main(){
         float r = length(vUv);
         if (r > 1.0) discard;
         float a = atan(vUv.y, vUv.x);
-        float halo = exp(-r * 5.0) * 0.6 + exp(-r * r / (uCore * uCore)) + 0.04 / (r * 30.0 + 0.4);
-        float rays = (pow(abs(cos(a * 3.0)), 60.0) + pow(abs(cos(a * 3.0 + 0.5)), 80.0)) * exp(-r * 4.0) * 0.25 * uRays;
-        float v = (halo + rays) * (1.0 - smoothstep(0.85, 1.0, r));
-        gl_FragColor = vec4(min(uColor * v * uIntensity, vec3(3.0e4)), 1.0);
+        float core = exp(-r * r / (uCore * uCore));
+        float rc = r / (uCore * 1.8);
+        float halo = 0.55 * pow(1.0 + rc * rc, -1.4) + 0.06 * exp(-r * 4.0);
+        vec3 c = uColor * (core + halo);
+        float outside = smoothstep(uCore * 0.8, uCore * 2.5, r);
+        if (uMode < 0.5) {
+          float st = abs(sin(a * 37.0 + uSeed) * sin(a * 59.0 + 2.0 * uSeed) * sin(a * 83.0 + 0.7));
+          float corona = pow(st, 2.5) * exp(-r * 4.5) * 0.3 * outside;
+          c += uColor * corona * uRays;
+          // Lenticular halo: red on the outside, blue inside.
+          vec3 ring = vec3(exp(-pow((r - 0.47) / 0.03, 2.0)), exp(-pow((r - 0.45) / 0.03, 2.0)), exp(-pow((r - 0.43) / 0.03, 2.0)));
+          c += ring * dot(uColor, vec3(0.33)) * 0.018 * uRays;
+        } else {
+          float sp = pow(abs(cos(a * 2.0 + 0.785)), 300.0) + 0.5 * pow(abs(cos(a * 2.0)), 900.0);
+          vec3 fringe = mix(vec3(1.0, 0.85, 0.75), vec3(0.75, 0.85, 1.0), smoothstep(0.1, 0.7, r));
+          c += uColor * fringe * sp * exp(-r * 3.2) * 0.35 * outside * uRays;
+        }
+        c *= 1.0 - smoothstep(0.85, 1.0, r);
+        gl_FragColor = vec4(min(c * uIntensity, vec3(3.0e4)), 1.0);
         ${LOGDEPTH_F}
       }`,
     transparent: true,

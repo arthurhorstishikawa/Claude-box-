@@ -107,7 +107,11 @@ pressure anomaly.
 * **Hydrology**: evaporation (bulk formula), Clausius–Clapeyron saturation, condensation with
   orographic rain shadows, rain vs snow, snowmelt, glaciers that flow, sea ice thermodynamics,
   soil moisture, runoff, and **sea level from water conservation** (ice ages expose land
-  bridges). Titan runs a methane cycle with the same machinery. Mars-style CO₂ frost caps and
+  bridges). **Ice sheets** flow by the shallow-ice approximation (Glen's law, n = 3, rate
+  factor falling ~e-fold per 8 K of cold) between neighbouring cells, flux-limited so any step
+  is stable; ice reaching the coast calves (~10 kyr e-folding for a margin) and, in freezing
+  water, feeds floating ice shelves. Land-ice volume and its sea-level equivalent are reported.
+  Titan runs a methane cycle with the same machinery. Mars-style CO₂ frost caps and
   seasonal pressure cycles, Pluto/Triton N₂ frost, atmospheric collapse.
 * **Consistency across time speeds**: the three model tiers share one calibration, and the
   step-size dependent pieces are corrected for (the sun moves across the sky within long steps,
@@ -128,6 +132,22 @@ pressure anomaly.
 * **Long-term**: carbonate–silicate weathering thermostat (snowball Earth escape over Myr),
   volcanic outgassing, energy-limited atmospheric escape, magma oceans after giant impacts,
   dynamic vegetation, biome classification.
+* **Evolution** (`climate/evolution.ts`): a ladder of major transitions — first cells,
+  oxygenic photosynthesis, Great Oxidation (O₂ > 1 kPa), eukaryotes (O₂ > 0.2 kPa),
+  multicellularity (> 2 kPa), animals (> 5 kPa), land plants (ozone, > 10 kPa, land at
+  265–320 K), land animals — each taking a random time (≥ 0.2 of its mean, then exponential;
+  means 0.06–0.5 Gyr) while its conditions hold. Beneath it a tree of lineages, each with a
+  habitat (ocean, vents, land, ice) and a thermal niche (optimum, tolerance): abundance is the
+  overlap of the niche with the area-weighted temperature histogram of its habitat; lineages
+  split (~40 Myr, slower near a carrying capacity that grows with complexity), drift toward
+  their habitat's climate, and go extinct at a background rate, when their niche is gone, or
+  under stress from rapid change (fast vs slow running means of the global temperature) and
+  global glaciation (microbes and vent dwellers are hardier). Impacts above ~10²¹ J cause
+  extinction pulses (Chicxulub-sized ≈ 65% of complex lineages). Biodiversity (relative to
+  modern Earth) relaxes toward a capacity set by the ladder and the habitable area. Microbe
+  fields: plankton productivity (temperature × light × nutrients from coasts and mid-latitude
+  mixing × open water), mats/crusts on wet unvegetated land, snow algae where snow melts in
+  summer (lowering its albedo by up to 10%). Productivity also scales photosynthetic oxygen.
 * **Gas giants**: zonal jets from the Rhines scale, banded clouds coloured by Sudarsky class
   (ammonia → water → clear → alkali → silicate), internal heat, radiative-timescale-controlled
   day/night contrast with hot-spot offsets on hot Jupiters, persistent vortices.
@@ -182,6 +202,31 @@ and the generated hypsometry. Any world's terrain can be re-rolled from the insp
 * **Exposure metering** averages 6×6 taps per cell, so small bright things (city lights) count
   by the area they cover. City-light clusters have pixel-wide edges and fade to their mean
   coverage where the pattern is finer than a pixel; their shoreline is soft.
+* **Stars as point-spread functions.** Each background star and each distant star body is drawn
+  with an energy-conserving PSF: a Gaussian core about a pixel wide (95% of the light) and a
+  Moffat halo (β = 2.5) for light scattered in the eye, so a star's apparent size grows with its
+  brightness while its total light stays physical. The catalogue follows real star counts
+  (N(<m) ∝ 10^(0.47 m)); in Realistic mode faint stars are desaturated (colour vision needs more
+  light). From inside an atmosphere, stars, the Milky Way and suns are attenuated per RGB channel
+  by the vertical optical depth above the camera (Rayleigh + haze) times the Kasten–Young air
+  mass, so suns set red and dim; point-like stars scintillate with an amplitude growing as
+  X^1.5, chromatically near the horizon. Bright-star glare adds the ciliary corona (fine radial
+  streaks) and a faint lenticular halo in Realistic mode, four soft diffraction spikes in
+  Enhanced. (The atmosphere itself is drawn additively, so before this nothing dimmed a sun
+  seen through the air.)
+* **Ice sheets and microbes on the surface.** A third climate texture carries ice-sheet
+  thickness, plankton productivity, snow algae and soil crusts. Ice sheets thicker than ~15 m
+  raise the rendered terrain (height field, elevation texture and the camera's ground) with the
+  fractal detail damped beneath them; the surface shows wind-packed snow, crevasse fields and
+  blue ice toward thin, warm margins. Plankton blooms are domain-warped swirls; mats darken wet
+  ground before plants; snow algae tint melting snow pink.
+* **Performance.** Quality setting (Low/Medium/High) caps the pixel ratio and sets cloud
+  ray-march steps; Low/Medium scale resolution adaptively from the frame time (and undo a drop
+  that did not help, when the time goes to physics rather than pixels). Exposure metering reads
+  back asynchronously (PBO + fence) instead of stalling the pipeline; the night-vision pass is
+  skipped in daylight; cloud density samples for rocky worlds no longer fetch the giant-planet
+  noise; far cloud steps use a shorter light march; the canvas has no MSAA (the composer's
+  HDR targets never used it).
 * **Dots** toggle hides the markers that show where bodies too small to see are (and the
   empire flags on labels).
 * **Land on rocky worlds:** quadtree LOD terrain (cube-sphere patches displaced on the GPU from the

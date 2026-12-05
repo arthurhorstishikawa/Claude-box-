@@ -24,6 +24,13 @@ import { buildPatchGeometry, HeightField, patchNode, refinePatches, type PatchNo
 import { bandTexture, ClimateTextures, elevationTexture, ringTexture, thermalTexture, updateElevationTexture } from './textures';
 import { bodyBasis, rel, toThree } from './units';
 import { LAYERS, view, type LayerId } from './viewSettings';
+import { iceThicknessAt, RHO_ICE } from '../climate/iceSheets';
+
+/** Ray-march steps through the cloud layer for the chosen quality (more from inside it). */
+function cloudSteps(inside: boolean): number {
+  const q = view.quality;
+  return inside ? (q === 'low' ? 40 : q === 'high' ? 96 : 72) : q === 'low' ? 28 : q === 'high' ? 60 : 40;
+}
 
 export interface LightSrc {
   body: Body;
@@ -49,6 +56,15 @@ export interface FrameCtx {
   moonlight: (body: Body) => { dir: V3; flux: number; color: [number, number, number] } | null;
   /** Bodies that may eclipse the main star as seen from `body` (largest first). */
   occluders: (body: Body) => { body: Body; atm: number }[];
+  /** The air the camera looks out through (local zenith, vertical optical depth per channel, twinkle strength). */
+  sky: { up: THREE.Vector3; tau: THREE.Vector3; twinkle: number } | null;
+}
+
+/** Relative air mass toward a direction `sinAlt` above the horizon (Kasten & Young 1989). */
+export function airMass(sinAlt: number): number {
+  const s = clamp(sinAlt, -1, 1);
+  const altD = Math.max((Math.asin(s) * 180) / Math.PI, 0);
+  return 1 / (Math.max(s, 0) + 0.50572 * Math.pow(altD + 6.07995, -1.6364));
 }
 
 /** Eclipse uniforms: occluder spheres (camera-relative) and the main star's angular radius. */
@@ -264,7 +280,46 @@ export class RockyView extends BodyView {
       }
       this.clearPatches();
       this.terrainVersion = c.terrainVersion;
+      this.iceApplied = null;
+      this.applyIce(true);
     }
+  }
+
+  private iceApplied: Float32Array | null = null;
+  private iceClock = 0;
+  private iceMax = 0;
+
+  /**
+   * Ice sheets stand on the bedrock: kilometres-thick domes raise the rendered surface. The
+   * terrain is rebuilt only when the ice has changed noticeably (it moves slowly, except at
+   * extreme time speeds), and at most every few seconds.
+   */
+  private applyIce(force: boolean): void {
+    const c = this.climate;
+    if (!c || !this.hf || !this.elevTex) return;
+    const { grid } = c;
+    const h = new Float32Array(grid.N);
+    let any = false;
+    for (let k = 0; k < grid.N; k++) {
+      // Seasonal snow and thin glaciers don't change the shape of the land.
+      h[k] = 1 - c.ocean[k] > 0.02 ? Math.max(0, c.snow[k] / RHO_ICE - 15) : 0;
+      if (h[k] > 0) any = true;
+    }
+    const old = this.iceApplied;
+    if (!force) {
+      if (!old && !any) return;
+      if (old && old.length === h.length) {
+        let d = 0;
+        for (let k = 0; k < h.length; k++) d = Math.max(d, Math.abs(h[k] - old[k]));
+        if (d < 25) return;
+      }
+    }
+    this.iceApplied = h;
+    this.iceMax = h.reduce((m, x) => Math.max(m, x), 0);
+    const sampler = any ? (lat: number, lon: number) => iceThicknessAt(grid, h, lat, lon) : null;
+    this.hf.ice = sampler;
+    updateElevationTexture(this.elevTex, c.terrain, sampler);
+    this.clearPatches();
   }
 
   private clearPatches(): void {
@@ -274,6 +329,23 @@ export class RockyView extends BodyView {
     }
     this.patches.clear();
     this.shown = [];
+  }
+
+  private ap: ReturnType<RockyView['atmosphereParams']> | null = null;
+
+  /**
+   * Looking out from `h` metres above the surface: vertical optical depth of the air above
+   * (per RGB channel) and how strongly stars twinkle (∝ air density). Null without air or
+   * from above the atmosphere.
+   */
+  skyAbove(h: number): { tau: THREE.Vector3; twinkle: number } | null {
+    const ap = this.ap;
+    const c = this.climate;
+    if (!ap || !ap.has || !c || h > ap.top - this.body.radius) return null;
+    const er = Math.exp(-Math.max(h, 0) / ap.Hr);
+    const em = Math.exp(-Math.max(h, 0) / ap.Hm);
+    const tau = new THREE.Vector3(ap.betaR.x * ap.Hr * er + ap.betaM.x * ap.Hm * em, ap.betaR.y * ap.Hr * er + ap.betaM.y * ap.Hm * em, ap.betaR.z * ap.Hr * er + ap.betaM.z * ap.Hm * em);
+    return { tau, twinkle: clamp((c.P / 1e5) * er, 0, 1.5) };
   }
 
   private atmosphereParams(): { betaR: THREE.Vector3; betaM: THREE.Vector3; mieAlb: THREE.Vector3; Hr: number; Hm: number; top: number; has: boolean; g: number; deck: number } {
@@ -320,6 +392,7 @@ export class RockyView extends BodyView {
     // --- climate textures (throttled)
     this.texClock -= ctx.dt;
     const ap = this.atmosphereParams();
+    this.ap = ap;
     if (c) {
       if (!this.tex || !this.tex.fits(c)) {
         this.tex?.dispose();
@@ -332,8 +405,14 @@ export class RockyView extends BodyView {
         this.texClock = focus ? 0.12 : 1.0;
       }
     }
+    this.iceClock -= ctx.dt;
+    if (c && this.iceClock <= 0) {
+      this.iceClock = 3;
+      this.applyIce(false);
+    }
     const tex = this.tex;
     u.uElevTex.value = this.elevTex;
+    u.uClimC.value = tex?.climC ?? this.dummy;
     u.uClimA.value = tex?.climA ?? this.dummy;
     u.uClimB.value = tex?.climB ?? this.dummy;
     u.uLayerTex.value = tex?.layer ?? this.dummy;
@@ -360,6 +439,13 @@ export class RockyView extends BodyView {
     const pig = plantPigment(c?.hostTeff ?? 5772);
     (u.uPlant.value as THREE.Vector3).set(...pig);
     (u.uPlantDry.value as THREE.Vector3).set(pig[0] * 0.6 + 0.2, pig[1] * 0.6 + 0.17, pig[2] * 0.6 + 0.06);
+    // Microbial colours: before oxygenic photosynthesis, purple (retinal-pigmented microbes —
+    // the "Purple Earth" idea); after, plankton tinted by the star-adapted pigment.
+    const dom = c?.bio.dominantOcean() ?? null;
+    const photo = dom === 'cyanobacteria' || dom === 'algae';
+    const bloom: [number, number, number] = photo ? [pig[0] * 0.55 + 0.012, pig[1] * 0.55 + 0.05, pig[2] * 0.55 + 0.045] : [0.06, 0.022, 0.07];
+    (u.uBloomCol.value as THREE.Vector3).set(...bloom);
+    (u.uCrustCol.value as THREE.Vector3).set(...((photo ? [0.11, 0.09, 0.06] : [0.16, 0.07, 0.13]) as [number, number, number]));
     u.uTime.value = ctx.realTime;
     // Lit urban ground ≈ 1e-4 of sunlit-white radiance (a few cd/m²).
     u.uLightsScale.value = (ctx.realistic ? 1.2e-4 * ctx.exposure : 0.9) * (c?.civ ? 1 : 0);
@@ -385,7 +471,7 @@ export class RockyView extends BodyView {
       this.clearPatches();
       this.seaBuilt = sea;
     }
-    const maxElev = Math.max(9000, Math.abs(c?.terrain.max ?? 9000) + 2000);
+    const maxElev = Math.max(9000, Math.abs(c?.terrain.max ?? 9000) + 2000 + this.iceMax);
     const hfRef = this.hf;
     const build = (n: PatchNode): THREE.Mesh => {
       const g = buildPatchGeometry(n, hfRef, sea, sea > -1e8);
@@ -483,7 +569,7 @@ export class RockyView extends BodyView {
       // From above, draw the shell's front faces (depth-tested against the terrain below);
       // from inside or below the layer, draw its back faces without depth test.
       const inside = alt + R < base + this.cloudTop * 1.02;
-      vu.uSteps.value = inside ? 80 : 44;
+      vu.uSteps.value = cloudSteps(inside);
       this.volMat.side = inside ? THREE.BackSide : THREE.FrontSide;
       this.volMat.depthTest = !inside;
     }
@@ -757,13 +843,25 @@ export class StarView extends BodyView {
     const R = b.radius;
     const dist = Math.max(ctx.camPos.distTo(b.pos), R * 1.01);
     const color = T > 0 ? blackbodyRGB(T) : [0, 0, 0];
+    // Seen from inside an atmosphere: dimmed and reddened by the air along the line of sight
+    // (a red, dim setting sun), and twinkling when it is only a point.
+    const ext = [1, 1, 1];
+    let sinAlt = 1;
+    if (ctx.sky) {
+      const d = rel(b.pos, ctx.camPos).normalize();
+      sinAlt = d.dot(ctx.sky.up);
+      const X = airMass(sinAlt);
+      ext[0] = Math.exp(-ctx.sky.tau.x * X);
+      ext[1] = Math.exp(-ctx.sky.tau.y * X);
+      ext[2] = Math.exp(-ctx.sky.tau.z * X);
+    }
     const radiancePhys = (SIGMA * Math.pow(Math.max(T, 1), 4)) / 1361;
     const u = this.mat.uniforms;
     if (b.kind === 'blackHole') {
       (u.uColor.value as THREE.Vector3).set(0, 0, 0);
       u.uRadiance.value = 0;
     } else {
-      (u.uColor.value as THREE.Vector3).set(color[0], color[1], color[2]);
+      (u.uColor.value as THREE.Vector3).set(color[0] * ext[0], color[1] * ext[1], color[2] * ext[2]);
       // Enhanced: a fixed display brightness that keeps granulation, spots and limb darkening visible.
       u.uRadiance.value = (ctx.realistic ? radiancePhys * ctx.exposure : 1.05 + Math.log10(1 + radiancePhys) * 0.05) * (1 + 0.6 * b.flare);
     }
@@ -775,7 +873,7 @@ export class StarView extends BodyView {
     const L = s?.L ?? 0;
     const flux = L / (4 * Math.PI * dist * dist);
     const gu = this.glowMat.uniforms;
-    (gu.uColor.value as THREE.Vector3).set(color[0], color[1], color[2]);
+    (gu.uColor.value as THREE.Vector3).set(color[0] * ext[0], color[1] * ext[1], color[2] * ext[2]);
     const angR = R / dist;
     const minPx = 0.012; // radians covered by the glow sprite at minimum
     const size = Math.max(R * 7, dist * minPx * (b.kind === 'blackHole' ? 0.4 : 1));
@@ -785,6 +883,16 @@ export class StarView extends BodyView {
     else gu.uIntensity.value = (0.6 + 2.5 * pointLike * clamp(Math.log10(1 + (L / L_SUN) * 10) / 3, 0.2, 1.5)) * (0.25 + 0.75 * clamp(1 - angR / 0.15, 0, 1));
     gu.uCore.value = clamp((angR * dist) / size, 0.02, 0.4);
     gu.uIntensity.value *= 1 + 2 * b.flare;
+    gu.uMode.value = ctx.realistic ? 0 : 1;
+    gu.uSeed.value = (b.id * 2.399) % 6.283;
+    // Scintillation of a point-like star (not of a resolved disc like the Sun from its planets).
+    if (ctx.sky && pointLike > 0.5) {
+      const X = airMass(sinAlt);
+      const amp = Math.min(0.1 * Math.pow(X, 1.5), 0.8) * Math.min(ctx.sky.twinkle, 1.5) * pointLike;
+      const t = ctx.realTime;
+      const p = b.id * 1.7;
+      gu.uIntensity.value *= Math.max(0, 1 + amp * (0.5 * Math.sin(t * 11 + p) + 0.3 * Math.sin(t * 23.7 + 2 * p) + 0.2 * Math.sin(t * 47.3 + 3 * p)));
+    }
     if (b.kind === 'blackHole') {
       // Photon ring hint.
       (gu.uColor.value as THREE.Vector3).set(0.6, 0.7, 1.0);

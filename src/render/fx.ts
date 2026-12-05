@@ -315,7 +315,8 @@ export class TreeField {
   update(c: TerrestrialClimate, lat: number, lon: number, R: number, height: (lat: number, lon: number) => number, sea: number): void {
     if (this.built && Math.hypot(lat - this.built.lat, (lon - this.built.lon) * Math.cos(lat)) * R < 80) return;
     const g = c.grid;
-    const veg = g.sample(c.veg, lat, lon);
+    // Interpolated vegetation can leak onto an ice sheet from a forested neighbour cell.
+    const veg = g.sample(c.veg, lat, lon) * (1 - smoothstep(20, 300, g.sample(c.snow, lat, lon)));
     const tMonth = g.sample(c.tMonth, lat, lon);
     const tAnn = g.sample(c.tAnnual, lat, lon) - 273.15;
     const conifer = tAnn < 4;

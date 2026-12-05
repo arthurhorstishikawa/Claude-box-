@@ -75,14 +75,42 @@ export class EyeAdaptation {
   /** Meter the (pre-exposed) frame and update the absolute luminance estimates. */
   measure(renderer: THREE.WebGLRenderer, hdr: THREE.Texture): void {
     if (!this.ok || view.mode !== 'realistic') return;
-    if (this.frame++ % 3 !== 0) return;
+    if (this.frame++ % 3 !== 0 || this.pending) return;
     try {
       this.material.uniforms.tSrc.value = hdr;
+      this.meterExposure = this.exposure;
       const prev = renderer.getRenderTarget();
       renderer.setRenderTarget(this.rt);
       renderer.render(this.scene, this.cam);
+      if (this.async && renderer.capabilities.isWebGL2) {
+        // Read back without stalling: a synchronous read makes the CPU wait for the GPU to
+        // finish the whole frame. The result arrives a frame or two later, which the eye's
+        // adaptation (a fraction of a second at the fastest) never notices.
+        this.pending = true;
+        renderer
+          .readRenderTargetPixelsAsync(this.rt, 0, 0, MW, MH, this.buf)
+          .then(() => this.analyse())
+          .catch(() => (this.async = false))
+          .finally(() => (this.pending = false));
+        renderer.setRenderTarget(prev);
+        return;
+      }
       renderer.readRenderTargetPixels(this.rt, 0, 0, MW, MH, this.buf);
       renderer.setRenderTarget(prev);
+      this.analyse();
+    } catch {
+      this.ok = false;
+    }
+  }
+
+  private pending = false;
+  /** Exposure the metered frame was rendered with (an async result arrives frames later). */
+  private meterExposure = 1;
+  private async = true;
+
+  /** Turn the metered luminance grid into scene, highlight and glare estimates. */
+  private analyse(): void {
+    try {
       const n = MW * MH;
       for (let k = 0; k < n; k++) this.sorted[k] = this.buf[k * 4];
       this.sorted.sort();
@@ -110,9 +138,9 @@ export class EyeAdaptation {
       const hi = Math.min(this.sorted[Math.floor(n * 0.99)], thr);
       const logAvg = Math.exp(s / wsum);
       if (!Number.isFinite(logAvg) || !Number.isFinite(hi)) return;
-      this.sceneLuminance = Math.max(1e-14, logAvg / this.exposure);
-      this.highlight = Math.max(1e-14, hi / this.exposure);
-      this.peak = Math.max(1e-14, glare / n / this.exposure);
+      this.sceneLuminance = Math.max(1e-14, logAvg / this.meterExposure);
+      this.highlight = Math.max(1e-14, hi / this.meterExposure);
+      this.peak = Math.max(1e-14, glare / n / this.meterExposure);
       const top = this.sorted[n - 1];
       this.clipped = top >= CLIP * 0.999 && glare / n > CLIP * 0.05;
     } catch {

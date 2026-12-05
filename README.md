@@ -29,12 +29,27 @@ civilization industrialize — and watch the climate respond.
   currents carry heat poleward; axial precession (≈26 kyr for Earth) shifts the seasons over
   millennia; on plate-tectonic worlds the continents drift ~5 cm/yr and collide over millions
   of years; volcanoes erupt (or set one off) and their sulfate haze cools the planet.
-- **Evolution**: seed microbes on a wet world and watch the stages unfold over billions of
-  years — methane-making microbes, oxygenic photosynthesis (a Great Oxidation Event, sometimes
-  followed by a snowball), land plants, complex animals, and finally intelligence. Biomes
-  (tundra, boreal and temperate forest, grassland, desert, savanna, rainforest) are mapped from
-  the climate. Civilizations can adopt a carbon tax, geoengineer the stratosphere, wage nuclear
-  war (nuclear winter), and settle other worlds of their system once they are spacefaring.
+- **Evolution**: life starts as single cells (first at hydrothermal vents) and climbs Earth's
+  ladder of major transitions, each gated by its world: oxygenic photosynthesis, the Great
+  Oxidation, complex (eukaryotic) cells, multicellular life, an explosion of animals in the
+  sea, then plants and animals on land — and finally intelligence. Underneath runs a **tree of
+  lineages** (archaea, bacteria, cyanobacteria, protists, algae, fungi, plants, animals), each
+  adapted to a temperature niche: lineages split, drift toward the climate they live in and die
+  out when it leaves them behind, so abrupt warming, snowballs and big impacts cause **mass
+  extinctions** followed by recoveries. The Life tab shows the timeline, biodiversity and the
+  tree of life. **Microbial life is visible**: plankton blooms swirl along coasts and in cold
+  upwelling seas (purple before oxygenic photosynthesis, then tinted by the star-matched
+  pigment), microbial mats darken wet ground before plants arrive, and pink snow algae spread
+  on melting snow (darkening it a little). Biomes (tundra, boreal and temperate forest,
+  grassland, desert, savanna, rainforest) are mapped from the climate. Civilizations can adopt
+  a carbon tax, geoengineer the stratosphere, wage nuclear war (nuclear winter), and settle
+  other worlds of their system once they are spacefaring.
+- **Ice caps and ice sheets**: snow that survives the summers builds glaciers; ice sheets
+  *flow* (Glen's flow law: kilometre-thick domes spread toward their margins, faster when
+  warm), calve icebergs into the sea and push out floating ice shelves in cold water. The
+  locked-up water lowers the sea (the Climate tab gives the ice volume and its sea-level
+  equivalent). Ice sheets stand on the land as smooth domes kilometres high, with crevasse
+  fields and bare blue ice at their margins.
 - **Civilizations with agency**: they react to their own warming (a carbon tax, then
   geoengineering), go carbon-free, shade or warm their home world as their star changes,
   terraform the best neighbouring planet (thicker air, greenhouse gases or sunshades, comet
@@ -80,6 +95,18 @@ civilization industrialize — and watch the climate respond.
   colours drain to a silvery blue, a full Moon lights the landscape, starlight and airglow
   barely do. Thick atmospheres scatter light many times: they look milky and soft-edged
   from space and veil the ground below.
+- **Stars as the eye sees them**: each star is a point-spread function — a pixel-wide core
+  holding its light and a faint halo scattered in the eye — so bright stars look bigger without
+  the total light changing, and the sky follows real star counts (a handful of bright stars,
+  thousands near the naked-eye limit; faint ones look white because colour vision needs more
+  light). Seen from the ground, stars and suns are dimmed and reddened by the air they shine
+  through (a red, dim setting sun), and stars twinkle — more near the horizon, where they
+  flash colours. Bright stars glare with the eye's fine radial streaks and a faint rainbow
+  halo (Realistic) or soft diffraction spikes (Enhanced).
+- **Performance**: a Low / Medium / High quality setting (cloud ray-marching steps and
+  resolution); Low and Medium lower the resolution automatically when frames get slow and
+  raise it again when there is headroom. Light metering for the eye reads back the frame
+  without stalling the GPU.
 
 ## Scenarios
 

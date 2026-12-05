@@ -42,6 +42,8 @@ export function cubeToSphere(face: number, u: number, v: number, out = new V3())
  */
 export class HeightField {
   private noise: Noise3;
+  /** Ice-sheet thickness (m) on top of the bedrock, if any (lat/lon → m). */
+  ice: ((lat: number, lon: number) => number) | null = null;
   constructor(public map: TerrainMap, public radius: number, seed: number, public detailAmp: number) {
     this.noise = new Noise3(seed ^ 0x5f3759df);
   }
@@ -63,7 +65,12 @@ export class HeightField {
     const e = t.elev;
     const a = e[j0 * t.w + i0] * (1 - fx) + e[j0 * t.w + i1] * fx;
     const b = e[j1 * t.w + i0] * (1 - fx) + e[j1 * t.w + i1] * fx;
-    return a * (1 - fy) + b * fy;
+    return a * (1 - fy) + b * fy + (this.ice ? this.ice(lat, lon) : 0);
+  }
+
+  /** Ice thickness (m) at a direction (0 without ice sheets). */
+  iceAt(d: V3): number {
+    return this.ice ? this.ice(Math.asin(clamp(d.z, -1, 1)), Math.atan2(d.y, d.x)) : 0;
   }
 
   material(d: V3): number {
@@ -83,11 +90,14 @@ export class HeightField {
     let wl = 60e3;
     let s = 0;
     const n = this.noise;
-    const mountain = clamp(Math.abs(h0) / 2500, 0.15, 1.6);
+    // Ice sheets bury the rock: their surfaces are smooth, gently undulating plains.
+    const iceH = this.iceAt(d);
+    const smooth = 1 - 0.85 * clamp((iceH - 50) / 450, 0, 1);
+    const mountain = clamp(Math.abs(h0 - iceH) / 2500, 0.15, 1.6) * smooth;
     for (let o = 0; o < 11 && wl >= minWavelength; o++) {
       const f = R / wl;
       const v = o < 3 ? n.noise(d.x * f, d.y * f, d.z * f) : 1 - 2 * Math.abs(n.noise(d.x * f + 7.3, d.y * f, d.z * f));
-      s += v * amp * (o < 3 ? 1 : mountain);
+      s += v * amp * (o < 3 ? smooth : mountain);
       amp *= 0.47;
       wl *= 0.5;
     }

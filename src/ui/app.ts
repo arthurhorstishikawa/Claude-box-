@@ -14,6 +14,7 @@ import { BIOMES, LIFE_STAGES, TerrestrialClimate } from '../climate/terrestrial'
 import { TERRAIN_STYLES, type TerrainStyle } from '../climate/terrain';
 import { pigmentName, plantPigment } from '../climate/life';
 import { ERA_LABEL } from '../climate/civilization';
+import { GROUP_COLOR, groupLabel, MILESTONES, type Biosphere, type LifeGroup } from '../climate/evolution';
 import { stormCategory } from '../climate/storms';
 import { makeGiant, makeRocky, makeSmallBody, makeStar, placeOnOrbit, refreshStar, setObliquity } from '../sim/factory';
 import { SCENARIOS, findScenario, type Scenario } from '../sim/scenarios';
@@ -237,11 +238,33 @@ export class App {
     syncMode();
     const bgSel = h('select', { title: 'Background' }, h('option', { value: 'milkyway' }, 'Milky Way'), h('option', { value: 'stars' }, 'Stars only'), h('option', { value: 'black' }, 'Pure black')) as HTMLSelectElement;
     bgSel.addEventListener('change', () => setView('background', bgSel.value as any));
+    const qSel = h(
+      'select',
+      { title: 'Graphics quality. Low and Medium lower the resolution automatically when frames get slow; High always renders at full resolution with the most cloud detail.' },
+      h('option', { value: 'low' }, 'Low quality'),
+      h('option', { value: 'medium' }, 'Medium quality'),
+      h('option', { value: 'high' }, 'High quality'),
+    ) as HTMLSelectElement;
+    try {
+      const q = localStorage.getItem('aeolus.quality');
+      if (q === 'low' || q === 'medium' || q === 'high') setView('quality', q);
+    } catch {
+      /* storage unavailable */
+    }
+    qSel.value = view.quality;
+    qSel.addEventListener('change', () => {
+      setView('quality', qSel.value as any);
+      try {
+        localStorage.setItem('aeolus.quality', qSel.value);
+      } catch {
+        /* storage unavailable */
+      }
+    });
     r.appendChild(
       h(
         'div',
         { class: 'viewbar panel' },
-        h('div', { class: 'row wrap' }, modeBtn, bgSel),
+        h('div', { class: 'row wrap' }, modeBtn, bgSel, qSel),
         h('div', { class: 'row wrap' }, toggle('Orbits', 'orbits', 'Orbit paths (O)'), toggle('Labels', 'labels', 'Names (N)'), toggle('Dots', 'markers', 'Dots marking bodies too small to see'), toggle('HZ', 'hz', 'Habitable zones'), toggle('Wind', 'wind', 'Wind particles (W in orbit view)'), toggle('Clouds', 'clouds', 'Cloud layers'), toggle('Bloom', 'bloom', 'Glare/bloom')),
         h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Layer'), layerSel, h('button', { onclick: () => this.mapPanel.classList.toggle('hidden'), title: 'Climate map (M)' }, '🗺 Map')),
       ),
@@ -890,6 +913,7 @@ export class App {
         ['Ocean cover', fmtPct(s.oceanFrac)],
         ['Ice & snow cover', fmtPct(s.iceFrac)],
         ['Sea level', Number.isFinite(s.seaLevel) ? `${s.seaLevel.toFixed(0)} m` : 'no ocean'],
+        ['Land ice', s.iceVolume > 1e12 ? `${sig(s.iceVolume / 1e15, 3)} million km³ (${s.iceSLE.toFixed(s.iceSLE < 10 ? 1 : 0)} m of sea level)` : 'none'],
         ['Water inventory', `${sig(s.waterGEL, 3)} m global layer`],
         ['Habitable surface', fmtPct(s.habitable)],
         ['Human-habitable', fmtPct(s.humanHabitable)],
@@ -980,6 +1004,45 @@ export class App {
     c.eruptions.length = 0;
   }
 
+  /** Evolution: the ladder of major transitions, biodiversity and the tree of lineages. */
+  private evolutionInfo(el: HTMLElement, c: TerrestrialClimate): void {
+    const bio = c.bio;
+    el.appendChild(section('Evolution'));
+    const ago = (t: number) => {
+      const y = bio.clock - t;
+      return y < 1e6 ? 'just now' : `${fmtDuration(y * YEAR, true)} ago`;
+    };
+    const liv = bio.living();
+    const look = bio.outlook();
+    const groups = new Map<LifeGroup, number>();
+    for (const k of liv) groups.set(k.group, (groups.get(k.group) ?? 0) + 1);
+    el.appendChild(
+      kv([
+        ['Biodiversity', bio.has('cells') ? `${Math.round(bio.diversity * 100)}% of modern Earth's` : '—'],
+        ['Living lineages', liv.length ? `${liv.length} (${[...groups.keys()].map(groupLabel).join(', ')})` : 'none'],
+        ['Ocean productivity', bio.has('cells') ? `${Math.round(c.stats.oceanLife * 100)}% of Earth's` : '—'],
+        ['Next step', look ? `${look.next}${look.blocked ? ` — ${look.blocked}` : ' — possible (takes ~10⁸ years)'}` : 'complete'],
+      ]),
+    );
+    // Milestones reached (with dates) and those still ahead.
+    const list = h('div', { class: 'evo-steps' });
+    for (const m of MILESTONES) {
+      const t = bio.achieved[m.id];
+      list.appendChild(h('div', { class: t !== undefined ? 'evo-step done' : 'evo-step', title: m.text }, h('span', {}, t !== undefined ? '●' : '○'), ` ${m.label}`, t !== undefined ? h('span', { class: 'muted' }, ` · ${ago(t)}`) : null));
+    }
+    el.appendChild(list);
+    if (bio.clades.length > 1) {
+      const cv = h('canvas', { class: 'chart evo-tree', style: 'height:150px', title: 'Tree of life: each line is a lineage, from its origin to its extinction (faded) or today' }) as HTMLCanvasElement;
+      el.appendChild(cv);
+      requestAnimationFrame(() => drawTree(cv, bio));
+      const legend = h('div', { class: 'evo-legend' });
+      for (const g of new Set(bio.clades.map((k) => k.group))) legend.appendChild(h('span', {}, h('span', { class: 'swatch', style: `background:${GROUP_COLOR[g]}` }), ` ${groupLabel(g)}`));
+      el.appendChild(legend);
+    }
+    const ev = bio.events.filter((e) => e.kind === 'extinction').slice(-3).reverse();
+    if (ev.length) el.appendChild(h('div', { class: 'muted', style: 'font-size:12px;margin-top:4px' }, ...ev.map((e) => h('div', {}, `☠ ${e.text} (${ago(e.t)})`))));
+  }
+
   private lifeTab(el: HTMLElement, b: Body): void {
     const c = b.climate as TerrestrialClimate;
     const pig = plantPigment(c.hostTeff);
@@ -1010,6 +1073,7 @@ export class App {
         ['Biomass carbon', `${sig(c.vegetationCarbon() / 1e12, 3)} Gt C`],
       ]),
     );
+    this.evolutionInfo(el, c);
     const civ = c.civ;
     el.appendChild(section('Civilization'));
     if (!civ) {
@@ -1092,7 +1156,7 @@ export class App {
         { class: 'row wrap' },
         c.lifeStage > 0
           ? h('button', { class: 'danger', onclick: () => { c.lifeStage = 0; c.biosphere = false; c.veg.fill(0); this.lastSelected = -1; } }, 'Sterilize')
-          : h('button', { title: 'Start evolution from scratch: microbes, then (over ~1–2 Gyr) oxygen, plants and animals', onclick: () => { c.lifeStage = 1; this.lastSelected = -1; this.toast(`Microbes seeded on ${b.name}. Speed up time to watch evolution.`, 'success', b.id); } }, 'Seed microbes'),
+          : h('button', { title: 'Start evolution from scratch: single cells, then (over a few billion years) oxygen, complex cells, multicellular life, animals and plants', onclick: () => { c.lifeStage = 1; this.lastSelected = -1; this.toast(`Microbes seeded on ${b.name}. Speed up time to watch evolution.`, 'success', b.id); } }, 'Seed microbes'),
         c.lifeStage < 4 ? h('button', { class: 'primary', onclick: () => { c.lifeStage = 4; c.biosphere = true; this.lastSelected = -1; this.toast(`A full biosphere seeded on ${b.name}. Plants spread where it is warm and wet.`, 'success', b.id); } }, 'Seed plants & animals') : null,
         !c.civ
           ? h('button', { onclick: () => { c.seedCivilization('preindustrial'); this.lastSelected = -1; } }, 'Seed civilization')
@@ -1846,6 +1910,9 @@ export class App {
           h('li', null, 'Run the Earth & Moon for a few million years: tides push the Moon outward and the day gets longer.'),
           h('li', null, 'Load Rival empires and run a year per second: first contact, wars, invasion fleets and conquered worlds.'),
           h('li', null, 'Land on Earth at night in Realistic mode: wait for your eyes to adapt — under a full Moon the landscape turns silvery blue.'),
+          h('li', null, 'Sterilize an Earth-like world, seed microbes (Life tab) and run millions of years per second: watch oxygen rise, complex life appear and the tree of life grow in the Life tab — then hit it with an asteroid.'),
+          h('li', null, 'Load Snowball Earth and view the Ice sheet thickness layer: domes kilometres thick flow out to the coasts and calve into the sea.'),
+          h('li', null, 'Watch a sunset from the ground: the Sun turns red and dim, and the first stars twinkle near the horizon.'),
           h('li', null, 'Jump the Sun to the red-giant phase from the Star tab.'),
           h('li', null, 'Land on Titan, or dive into Jupiter’s cloud decks.'),
           h('li', null, 'Switch to Realistic brightness, fly close to the Sun — then look at the night side of a planet.'),
@@ -1856,3 +1923,55 @@ export class App {
 }
 
 export { R_EARTH };
+
+/** Draw the tree of lineages: time runs left to right; children branch off their parents. */
+function drawTree(cv: HTMLCanvasElement, bio: Biosphere): void {
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth || 300;
+  const H = cv.clientHeight || 150;
+  cv.width = Math.round(W * dpr);
+  cv.height = Math.round(H * dpr);
+  const g = cv.getContext('2d');
+  if (!g) return;
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, W, H);
+  const cl = bio.clades;
+  const byId = new Map(cl.map((k) => [k.id, k]));
+  const kids = new Map<number, typeof cl>();
+  for (const k of cl) {
+    const p = byId.has(k.parent) ? k.parent : 0;
+    if (!kids.has(p)) kids.set(p, []);
+    kids.get(p)!.push(k);
+  }
+  // Depth-first order puts each lineage next to its relatives.
+  const order: typeof cl = [];
+  const visit = (id: number) => {
+    for (const k of (kids.get(id) ?? []).sort((a, b) => a.born - b.born)) {
+      order.push(k);
+      visit(k.id);
+    }
+  };
+  visit(0);
+  const t0 = Math.min(...cl.map((k) => k.born));
+  const t1 = Math.max(bio.clock, t0 + 1);
+  const x = (t: number) => 6 + ((t - t0) / (t1 - t0)) * (W - 12);
+  const rowH = (H - 8) / Math.max(order.length, 1);
+  const y = new Map<number, number>();
+  order.forEach((k, i) => y.set(k.id, 4 + (i + 0.5) * rowH));
+  g.lineWidth = Math.max(0.6, Math.min(2, rowH * 0.6));
+  for (const k of order) {
+    const yk = y.get(k.id)!;
+    g.strokeStyle = GROUP_COLOR[k.group];
+    g.globalAlpha = k.died === null ? 1 : 0.3;
+    g.beginPath();
+    g.moveTo(x(k.born), yk);
+    g.lineTo(x(k.died ?? bio.clock), yk);
+    const py = y.get(k.parent);
+    if (py !== undefined) {
+      g.moveTo(x(k.born), py);
+      g.lineTo(x(k.born), yk);
+    }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}

@@ -30,11 +30,20 @@ export function elevationTexture(t: TerrainMap): THREE.DataTexture {
   return halfTex(t.w, t.h, 2, d);
 }
 
-export function updateElevationTexture(tex: THREE.DataTexture, t: TerrainMap): void {
+/** Ice thickness (m) at a terrain-map texel, if the world has ice sheets to show. */
+export type IceSampler = ((lat: number, lon: number) => number) | null;
+
+export function updateElevationTexture(tex: THREE.DataTexture, t: TerrainMap, ice: IceSampler = null): void {
   const d = tex.image.data as Uint16Array;
   if (d.length !== t.w * t.h * 2) return;
   for (let k = 0; k < t.w * t.h; k++) {
-    d[2 * k] = toHalf(clamp(t.elev[k], -60000, 60000));
+    let e = t.elev[k];
+    if (ice) {
+      const lat = Math.PI / 2 - ((Math.floor(k / t.w) + 0.5) / t.h) * Math.PI;
+      const lon = -Math.PI + (((k % t.w) + 0.5) / t.w) * 2 * Math.PI;
+      e += ice(lat, lon);
+    }
+    d[2 * k] = toHalf(clamp(e, -60000, 60000));
     d[2 * k + 1] = toHalf(t.material[k]);
   }
   tex.needsUpdate = true;
@@ -44,6 +53,8 @@ export function updateElevationTexture(tex: THREE.DataTexture, t: TerrainMap): v
 export class ClimateTextures {
   climA: THREE.DataTexture;
   climB: THREE.DataTexture;
+  /** Ice-sheet thickness (m), plankton productivity, snow algae, soil crusts. */
+  climC: THREE.DataTexture;
   wind: THREE.DataTexture;
   layer: THREE.DataTexture;
   private w: number;
@@ -56,6 +67,7 @@ export class ClimateTextures {
     const n = nLon * nLat;
     this.climA = halfTex(nLon, nLat, 4, new Uint16Array(n * 4));
     this.climB = halfTex(nLon, nLat, 4, new Uint16Array(n * 4));
+    this.climC = halfTex(nLon, nLat, 4, new Uint16Array(n * 4));
     this.wind = halfTex(nLon, nLat, 2, new Uint16Array(n * 2));
     this.layer = halfTex(nLon, nLat, 1, new Uint16Array(n));
   }
@@ -68,6 +80,7 @@ export class ClimateTextures {
     const n = c.grid.N;
     const A = this.climA.image.data as Uint16Array;
     const B = this.climB.image.data as Uint16Array;
+    const C = this.climC.image.data as Uint16Array;
     const W = this.wind.image.data as Uint16Array;
     const L = this.layer.image.data as Uint16Array;
     const lights = c.civ?.lights;
@@ -81,6 +94,10 @@ export class ClimateTextures {
       B[4 * k + 1] = toHalf(c.pAnnual[k] * 86400);
       B[4 * k + 2] = toHalf(lights ? lights[k] : 0);
       B[4 * k + 3] = toHalf(Math.min(6e4, c.frost[k]));
+      C[4 * k] = toHalf(fl > 0.02 ? Math.min(6e4, c.snow[k] / 917) : 0);
+      C[4 * k + 1] = toHalf(c.microbes[k]);
+      C[4 * k + 2] = toHalf(c.iceAlgae[k]);
+      C[4 * k + 3] = toHalf(c.crust[k]);
       W[2 * k] = toHalf(c.circ.uCloud[k]);
       W[2 * k + 1] = toHalf(c.circ.v[k]);
     }
@@ -103,6 +120,7 @@ export class ClimateTextures {
     }
     this.climA.needsUpdate = true;
     this.climB.needsUpdate = true;
+    this.climC.needsUpdate = true;
     this.wind.needsUpdate = true;
     this.version = c.version;
   }
@@ -110,6 +128,7 @@ export class ClimateTextures {
   dispose(): void {
     this.climA.dispose();
     this.climB.dispose();
+    this.climC.dispose();
     this.wind.dispose();
     this.layer.dispose();
   }

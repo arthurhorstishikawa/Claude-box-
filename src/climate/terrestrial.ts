@@ -1,4 +1,6 @@
 import { DAY, G, G_EARTH, HOUR, R_GAS, SIGMA, YEAR } from '../core/constants';
+import { Biosphere, BIN_N, BIN_T0, BIN_W, type EvoEnv, type Habitat } from './evolution';
+import { flowIceSheets, RHO_ICE } from './iceSheets';
 import { clamp, smoothstep } from '../core/math';
 import { spectralFractions } from '../stars/blackbody';
 import {
@@ -124,6 +126,11 @@ export interface ClimateStats {
   nCells: number;
   equatorPoleDT: number;
   boilingPoint: number;
+  /** Land ice (ice sheets, glaciers and snowpack): volume (m³) and sea-level equivalent (m). */
+  iceVolume: number;
+  iceSLE: number;
+  /** Ocean productivity of microbes and plankton, relative to modern Earth's (0..~1.5). */
+  oceanLife: number;
 }
 
 /** Equirectangular layers the renderer and map can display. */
@@ -168,7 +175,9 @@ export type FieldId =
   | 'tAnnual'
   | 'frost'
   | 'current'
-  | 'biome';
+  | 'biome'
+  | 'iceThick'
+  | 'microbes';
 
 /**
  * Column vapour budget over dt:  dw/dt = kE·(ws − w)  +  S  −  kC·(w − wc)⁺
@@ -311,10 +320,21 @@ export class TerrestrialClimate {
   spinningUp = false;
   /** Clock for biosphere emergence checks (s of habitable, living conditions). */
   lifeClock = 0;
+  /** Evolution of life: the ladder of major transitions and the tree of lineages. */
+  bio!: Biosphere;
   /** 0 lifeless, 1 microbes, 2 oxygenic photosynthesis, 3 land plants, 4 complex animals. */
-  lifeStage = 0;
-  /** Years of continuously hostile conditions (for extinctions). */
-  private hostileYears = 0;
+  get lifeStage(): number {
+    return this.bio.stage;
+  }
+  set lifeStage(v: number) {
+    if (v !== this.bio.stage) this.bio.setStage(v, { T: this.stats?.meanT || 288 });
+  }
+  /** Microbial life per cell: productivity of plankton / microbial mats (0..1), snow & ice algae (0..1), soil crusts (0..1). */
+  microbes!: Float64Array;
+  iceAlgae!: Float64Array;
+  crust!: Float64Array;
+  private iceClock = 0;
+  private iceScratch: Float64Array | null = null;
   /** Fast-model runaway greenhouse state (with hysteresis). */
   private runawayLatch = false;
   /** Running (geometric) mean of recent step lengths: picks the model tier. */
@@ -331,8 +351,6 @@ export class TerrestrialClimate {
   private simpleAdj: Float64Array | null = null;
   private simpleAdjT0: Float64Array | null = null;
   private adjNet: number | null = null;
-  /** Years spent (in good conditions) in the current stage of evolution. */
-  lifeProgress = 0;
   /** Continental drift elapsed (Myr) and the amount the current terrain reflects. */
   driftMyr = 0;
   driftApplied = 0;
@@ -352,7 +370,9 @@ export class TerrestrialClimate {
     this.style = init.terrain;
     this.seed = init.terrainSeed;
     this.biosphere = init.biosphere;
-    this.lifeStage = init.biosphere ? 4 : 0;
+    this.bio = new Biosphere(init.terrainSeed * 7 + 3);
+    this.bio.onEvent = (m, k) => this.onEvent?.(m, k);
+    if (init.biosphere) this.bio.setStage(4);
     this.hazeBase = init.haze ?? 0;
     this.dustBase = init.dust ?? 0;
     this.dust = this.dustBase;
@@ -455,6 +475,9 @@ export class TerrestrialClimate {
       this.tWarm = rg(this.tWarm);
       this.tCold = rg(this.tCold);
       this.pAnnual = rg(this.pAnnual);
+      this.microbes = rg(this.microbes);
+      this.iceAlgae = rg(this.iceAlgae);
+      this.crust = rg(this.crust);
     } else {
       this.Ts = f();
       this.Ta = f();
@@ -471,8 +494,12 @@ export class TerrestrialClimate {
       this.tWarm = f();
       this.tCold = f();
       this.pAnnual = f();
+      this.microbes = f();
+      this.iceAlgae = f();
+      this.crust = f();
     }
     this.grid = grid;
+    this.iceScratch = null;
     this.ocean = f();
     this.insol = f();
     this.albedo = f();
@@ -635,6 +662,33 @@ export class TerrestrialClimate {
     return m;
   }
 
+  /** Land ice volume (m³) and the sea-level rise (m) if it all melted. */
+  private landIceStats(): { iceVolume: number; iceSLE: number } {
+    const { grid } = this;
+    const A = this.area();
+    let m = 0,
+      oa = 0;
+    for (let k = 0; k < grid.N; k++) {
+      const a = grid.cellArea[Math.floor(k / grid.nLon)] * A;
+      if (this.snow[k] > 0) m += a * (1 - this.ocean[k]) * this.snow[k];
+      oa += a * this.ocean[k];
+    }
+    return { iceVolume: m / RHO_ICE, iceSLE: oa > 0 ? m / this.vol.rhoLiquid / oa : 0 };
+  }
+
+  /**
+   * Ice sheets flow and calve (see flowIceSheets). Run on at least a year of accumulated
+   * time: over shorter spans the flow is negligible.
+   */
+  private flowIce(dt: number, g: number): void {
+    this.iceClock += dt;
+    if (this.iceClock < YEAR || this.spinningUp) return;
+    if (!this.iceScratch || this.iceScratch.length !== this.grid.N) this.iceScratch = new Float64Array(this.grid.N);
+    const calved = flowIceSheets({ grid: this.grid, snow: this.snow, ocean: this.ocean, elev: this.elev, seaIce: this.seaIce, Ts: this.tAnnual, seaLevel: this.seaLevel }, this.R, g, this.iceClock, this.iceScratch);
+    this.iceClock = 0;
+    if (calved > 0) this.updateSeaLevel();
+  }
+
   oceanMass(): number {
     return Math.max(0, this.waterTotal - this.storedOutsideOcean());
   }
@@ -784,6 +838,7 @@ export class TerrestrialClimate {
     }
     if (simple) {
       this.stepSimple(dt, ctx);
+      this.flowIce(dt, ctx.g);
       this.evolveLife(dt);
       this.randomEruptions(dt, ctx);
       this.drift(dt, ctx);
@@ -952,7 +1007,8 @@ export class TerrestrialClimate {
         const vegAlb = vegAlbBase + 0.06 * (1 - wetness);
         const aridAlb = this.waterTotal > 0 && hasAtm ? Math.max(barren, 0.3 - 0.1 * wetness) : barren;
         let landAlb = aridAlb + (vegAlb - aridAlb) * this.veg[k];
-        landAlb = landAlb + (snowAlb - landAlb) * snowCov;
+        // Snow algae (pink and red "watermelon snow") darken melting snow a little.
+        landAlb = landAlb + (snowAlb * (1 - 0.1 * this.iceAlgae[k]) - landAlb) * snowCov;
         landAlb = landAlb + (frostAlb - landAlb) * frostCov;
         const oceanAlb = vol.id === 'H2O' ? 0.07 : 0.05;
         // An airless ice shell is old, dirty ice: its albedo is the body's own, not fresh sea ice.
@@ -1207,6 +1263,7 @@ export class TerrestrialClimate {
       this.fullTime += dt;
       this.netAnn += (net - this.netAnn) * (1 - Math.exp(-dt / Math.min(this.fullTime, tauN)));
     }
+    this.flowIce(dt, g);
     this.updateSeaLevel();
     this.bulk = bulkFromMasses(this.gas, R, g);
     this.computeStats(ctx, this.bulk, tauSum, dt);
@@ -2065,11 +2122,12 @@ export class TerrestrialClimate {
   }
 
   /**
-   * Evolution of life, paced like Earth's: microbes appear within a few hundred million years
-   * of stable liquid water (and make methane in oxygen-free air); oxygenic photosynthesis
-   * slowly oxygenates the air (a Great Oxidation Event); with enough oxygen for an ozone layer,
-   * plants colonize land (changing albedo and weathering); then complex animals — the
-   * precondition for intelligence. Long hostile spells cause extinctions.
+   * Evolution of life (see Biosphere): microbes appear within a few hundred million years of
+   * liquid water and make methane in oxygen-free air; oxygenic photosynthesis slowly oxygenates
+   * the air (a Great Oxidation); complex cells, multicellular life and animals follow as oxygen
+   * rises; with an ozone layer, plants and then animals colonize land (changing albedo and
+   * weathering) — the precondition for intelligence. Lineages adapt to the climate, and abrupt
+   * changes cause mass extinctions.
    */
   private evolveLife(dt: number): void {
     if (this.spinningUp || dt <= 0) return;
@@ -2077,53 +2135,125 @@ export class TerrestrialClimate {
     const T = this.stats.meanT;
     const pp = this.bulk?.pp ?? ({} as Record<string, number>);
     const O2 = pp.O2 ?? 0;
-    const wet = this.vol.id === 'H2O' && this.oceanMass() > 0 && this.P > 1e3;
-    const ok = wet && T > 250 && T < 345;
-    const prev = this.lifeStage;
-    if (!ok) {
-      this.hostileYears += yr;
-      if (this.lifeStage > 0 && this.hostileYears > 2e5) {
-        // Extremophiles may hang on in a cold ocean under ice; heat and dryness sterilize.
-        this.lifeStage = wet && T <= 250 ? Math.min(this.lifeStage, 1) : 0;
-      }
-    } else {
-      this.hostileYears = 0;
-      const mean = [3e8, 6e8, 4e8, 3e8][this.lifeStage];
-      const ready = this.lifeStage === 2 ? O2 > 2e3 : this.lifeStage === 3 ? O2 > 1e4 && T > 265 && T < 320 : this.lifeStage < 4;
-      if (mean && ready) {
-        // Each world needs its own (seeded) time for each step of evolution: 0.5–1.5× the mean.
-        this.lifeProgress += yr;
-        const u = (((this.seed * 9301 + this.lifeStage * 49297 + 233) % 233280) + 233280) % 233280;
-        if (this.lifeProgress > mean * (0.5 + u / 233280)) {
-          this.lifeStage++;
-          this.lifeProgress = 0;
-        }
-      }
-      const A = this.area();
+    const water = this.vol.id === 'H2O';
+    const oceanM = this.oceanMass();
+    const wet = water && oceanM > 0 && this.P > 1e3;
+    const env: EvoEnv = {
+      T,
+      hist: this.habitatHistograms(),
+      O2,
+      wet,
+      // Liquid somewhere: a surface ocean, or one kept liquid under ice by internal heat.
+      ocean: water && (oceanM > 0 || this.stats.subsurfaceOcean),
+      iceFrac: this.stats.iceFrac,
+      landFrac: 1 - this.stats.oceanFrac,
+      teff: this.hostTeff,
+    };
+    this.bio.step(yr, env);
+    const stage = this.bio.stage;
+    if (stage > 0 && wet && T > 250 && T < 345) {
       // Methanogens warm an anoxic world.
-      if (this.lifeStage >= 1 && O2 < 1e3) {
+      if (O2 < 1e3) {
         const target = this.partialToMass('CH4', 60 * Math.min(1, this.P / 1e5));
         if (this.gas.CH4 < target) this.gas.CH4 += (target - this.gas.CH4) * (1 - Math.exp(-yr / 1e5));
       }
       // Net oxygen from photosynthesis and organic burial (~0.6 Gyr to fill an Earth-like sky).
-      if (this.lifeStage >= 2 && O2 < 0.28 * Math.max(this.P, 1)) {
-        const prod = 2e9 * yr * (A / 5.1e14);
+      if (stage >= 2 && O2 < 0.28 * Math.max(this.P, 1)) {
+        const prod = 2e9 * yr * (this.area() / 5.1e14) * clamp(0.3 + this.stats.oceanLife, 0.3, 1.5);
         this.gas.O2 += prod;
         this.gas.CO2 = Math.max(0, this.gas.CO2 - Math.min(prod * (44 / 32), this.gas.CO2 * 0.3));
       }
     }
-    const want = this.lifeStage >= 3;
+    const want = stage >= 3;
     if (want !== this.biosphere) this.biosphere = want;
-    if (this.lifeStage !== prev) {
-      const msg = [
-        'All life has been extinguished.',
-        'Microbial life has appeared in the oceans!',
-        'Microbes have learned oxygenic photosynthesis — oxygen is starting to build up.',
-        'Plants have colonized the land, changing its colour and albedo.',
-        'Complex animals have evolved.',
-      ][this.lifeStage];
-      this.onEvent?.(this.lifeStage < prev ? (this.lifeStage === 0 ? msg : 'A mass extinction: only microbes survive.') : msg, this.lifeStage < prev ? 'danger' : 'info');
+    this.updateMicrobes();
+  }
+
+  /** Area-weighted temperature histograms of each habitat, for natural selection. */
+  private habitatHistograms(): Record<Habitat, Float64Array> {
+    const h: Record<Habitat, Float64Array> = { ocean: new Float64Array(BIN_N), vent: new Float64Array(BIN_N), land: new Float64Array(BIN_N), ice: new Float64Array(BIN_N) };
+    const { grid } = this;
+    const bin = (T: number) => clamp(Math.floor((T - BIN_T0) / BIN_W), 0, BIN_N - 1);
+    let oceanA = 0;
+    for (let k = 0; k < grid.N; k++) {
+      const a = grid.cellArea[Math.floor(k / grid.nLon)];
+      const fo = this.ocean[k];
+      const fl = 1 - fo;
+      if (fo > 0) {
+        // Sea water stays liquid under ice (at about its freezing point).
+        const Tw = this.seaIce[k] > 0.1 ? 271 : Math.max(this.tAnnual[k], 271);
+        h.ocean[bin(Tw)] += a * fo;
+        oceanA += a * fo;
+        if (this.seaIce[k] > 0.1) h.ice[bin(this.tWarm[k])] += a * fo * 0.5;
+      }
+      if (fl > 0) {
+        if (this.snow[k] > 100) h.ice[bin(this.tWarm[k])] += a * fl;
+        else if (this.soil[k] > 5 || this.pAnnual[k] * DAY > 0.3) h.land[bin(this.tAnnual[k])] += a * fl;
+      }
     }
+    // Hydrothermal vents: hot springs on the sea floor, wherever there is a liquid ocean.
+    if (oceanA > 0 || this.stats.subsurfaceOcean) h.vent[bin(355)] += Math.max(oceanA, 0.05) * 0.02;
+    return h;
+  }
+
+  /**
+   * Where microbial life lives, and how much: plankton in sunlit, nutrient-rich seas (coasts
+   * and cold upwelling waters bloom, warm open oceans are blue deserts), microbial mats and
+   * crusts on wet land before plants arrive, and algae on melting snow and ice.
+   */
+  private updateMicrobes(): void {
+    const { grid } = this;
+    const { nLon, nLat } = grid;
+    const st = this.bio.stage;
+    if (st === 0) {
+      if (this.stats.oceanLife !== 0 || this.microbes[0] !== 0) {
+        this.microbes.fill(0);
+        this.iceAlgae.fill(0);
+        this.crust.fill(0);
+        this.stats.oceanLife = 0;
+      }
+      return;
+    }
+    // Before oxygenic photosynthesis, life runs on chemical energy and weak sunlight-driven
+    // (anoxygenic) metabolisms: far less productive.
+    const power = st >= 2 ? 1 : 0.15;
+    let sum = 0,
+      area = 0;
+    for (let j = 0; j < nLat; j++) {
+      const a = grid.cellArea[j];
+      const absLat = Math.abs(grid.lat[j]);
+      for (let i = 0; i < nLon; i++) {
+        const k = j * nLon + i;
+        const fo = this.ocean[k];
+        const T = this.tAnnual[k];
+        const thermal = smoothstep(268, 282, Math.max(T, 271)) * (1 - smoothstep(308, 330, T)) * 0.75 + 0.25 * smoothstep(255, 271, T);
+        const light = clamp(this.insol[k] / 300, 0, 1.2);
+        let m = 0;
+        if (fo > 0.3) {
+          // Nutrients: coastal runoff and upwelling (neighbouring land; mixing at higher latitudes).
+          let coast = 0;
+          const nb = [j * nLon + ((i + 1) % nLon), j * nLon + ((i + nLon - 1) % nLon), j > 0 ? k - nLon : k, j + 1 < nLat ? k + nLon : k];
+          for (const n of nb) coast = Math.max(coast, 1 - this.ocean[n]);
+          const nutr = 0.25 + 0.55 * coast + 0.45 * smoothstep(0.5, 1.0, absLat) * (1 - smoothstep(1.2, 1.45, absLat)) + 0.25 * (1 - smoothstep(0.0, 0.12, absLat)) * (this.res === 'low' ? 0.5 : 1);
+          const ice = clamp(this.seaIce[k] / 1.5, 0, 1);
+          m = power * thermal * Math.min(light, 1) * clamp(nutr, 0, 1.2) * (1 - 0.85 * ice);
+          sum += m * a * fo;
+          area += a * fo;
+        }
+        this.microbes[k] = clamp(m, 0, 1.2);
+        // Mats and crusts on wet, unvegetated land (cyanobacterial crusts survive in deserts too).
+        const fl = 1 - fo;
+        if (fl > 0.05 && this.snow[k] < 50) {
+          const wetL = clamp(this.soil[k] / 60, 0, 1) * 0.7 + clamp((this.pAnnual[k] * DAY) / 2, 0, 1) * 0.3;
+          this.crust[k] = power * thermal * (0.25 + 0.75 * wetL) * (1 - this.veg[k]) * (st >= 3 ? 0.4 : 1);
+        } else this.crust[k] = 0;
+        // Snow algae need meltwater: snow or ice that thaws in summer.
+        const iceHere = (fl > 0.05 && this.snow[k] > 10) || this.seaIce[k] > 0.2;
+        this.iceAlgae[k] = iceHere && st >= 2 ? smoothstep(271, 276, this.tWarm[k]) * (1 - smoothstep(285, 295, this.tWarm[k])) * clamp(this.insol[k] / 250, 0, 1) : 0;
+      }
+    }
+    // Normalised so a modern-Earth ocean (pole-to-equator mix) is about 1.
+    this.stats.oceanLife = area > 0 ? sum / area / 0.42 : 0;
   }
 
   /** Whittaker-style biome of a cell (index into BIOMES). */
@@ -2315,6 +2445,8 @@ export class TerrestrialClimate {
       nCells: this.circ.nCells,
       equatorPoleDT: this.circ.equatorPoleDT,
       boilingPoint: Tb,
+      ...this.landIceStats(),
+      oceanLife: this.stats?.oceanLife ?? 0,
     };
     // Notable transitions.
     const f = this.flags;
@@ -2391,6 +2523,9 @@ export class TerrestrialClimate {
       nCells: 0,
       equatorPoleDT: 0,
       boilingPoint: 373,
+      iceVolume: 0,
+      iceSLE: 0,
+      oceanLife: 0,
     };
   }
 
@@ -2423,6 +2558,8 @@ export class TerrestrialClimate {
       }
       this.stripAtmosphere(clamp(specific / 5e6, 0.1, 0.9));
       this.onEvent?.('Giant impact: the crust has been melted into a global magma ocean.', 'danger');
+      // Deep-crust microbes may ride it out only if the melt does not reach them: sterilized.
+      if (this.bio.has('cells')) this.bio.catastrophe(1, 'giant impact');
     } else {
       // Local melt sheet and regional heating.
       const rc = o.crater ? (o.crater.diameter / 2) * 2.2 : 0;
@@ -2455,6 +2592,9 @@ export class TerrestrialClimate {
         const vap = Math.min(ocean * 0.5, (0.03 * o.energy) / this.vol.Lvap);
         for (let k = 0; k < grid.N; k++) this.w[k] += vap / A;
       }
+      // Impact winter and global fires: a Chicxulub-sized blow (~4·10²³ J) ends about two
+      // thirds of animal lineages; microbes are hardier.
+      if (o.energy > 1e21) this.bio.catastrophe(clamp(Math.log10(o.energy / 1e21) / 4, 0, 0.97), 'impact winter');
       // Atmospheric blow-off for energetic impacts.
       const atmMass = (this.P * A) / this.g;
       if (atmMass > 0) this.stripAtmosphere(clamp((0.02 * o.energy) / (atmMass * o.vesc * o.vesc), 0, 0.5));
@@ -2479,6 +2619,16 @@ export class TerrestrialClimate {
 
   field(id: FieldId): Float64Array {
     switch (id) {
+      case 'iceThick': {
+        const out = new Float64Array(this.grid.N);
+        for (let k = 0; k < this.grid.N; k++) out[k] = this.ocean[k] < 0.98 ? this.snow[k] / RHO_ICE : this.seaIce[k];
+        return out;
+      }
+      case 'microbes': {
+        const out = new Float64Array(this.grid.N);
+        for (let k = 0; k < this.grid.N; k++) out[k] = this.ocean[k] > 0.5 ? this.microbes[k] : Math.max(this.crust[k], this.iceAlgae[k]);
+        return out;
+      }
       case 'Ts':
         return this.Ts;
       case 'Ta':
@@ -2669,7 +2819,7 @@ export class TerrestrialClimate {
       civ: this.civ ? this.civ.serialize() : null,
       lifeClock: this.lifeClock,
       lifeStage: this.lifeStage,
-      lifeProgress: this.lifeProgress,
+      bio: this.bio.serialize(),
       driftMyr: this.driftMyr,
       driftApplied: this.driftApplied,
     };
@@ -2708,8 +2858,8 @@ export class TerrestrialClimate {
     this.tCold.set(this.tAnnual);
     this.history = History.from(o.history);
     this.lifeClock = o.lifeClock ?? 0;
-    this.lifeStage = o.lifeStage ?? (this.biosphere ? 4 : 0);
-    this.lifeProgress = o.lifeProgress ?? 0;
+    if (o.bio) this.bio.restore(o.bio);
+    else this.bio.setStage(o.lifeStage ?? (this.biosphere ? 4 : 0));
     if (o.civ) {
       this.civ = new Civilization(this.grid, 'preindustrial', 0, this.seed);
       this.civ.onEvent = (m, k) => this.onEvent?.(m, k);

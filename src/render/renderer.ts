@@ -96,8 +96,10 @@ export class Renderer {
   fps = 60;
 
   constructor(private canvas: HTMLCanvasElement, private sim: Simulation, overlay: HTMLDivElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // No MSAA on the canvas: the scene is drawn into the composer's HDR targets, so the canvas
+    // only ever receives the final full-screen pass (multisampling it cost memory for nothing).
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(this.targetPixelRatio());
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -162,6 +164,71 @@ export class Renderer {
     this.resize();
   }
 
+  /** Largest pixel ratio the quality setting allows on this display. */
+  private maxPixelRatio(): number {
+    const dpr = window.devicePixelRatio || 1;
+    return view.quality === 'low' ? Math.min(dpr, 1) : view.quality === 'high' ? Math.min(dpr, 2) : Math.min(dpr, 1.5);
+  }
+
+  /** Pixel ratio to render at: the quality cap times the adaptive resolution scale. */
+  private targetPixelRatio(): number {
+    return Math.max(0.5, this.maxPixelRatio() * this.resScale);
+  }
+
+  /**
+   * Adaptive resolution: when frames take too long (heavy cloud ray-marching on a weak GPU),
+   * render fewer pixels; when there is headroom, go back up. Changes are rare and quantized,
+   * since each one reallocates the render targets. 'High' quality keeps full resolution.
+   */
+  private resScale = 1;
+  private frameMs = 16;
+  private resClock = 0;
+  /** Frame time just before the last resolution drop (0: the last change was not a drop). */
+  private dropFrom = 0;
+  private adaptResolution(realDt: number): void {
+    const ms = Math.min(realDt, 0.25) * 1000;
+    this.frameMs += (ms - this.frameMs) * 0.05;
+    this.resClock += realDt;
+    if (this.resClock < 2) return;
+    let s = this.resScale;
+    if (view.quality === 'high') s = 1;
+    else if (this.dropFrom > 0 && this.frameMs > this.dropFrom * 0.92) {
+      // The last drop did not help: the time goes elsewhere (physics, climate), so fewer
+      // pixels only blur the view. Go back up and leave it alone for a while.
+      s = Math.min(1, s + 0.1);
+      this.resClock = -30;
+    } else if (this.frameMs > 28) s = Math.max(view.quality === 'low' ? 0.5 : 0.6, s - 0.1);
+    else if (this.frameMs < 17.5) s = Math.min(1, s + 0.1);
+    s = Math.round(s * 10) / 10;
+    this.dropFrom = s < this.resScale ? this.frameMs : 0;
+    this.resScale = s;
+    if (this.resClock > 0) this.resClock = 0;
+    const want = this.targetPixelRatio();
+    if (Math.abs(this.renderer.getPixelRatio() - want) < 1e-3) return;
+    this.renderer.setPixelRatio(want);
+    this.composer.setPixelRatio(want);
+    this.resize();
+    // Give the new size time to show its frame rate.
+    this.frameMs = 22;
+  }
+
+  /** Tell the starfield about the air the camera is looking out through (if any). */
+  private updateSky(camPos: V3): FrameCtx['sky'] {
+    const t = this.cam.target;
+    const v = t ? this.views.get(t.id) : undefined;
+    if (t && v instanceof RockyView) {
+      const h = this.cam.altitude();
+      const sky = v.skyAbove(h);
+      if (sky) {
+        const up = rel(camPos, t.pos).normalize();
+        this.starfield.setSky(up, sky.tau, sky.twinkle, this.realTime);
+        return { up, tau: sky.tau, twinkle: sky.twinkle };
+      }
+    }
+    this.starfield.setSky(null, null, 0, this.realTime);
+    return null;
+  }
+
   resize(): void {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
@@ -212,6 +279,7 @@ export class Renderer {
     const dt = Math.min(realDt, 0.1);
     this.realTime += dt;
     this.fps += (1 / Math.max(realDt, 1e-3) - this.fps) * 0.05;
+    this.adaptResolution(realDt);
     const sim = this.sim;
     this.cam.update(dt);
     this.eye.update(dt);
@@ -229,9 +297,14 @@ export class Renderer {
       }
     }
     this.nightVision.uniforms.uOn.value = view.mode === 'realistic' ? 1 : 0;
+    // Rods only take over in dim light: in daylight the pass would change nothing, so skip
+    // the full-screen draw (the brightest dark-adapted scenes are still far from daylight).
+    this.nightVision.enabled = view.mode === 'realistic' && this.eye.exposure > 30;
     this.nightVision.uniforms.uExposure.value = this.eye.exposure;
     const focus = sim.focus();
+    const sky = this.updateSky(camPos);
     const ctx: FrameCtx = {
+      sky,
       camPos,
       exposure: this.eye.exposure,
       realistic: view.mode === 'realistic',
