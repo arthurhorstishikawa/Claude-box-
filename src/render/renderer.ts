@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { AU, G } from '../core/constants';
+import { AU, G, S_EARTH } from '../core/constants';
 import { clamp, smoothstep } from '../core/math';
 import { V3 } from '../core/vec3';
 import type { Body } from '../physics/body';
@@ -213,7 +213,7 @@ export class Renderer {
   }
 
   /** Tell the starfield about the air the camera is looking out through (if any). */
-  private updateSky(camPos: V3): FrameCtx['sky'] {
+  private updateSky(camPos: V3, lights: LightSrc[]): FrameCtx['sky'] {
     const t = this.cam.target;
     const v = t ? this.views.get(t.id) : undefined;
     if (t && v instanceof RockyView) {
@@ -221,11 +221,11 @@ export class Renderer {
       const sky = v.skyAbove(h);
       if (sky) {
         const up = rel(camPos, t.pos).normalize();
-        this.starfield.setSky(up, sky.tau, sky.twinkle, this.realTime);
+        this.starfield.setSky(up, sky.tau, sky.twinkle, this.realTime, skyLuminance(camPos, up, sky.tau.y, lights));
         return { up, tau: sky.tau, twinkle: sky.twinkle };
       }
     }
-    this.starfield.setSky(null, null, 0, this.realTime);
+    this.starfield.setSky(null, null, 0, this.realTime, 0);
     return null;
   }
 
@@ -302,7 +302,7 @@ export class Renderer {
     this.nightVision.enabled = view.mode === 'realistic' && this.eye.exposure > 30;
     this.nightVision.uniforms.uExposure.value = this.eye.exposure;
     const focus = sim.focus();
-    const sky = this.updateSky(camPos);
+    const sky = this.updateSky(camPos, lights);
     const ctx: FrameCtx = {
       sky,
       camPos,
@@ -976,4 +976,42 @@ class WindParticles {
       z = Math.sin(lat) * R;
     return new THREE.Vector3(c.x + ex.x * x + ey.x * y + ez.x * z, c.y + ex.y * x + ey.y * y + ez.y * z, c.z + ex.z * x + ey.z * y + ez.z * z);
   }
+}
+
+/** Earth's zenith sky luminance (log10 cd/m²) against the Sun's elevation (degrees), clear air. */
+const SKY_ZENITH: [number, number][] = [
+  [-18, -3.7],
+  [-12, -2.1],
+  [-6, 0.5],
+  [0, 2.7],
+  [10, 3.4],
+  [30, 3.7],
+  [90, 3.9],
+];
+
+/**
+ * Rough luminance of the sky overhead (cd/m²) lit by every star above or just below the
+ * horizon: Earth's daylight and twilight curve, scaled by each star's light at the camera and
+ * by how much the air scatters (`tauG`, vertical optical depth in green; Earth ≈ 0.12).
+ */
+function skyLuminance(camPos: V3, up: THREE.Vector3, tauG: number, lights: LightSrc[]): number {
+  const air = (1 - Math.exp(-2 * tauG)) / (1 - Math.exp(-0.24));
+  let B = 0;
+  for (const l of lights) {
+    const d = rel(l.body.pos, camPos);
+    const r = d.length();
+    if (r <= 0) continue;
+    const elev = (Math.asin(clamp(d.dot(up) / r, -1, 1)) * 180) / Math.PI;
+    if (elev <= SKY_ZENITH[0][0]) continue;
+    let lg = SKY_ZENITH[SKY_ZENITH.length - 1][1];
+    for (let i = 1; i < SKY_ZENITH.length; i++)
+      if (elev <= SKY_ZENITH[i][0]) {
+        const [x0, y0] = SKY_ZENITH[i - 1];
+        const [x1, y1] = SKY_ZENITH[i];
+        lg = y0 + ((y1 - y0) * (elev - x0)) / (x1 - x0);
+        break;
+      }
+    B += Math.pow(10, lg) * (l.L / (4 * Math.PI * r * r * S_EARTH));
+  }
+  return B * air;
 }

@@ -101,7 +101,9 @@ civilization industrialize — and watch the climate respond.
   thousands near the naked-eye limit; faint ones look white because colour vision needs more
   light). Seen from the ground, stars and suns are dimmed and reddened by the air they shine
   through (a red, dim setting sun), and stars twinkle — more near the horizon, where they
-  flash colours. Bright stars glare with the eye's fine radial streaks and a faint rainbow
+  flash colours. A bright sky hides them: stars fade out through twilight (the first bright
+  ones appear around the end of civil twilight) and the Milky Way needs a truly dark sky.
+  Bright stars glare with the eye's fine radial streaks and a faint rainbow
   halo (Realistic) or soft diffraction spikes (Enhanced).
 - **Performance**: a Low / Medium / High quality setting (cloud ray-marching steps and
   resolution); Low and Medium lower the resolution automatically when frames get slow and

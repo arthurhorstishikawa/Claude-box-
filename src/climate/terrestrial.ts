@@ -333,6 +333,9 @@ export class TerrestrialClimate {
   microbes!: Float64Array;
   iceAlgae!: Float64Array;
   crust!: Float64Array;
+  /** Insolation averaged over about a year, so plankton follow the annual light, not the season or the hour. */
+  private lightMean!: Float64Array;
+  private lightInit = false;
   private iceClock = 0;
   private iceScratch: Float64Array | null = null;
   /** Fast-model runaway greenhouse state (with hysteresis). */
@@ -372,7 +375,7 @@ export class TerrestrialClimate {
     this.biosphere = init.biosphere;
     this.bio = new Biosphere(init.terrainSeed * 7 + 3);
     this.bio.onEvent = (m, k) => this.onEvent?.(m, k);
-    if (init.biosphere) this.bio.setStage(4);
+    if (init.biosphere) this.bio.setStage(4, undefined, true);
     this.hazeBase = init.haze ?? 0;
     this.dustBase = init.dust ?? 0;
     this.dust = this.dustBase;
@@ -478,6 +481,7 @@ export class TerrestrialClimate {
       this.microbes = rg(this.microbes);
       this.iceAlgae = rg(this.iceAlgae);
       this.crust = rg(this.crust);
+      this.lightMean = rg(this.lightMean);
     } else {
       this.Ts = f();
       this.Ta = f();
@@ -497,6 +501,8 @@ export class TerrestrialClimate {
       this.microbes = f();
       this.iceAlgae = f();
       this.crust = f();
+      this.lightMean = f();
+      this.lightInit = false;
     }
     this.grid = grid;
     this.iceScratch = null;
@@ -900,6 +906,7 @@ export class TerrestrialClimate {
 
     // 2. Insolation.
     computeInsolation(grid, ctx.illum, dt, this.insol);
+    this.trackLight(dt);
 
     // 3. Column properties.
     const tauDry = dryOpticalDepth(bulk.pp, P, g);
@@ -1439,6 +1446,7 @@ export class TerrestrialClimate {
           }
       }
     } else computeInsolation(grid, ctx.illum.map((s) => ({ ...s, orbitPeriod: Math.min(s.orbitPeriod, dt) })), dt, this.insol);
+    this.trackLight(dt);
     const [amin, amax] = BARREN_ALBEDO[this.style];
     const refLevel = Number.isFinite(this.seaLevel) ? this.seaLevel : this.meanElevation();
     for (let k = 0; k < N; k++) {
@@ -2201,6 +2209,13 @@ export class TerrestrialClimate {
    * and cold upwelling waters bloom, warm open oceans are blue deserts), microbial mats and
    * crusts on wet land before plants arrive, and algae on melting snow and ice.
    */
+  /** Relax the year-long mean of insolation toward this step's (a long step sets it outright). */
+  private trackLight(dt: number): void {
+    const wl = this.lightInit ? 1 - Math.exp(-dt / YEAR) : 1;
+    for (let k = 0; k < this.grid.N; k++) this.lightMean[k] += (this.insol[k] - this.lightMean[k]) * wl;
+    this.lightInit = true;
+  }
+
   private updateMicrobes(): void {
     const { grid } = this;
     const { nLon, nLat } = grid;
@@ -2227,7 +2242,7 @@ export class TerrestrialClimate {
         const fo = this.ocean[k];
         const T = this.tAnnual[k];
         const thermal = smoothstep(268, 282, Math.max(T, 271)) * (1 - smoothstep(308, 330, T)) * 0.75 + 0.25 * smoothstep(255, 271, T);
-        const light = clamp(this.insol[k] / 300, 0, 1.2);
+        const light = clamp(this.lightMean[k] / 300, 0, 1.2);
         let m = 0;
         if (fo > 0.3) {
           // Nutrients: coastal runoff and upwelling (neighbouring land; mixing at higher latitudes).
@@ -2249,7 +2264,7 @@ export class TerrestrialClimate {
         } else this.crust[k] = 0;
         // Snow algae need meltwater: snow or ice that thaws in summer.
         const iceHere = (fl > 0.05 && this.snow[k] > 10) || this.seaIce[k] > 0.2;
-        this.iceAlgae[k] = iceHere && st >= 2 ? smoothstep(271, 276, this.tWarm[k]) * (1 - smoothstep(285, 295, this.tWarm[k])) * clamp(this.insol[k] / 250, 0, 1) : 0;
+        this.iceAlgae[k] = iceHere && st >= 2 ? smoothstep(271, 276, this.tWarm[k]) * (1 - smoothstep(285, 295, this.tWarm[k])) * clamp(this.lightMean[k] / 250, 0, 1) : 0;
       }
     }
     // Normalised so a modern-Earth ocean (pole-to-equator mix) is about 1.
@@ -2859,7 +2874,7 @@ export class TerrestrialClimate {
     this.history = History.from(o.history);
     this.lifeClock = o.lifeClock ?? 0;
     if (o.bio) this.bio.restore(o.bio);
-    else this.bio.setStage(o.lifeStage ?? (this.biosphere ? 4 : 0));
+    else this.bio.setStage(o.lifeStage ?? (this.biosphere ? 4 : 0), undefined, true);
     if (o.civ) {
       this.civ = new Civilization(this.grid, 'preindustrial', 0, this.seed);
       this.civ.onEvent = (m, k) => this.onEvent?.(m, k);

@@ -5,6 +5,7 @@ import { eclipticFromRaDec } from '../sim/factory';
 import { NOISE_GLSL } from './glsl';
 import { toThreeDir } from './units';
 import { view } from './viewSettings';
+import { smoothstep } from '../core/math';
 
 /**
  * Looking out through an atmosphere: extinction along the line of sight (Kasten–Young air
@@ -42,6 +43,18 @@ const SKY_GLSL = /* glsl */ `
  * galactic glow with dust lanes. Brightness is physical in Realistic mode (only visible once
  * the eye dark-adapts) and boosted in Enhanced mode.
  */
+/**
+ * Faintest star visible against a sky of luminance B (cd/m²), after Schaefer (1993):
+ * threshold illuminance I = c1·(1 + √(c2·B))², rods below ~1500 nL and cones above.
+ */
+export function skyLimitingMagnitude(B: number): number {
+  if (!(B > 0)) return 99;
+  const nL = B * 3.1416e5;
+  const [c1, c2] = nL < 1500 ? [Math.pow(10, -9.8), Math.pow(10, -1.9)] : [Math.pow(10, -8.35), Math.pow(10, -5.9)];
+  const I = c1 * Math.pow(1 + Math.sqrt(c2 * nL), 2);
+  return -16.57 - 2.5 * Math.log10(I);
+}
+
 export class Starfield {
   group = new THREE.Group();
   private points: THREE.Points;
@@ -55,6 +68,8 @@ export class Starfield {
     uAtm: { value: 0 },
     uTime: { value: 0 },
   };
+  /** Faintest star the sky's own brightness lets through (magnitude; 99 in space or a dark sky). */
+  private skyLimit = 99;
 
   constructor() {
     const rng = new Rng(20261102);
@@ -210,8 +225,9 @@ export class Starfield {
    * Set the air the camera looks out through: local zenith (render frame), vertical optical
    * depth per channel above the camera, and twinkle strength (0 in space).
    */
-  setSky(up: THREE.Vector3 | null, tau: THREE.Vector3 | null, strength: number, time: number): void {
+  setSky(up: THREE.Vector3 | null, tau: THREE.Vector3 | null, strength: number, time: number, skyLuminance = 0): void {
     this.atm.uTime.value = time;
+    this.skyLimit = skyLimitingMagnitude(skyLuminance);
     if (!up || !tau || strength <= 0) {
       this.atm.uAtm.value = 0;
       return;
@@ -231,12 +247,15 @@ export class Starfield {
     // adapted it reaches about magnitude 6.5; every 10× less sensitivity (moonlight, twilight,
     // a bright planet in view) costs 2.5 magnitudes. Scale so that a star at the limit peaks
     // just above black on screen (~1/80 of white).
-    const mLim = 6.5 + 2.5 * Math.log10(Math.max(starExposure, 1e-12) / 3e5);
+    // A bright sky hides stars however well adapted the eye is (Venus can show by day; the
+    // first bright stars come out at the end of civil twilight).
+    const mLim = Math.min(6.5 + 2.5 * Math.log10(Math.max(starExposure, 1e-12) / 3e5), this.skyLimit);
     const atLimit = 0.012 / (0.95 / (2 * Math.PI * 0.62 * 0.62));
     this.starMat.uniforms.uScale.value = realistic ? atLimit * Math.pow(10, 0.4 * mLim) / (pixelRatio * pixelRatio) : 2.0;
     this.starMat.uniforms.uRealistic.value = realistic ? 1 : 0;
     this.starMat.uniforms.uPx.value = pixelRatio;
     // Diffuse Milky Way ≈ 3e-9 of sunlit-white radiance (dark-sky surface brightness).
-    this.skyMat.uniforms.uScale.value = realistic ? 4e-9 * Math.sqrt(exposure * starExposure) : 0.035;
+    // The Milky Way needs a truly dark sky: it fades out as the sky's limiting magnitude falls.
+    this.skyMat.uniforms.uScale.value = realistic ? 4e-9 * Math.sqrt(exposure * starExposure) * smoothstep(4, 6, this.skyLimit) : 0.035;
   }
 }

@@ -136,6 +136,18 @@ const ENDS: Record<LifeGroup, string[]> = {
   plants: ['phyton', 'dendron', 'pteris', 'carpus', 'folia'],
 };
 
+/** How long ago (years) each step happened on Earth. */
+const EARTH_AGES: Record<MilestoneId, number> = {
+  cells: 3.8e9,
+  photosynthesis: 2.9e9,
+  oxidation: 2.4e9,
+  eukaryotes: 1.8e9,
+  multicellular: 1.0e9,
+  animals: 6e8,
+  landPlants: 4.7e8,
+  landAnimals: 4.2e8,
+};
+
 export class Biosphere {
   /** Biosphere clock (years). */
   clock = 0;
@@ -192,7 +204,7 @@ export class Biosphere {
   }
 
   /** Force the ladder to a compatibility stage (seeding by the player, scenarios, saves). */
-  setStage(stage: number, env?: Partial<EvoEnv>): void {
+  setStage(stage: number, env?: Partial<EvoEnv>, history = false): void {
     const ladder: MilestoneId[][] = [[], ['cells'], ['cells', 'photosynthesis'], ['cells', 'photosynthesis', 'oxidation', 'eukaryotes', 'multicellular', 'landPlants'], ['cells', 'photosynthesis', 'oxidation', 'eukaryotes', 'multicellular', 'animals', 'landPlants', 'landAnimals']];
     const want = ladder[clamp(Math.round(stage), 0, 4)];
     if (want.length === 0) {
@@ -201,11 +213,16 @@ export class Biosphere {
     }
     for (const m of Object.keys(this.achieved) as MilestoneId[]) if (!want.includes(m)) delete this.achieved[m];
     const T = env?.T ?? 288;
+    const now = this.clock;
     for (const m of want) {
       if (this.has(m)) continue;
+      // A world that starts out alive gets Earth's history (dates before the present);
+      // life added in play arrives now.
+      if (history) this.clock = now - EARTH_AGES[m];
       this.achieved[m] = this.clock;
       this.founders(m, T);
     }
+    this.clock = now;
     this.progress = 0;
     if (this.diversity < 0.02) this.diversity = [0, 0.02, 0.05, 0.4, 1][clamp(Math.round(stage), 0, 4)];
   }

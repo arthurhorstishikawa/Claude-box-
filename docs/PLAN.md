@@ -210,7 +210,11 @@ and the generated hypsometry. Any world's terrain can be re-rolled from the insp
   light). From inside an atmosphere, stars, the Milky Way and suns are attenuated per RGB channel
   by the vertical optical depth above the camera (Rayleigh + haze) times the Kasten–Young air
   mass, so suns set red and dim; point-like stars scintillate with an amplitude growing as
-  X^1.5, chromatically near the horizon. Bright-star glare adds the ciliary corona (fine radial
+  X^1.5, chromatically near the horizon. The faintest visible star is the lesser of the eye's
+  adaptation limit (mag 6.5 dark-adapted, 2.5 mag lost per 10× less sensitivity) and the sky
+  background limit (Schaefer 1993, I = c1(1+√(c2·B))²), with the zenith sky luminance B taken
+  from Earth's daylight/twilight curve against each sun's elevation, scaled by its flux at the
+  camera and by the air's optical depth. Bright-star glare adds the ciliary corona (fine radial
   streaks) and a faint lenticular halo in Realistic mode, four soft diffraction spikes in
   Enhanced. (The atmosphere itself is drawn additively, so before this nothing dimmed a sun
   seen through the air.)
