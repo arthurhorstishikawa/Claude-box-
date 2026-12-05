@@ -9,7 +9,7 @@ import { AU, G, S_EARTH } from '../core/constants';
 import { clamp, smoothstep } from '../core/math';
 import { V3 } from '../core/vec3';
 import { circularSpeed, gravMass } from '../physics/galaxy';
-import { referenceNormal } from '../sim/galaxyBuilder';
+import { isGalaxyCentre, referenceNormal } from '../sim/galaxyBuilder';
 import type { Body } from '../physics/body';
 import { orbitFromState, orbitPoints } from '../physics/orbits';
 import { blackbodyRGB } from '../stars/blackbody';
@@ -42,6 +42,14 @@ interface Effect {
   age: number;
   life: number;
   update: (e: Effect, ctx: { camPos: V3; dt: number; exposure: number }) => void;
+}
+
+/** Where a click would place a body, and what it would orbit (with a label for the distance line). */
+export interface PlacementGhost {
+  p: V3;
+  base: V3;
+  normal: V3;
+  about?: { pos: V3; text: string } | null;
 }
 
 export class Renderer {
@@ -350,7 +358,9 @@ export class Renderer {
     this.starfield.update(this.eye.exposure, this.renderer.getPixelRatio(), this.canvas.clientHeight, this.cam.camera, this.eye.starExposure);
     this.updateOrbits(camPos);
     this.updateMarkers(camPos);
-    this.grid.update(camPos, focus ? focus.pos : null, referenceNormal(focus), view.grid && this.cam.mode !== 'surface');
+    // Not while close to a world: a plane through its centre would slice across the globe.
+    const nearWorld = !!focus && camPos.distTo(focus.pos) < 40 * focus.radius && !isGalaxyCentre(focus);
+    this.grid.update(camPos, focus ? focus.pos : null, referenceNormal(focus), view.grid && this.cam.mode !== 'surface' && !nearWorld);
     this.updateHZ(camPos, lights);
     this.updateVoyages(camPos);
     this.updatePreview(camPos);
@@ -853,6 +863,9 @@ export class Renderer {
     for (const e of this.effects) {
       e.age += dt;
       e.update(e, { camPos, dt, exposure: this.eye.exposure });
+      // A supernova or impact seen from parsecs away is far below a pixel, and its meshes at
+      // ~10²⁰ m would overflow 32-bit floats into screen-sized garbage: skip drawing it.
+      e.obj.visible = camPos.distTo(e.pos) < 3e15;
     }
     const dead = this.effects.filter((e) => e.age >= e.life);
     for (const e of dead) {
@@ -926,13 +939,15 @@ export class Renderer {
     return this.cam.pos.clone().addScaled(d, t);
   }
 
-  private ghost: { p: V3; base: V3; normal: V3 } | null = null;
+  private ghost: PlacementGhost | null = null;
+  private ghostTie: THREE.LineSegments | null = null;
+  private ghostLabel: HTMLDivElement | null = null;
   private ghostLines: THREE.LineSegments | null = null;
   /**
    * Show where a body will be placed: a ring at the point, a ring where it projects onto the
    * reference plane, and the stem between them (depth cue for placing above or below it).
    */
-  setPlacementGhost(g: { p: V3; base: V3; normal: V3 } | null): void {
+  setPlacementGhost(g: PlacementGhost | null): void {
     this.ghost = g;
   }
   private updateGhost(camPos: V3): void {
@@ -944,6 +959,7 @@ export class Renderer {
     }
     const g = this.ghost;
     this.ghostLines.visible = !!g;
+    this.updateGhostTie(camPos);
     if (!g) return;
     const n = g.normal.clone().normalize();
     const u = V3.perpendicular(n).normalize();
@@ -966,6 +982,53 @@ export class Renderer {
       pts.push(rel(g.base, camPos), rel(g.p, camPos));
     }
     this.ghostLines.geometry.setFromPoints(pts);
+  }
+
+  /** While placing: a line from the point to what it would orbit, labelled with the distance. */
+  private updateGhostTie(camPos: V3): void {
+    if (!this.ghostTie) {
+      this.ghostTie = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false }));
+      this.ghostTie.frustumCulled = false;
+      this.ghostTie.renderOrder = 21;
+      this.overlay.add(this.ghostTie);
+      this.ghostLabel = document.createElement('div');
+      this.ghostLabel.className = 'label tie';
+      this.labelsEl.appendChild(this.ghostLabel);
+    }
+    const g = this.ghost;
+    const on = !!g && !!g.about;
+    this.ghostTie.visible = on;
+    this.ghostLabel!.style.display = on ? '' : 'none';
+    if (!g || !g.about) return;
+    // Ticks every tenth of the way, so the line reads as a ruler.
+    const a = g.about.pos;
+    const d = V3.sub(g.p, a);
+    const L = d.len();
+    const n = g.normal.clone().normalize();
+    const side = n.cross(d).normalize();
+    const tick = 0.012 * camPos.distTo(g.p);
+    const pts: THREE.Vector3[] = [rel(a, camPos), rel(g.p, camPos)];
+    if (side.len() > 0.5)
+      for (let i = 1; i < 10; i++) {
+        const q = a.clone().addScaled(d, i / 10);
+        const t = i === 5 ? tick * 1.8 : tick;
+        pts.push(rel(q.clone().addScaled(side, -t), camPos), rel(q.clone().addScaled(side, t), camPos));
+      }
+    this.ghostTie.geometry.setFromPoints(pts);
+    // Label at the middle of the line, on screen.
+    const tmp = rel(a.clone().addScaled(d, 0.5), camPos);
+    const dist = tmp.length();
+    tmp.normalize().multiplyScalar(Math.min(dist, 1e12));
+    tmp.project(this.cam.camera);
+    const el = this.ghostLabel!;
+    if (tmp.z >= 1 || tmp.z <= -1 || L <= 0) {
+      el.style.display = 'none';
+      return;
+    }
+    const x = (tmp.x * 0.5 + 0.5) * this.canvas.clientWidth;
+    const y = (-tmp.y * 0.5 + 0.5) * this.canvas.clientHeight;
+    el.textContent = g.about.text;
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -140%)`;
   }
 
   climateOf(b: Body | null): TerrestrialClimate | null {

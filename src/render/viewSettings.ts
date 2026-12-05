@@ -38,7 +38,7 @@ export const view: ViewSettings = {
   labels: true,
   markers: true,
   hz: false,
-  grid: false,
+  grid: true,
   wind: false,
   clouds: true,
   layer: 'true',

@@ -80,11 +80,13 @@ civilization industrialize — and watch the climate respond.
   matter holds it up. Galaxies attract each other: launch one at another.
 - **Scale grid** (`G`, or *Grid* in the view panel): a grid on the orbital plane through the
   focus whose spacing follows the zoom in round numbers (km, AU, pc, kpc, Mpc); the current
-  spacing shows at the bottom (▦ 2 kpc). It switches on in the galaxy scenarios.
+  spacing shows at the bottom (▦ 2 kpc). On by default; hidden while you are close to a world.
 - **Place in 3D**: with a toolbox item armed, a bar lifts the point above or below the plane
   (`[` `]` or Shift + wheel), tilts the orbit out of the plane (`{` `}`), or switches to the plane
   facing the camera (`P`) so you can put bodies anywhere by turning the view. A ghost marker with a
-  stem down to the plane shows exactly where it will go.
+  stem down to the plane shows exactly where it will go, and a ruler line to what it would orbit
+  reads off the distance and the orbit's period (e.g. "8.2 kpc from Galactic black hole · one
+  orbit 212 Myr").
 - **Launch anything**: arm a toolbox item and *drag* to throw it — a preview line shows the
   orbit (or the escape, or the crash) before you let go. A plain click still gives a circular
   orbit.

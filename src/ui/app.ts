@@ -96,6 +96,8 @@ export class App {
   selectedId: number | null = null;
   private tab: Tab = 'overview';
   private armed: Template | null = null;
+  /** Mass of the armed item (kg), to find what it would orbit. */
+  private armedMass = 0;
   /** 3D placement: which plane clicks land on, height above it (deg), orbit tilt (deg). */
   private placeOpts = { plane: 'orbital' as 'orbital' | 'camera', elev: 0, tilt: 0 };
   private placeBar!: HTMLElement;
@@ -463,7 +465,16 @@ export class App {
 
   private showGhost(): void {
     const g = this.hover && this.armed ? this.pickPlacement(this.hover.x, this.hover.y) : null;
-    this.r.setPlacementGhost(g);
+    if (!g) return this.r.setPlacementGhost(null);
+    // The distance line: to what the body would orbit, with the circular orbit's period.
+    const about = this.attractorAt(g.p, this.armedMass);
+    let tie = null;
+    if (about) {
+      const d = g.p.distTo(about.pos);
+      const P = (2 * Math.PI * d) / circularSpeed(about, d, this.armedMass);
+      tie = { pos: about.pos, text: `${fmtDistance(d)} from ${about.name} · one orbit ${fmtDuration(P)}` };
+    }
+    this.r.setPlacementGhost({ ...g, about: tie });
   }
 
   private setPlace(o: Partial<App['placeOpts']>): void {
@@ -608,6 +619,7 @@ export class App {
     if (this.armed === t) return this.disarm();
     this.disarm();
     this.armed = t;
+    this.armedMass = t.cluster ? M_SUN : t.make().mass;
     card.classList.add('active');
     this.r.renderer.domElement.classList.add('placing');
     this.hintEl.textContent = t.cluster
@@ -2135,7 +2147,7 @@ export class App {
           h('kbd', null, 'O / N / G'), h('span', null, 'Toggle orbits / names / scale grid (its spacing shows at the bottom, e.g. ▦ 2 kpc)'),
           h('kbd', null, 'Del'), h('span', null, 'Delete the selected body'),
           h('kbd', null, 'Esc'), h('span', null, 'Cancel a placement tool'),
-          h('kbd', null, '[ ] / Shift+wheel'), h('span', null, 'While placing: lift the point above or below the plane'),
+          h('kbd', null, '[ ] / Shift+wheel'), h('span', null, 'While placing: lift the point above or below the plane. The orange ruler shows the distance to what it will orbit, and how long one orbit takes'),
           h('kbd', null, '{ }'), h('span', null, 'While placing: tilt the orbit out of the plane (a galaxy: its disc)'),
           h('kbd', null, 'P'), h('span', null, 'While placing: switch between the orbital plane and the plane facing you (place anywhere in 3D)'),
           h('kbd', null, 'Place + drag'), h('span', null, 'With a toolbox item armed: click = circular orbit, drag = launch at your own speed and direction (the green line is the predicted path)'),
