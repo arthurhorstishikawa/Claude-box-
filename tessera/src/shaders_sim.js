@@ -127,7 +127,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass;
 uniform isampler2D tNbr;
-uniform sampler2D tZon; uniform float uNB;
+uniform sampler2D tZon; uniform float uNB; uniform vec4 uPoke, uPA;
 uniform float uDt, uSD, uCD, uAlphaX, uStab, uKS, uSeaSST, uWarm, uEvap, uConv, uMfix, uEfix, uTauR, uLat, uXr, uXz;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oS; layout(location=2) out vec4 oR; layout(location=3) out vec4 oRD;
 void main(){
@@ -158,6 +158,10 @@ void main(){
   T1 += uKS*((A0.x+A1.x+A2.x)/3.0 - A.x); T3 += uKS*((A0.y+A1.y+A2.y)/3.0 - A.y);
   X  += uKS*((A0.z+A1.z+A2.z)/3.0 - A.z); q  += uKS*((A0.w+A1.w+A2.w)/3.0 - A.w);
 
+  if(uPoke.w > 0.0){            // user brush: gaussian anomaly
+    float ang = acos(clamp(dot(p, uPoke.xyz), -1.0, 1.0)), wb = exp(-(ang*ang)/(uPoke.w*uPoke.w));
+    T1 += uPA.x*wb; T3 += 0.5*uPA.x*wb; q = max(q + uPA.y*wb, 0.0); X += uPA.z*wb;
+  }
   // ── divergence → vertical motion and surface-pressure tendency (forward step of forward-backward) ──
   float D1 = (dot(V10,g0)+dot(V11,g1)+dot(V12,g2))/RE;
   float D3 = (dot(V30,g0)+dot(V31,g1)+dot(V32,g2))/RE;

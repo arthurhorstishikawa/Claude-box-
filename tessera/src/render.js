@@ -43,7 +43,7 @@ class Renderer {
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
     mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS);
     this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray();
-    this.opt = { mode: 0, clouds: true, fronts: true, jet: true, winds: true, lines: false, exag: 22, edges: true };
+    this.opt = { mode: 0, clouds: true, fronts: true, jet: true, winds: true, lines: false, hl: true, exag: 22, edges: true };
     this.frame = 0;
   }
   attach(sim, idxMap, IW, IH, walls) {

@@ -52,3 +52,24 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
 #skip{display:none;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);padding:8px 18px;border-radius:999px;font:inherit}
 #boot.err #boot-msg{color:#ff9c9c}
 @media (min-width:760px){#dock{left:50%;right:auto;transform:translateX(-50%);width:min(860px,calc(100% - 24px))}}
+
+#speedbar{position:absolute;left:50%;transform:translateX(-50%);top:10px;display:flex;padding:3px;gap:2px;border-radius:999px}
+#speedbar button{border:0;background:none;color:var(--dim);font-size:12px;padding:7px 11px;border-radius:999px;min-width:38px;font-weight:600}
+#speedbar button.on{background:rgba(111,208,255,.22);color:#fff}
+#stat{top:66px}
+#toast{position:absolute;left:50%;transform:translateX(-50%);bottom:190px;max-width:min(420px,calc(100% - 28px));padding:10px 14px;text-align:center;opacity:0;transition:opacity .5s;pointer-events:none;line-height:1.45}
+#toast.show{opacity:1}
+#tour{position:absolute;right:60px;top:78px;width:min(300px,calc(100% - 84px));padding:12px;transform:translateX(130%);transition:transform .25s;pointer-events:auto;max-height:calc(100% - 220px);overflow:auto}
+#tour.open{transform:none}
+#tour h4{margin:0 0 8px;font-size:11px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
+.tcard{display:block;width:100%;text-align:left;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);border-radius:11px;padding:9px 11px;margin-bottom:7px;font:inherit}
+.tcard b{display:block;font-size:13px}.tcard span{color:var(--dim);font-size:11.5px}
+#legend .desc{color:var(--ink);opacity:.8;font-size:11.5px;margin-top:5px;line-height:1.35}
+#tools[hidden]{display:none}
+#tools button.on{background:rgba(255,160,90,.25);border-color:rgba(255,170,100,.7)}
+.hl{position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:15px;text-shadow:0 0 4px #000,0 0 8px #000;pointer-events:none;white-space:nowrap}
+.hl small{font-size:9.5px;font-weight:600;opacity:.85;margin-left:2px}
+.hl.H{color:#ff9a8a}.hl.L{color:#8fc8ff}
+#brushring{position:absolute;border:2px dashed rgba(255,190,120,.9);border-radius:50%;pointer-events:none;display:none;transform:translate(-50%,-50%)}
+
+@media (max-width:640px){#speedbar{top:66px}#stat{top:108px}#ctl{top:112px}#panel,#tour{top:112px}}

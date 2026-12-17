@@ -60,6 +60,27 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
 #skip{display:none;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);padding:8px 18px;border-radius:999px;font:inherit}
 #boot.err #boot-msg{color:#ff9c9c}
 @media (min-width:760px){#dock{left:50%;right:auto;transform:translateX(-50%);width:min(860px,calc(100% - 24px))}}
+
+#speedbar{position:absolute;left:50%;transform:translateX(-50%);top:10px;display:flex;padding:3px;gap:2px;border-radius:999px}
+#speedbar button{border:0;background:none;color:var(--dim);font-size:12px;padding:7px 11px;border-radius:999px;min-width:38px;font-weight:600}
+#speedbar button.on{background:rgba(111,208,255,.22);color:#fff}
+#stat{top:66px}
+#toast{position:absolute;left:50%;transform:translateX(-50%);bottom:190px;max-width:min(420px,calc(100% - 28px));padding:10px 14px;text-align:center;opacity:0;transition:opacity .5s;pointer-events:none;line-height:1.45}
+#toast.show{opacity:1}
+#tour{position:absolute;right:60px;top:78px;width:min(300px,calc(100% - 84px));padding:12px;transform:translateX(130%);transition:transform .25s;pointer-events:auto;max-height:calc(100% - 220px);overflow:auto}
+#tour.open{transform:none}
+#tour h4{margin:0 0 8px;font-size:11px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
+.tcard{display:block;width:100%;text-align:left;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);border-radius:11px;padding:9px 11px;margin-bottom:7px;font:inherit}
+.tcard b{display:block;font-size:13px}.tcard span{color:var(--dim);font-size:11.5px}
+#legend .desc{color:var(--ink);opacity:.8;font-size:11.5px;margin-top:5px;line-height:1.35}
+#tools[hidden]{display:none}
+#tools button.on{background:rgba(255,160,90,.25);border-color:rgba(255,170,100,.7)}
+.hl{position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:15px;text-shadow:0 0 4px #000,0 0 8px #000;pointer-events:none;white-space:nowrap}
+.hl small{font-size:9.5px;font-weight:600;opacity:.85;margin-left:2px}
+.hl.H{color:#ff9a8a}.hl.L{color:#8fc8ff}
+#brushring{position:absolute;border:2px dashed rgba(255,190,120,.9);border-radius:50%;pointer-events:none;display:none;transform:translate(-50%,-50%)}
+
+@media (max-width:640px){#speedbar{top:66px}#stat{top:108px}#ctl{top:112px}#panel,#tour{top:112px}}
 </style>
 </head>
 <body>
@@ -67,15 +88,16 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
 <div id="hud">
   <div id="brand" class="g"><b>TESSERA</b><span id="sub">—</span></div>
   <div id="clock" class="g"><div id="date">—</div><div id="datesub">—</div></div>
+  <div id="speedbar" class="g"><button data-s="0" title="Pause">⏸</button><button data-s="0.5" title="Slow">▶</button><button data-s="2" title="Fast">▶▶</button><button data-s="8" title="Very fast">▶▶▶</button></div>
   <div id="stat"></div>
-  <div id="ctl"><button id="gear" title="Settings">⚙</button><button id="pause" title="Pause">⏸</button><button id="lock" class="on" title="Auto-rotate">⟳</button><button id="np" title="North pole">N</button><button id="sp" title="South pole">S</button><button id="fs" title="Fullscreen">⛶</button></div>
+  <div id="toast" class="g"></div>
+  <div id="tour" class="g"><h4>Take a tour</h4><div id="tour-list"></div></div>
+  <div id="ctl"><button id="gear" title="Settings">⚙</button><button id="tourbtn" title="Guided tour">✦</button><button id="brush" title="Weather brush">✎</button><button id="lock" class="on" title="Auto-rotate">⟳</button><button id="np" title="North pole">N</button><button id="sp" title="South pole">S</button><button id="fs" title="Fullscreen">⛶</button></div>
   <div id="marker"></div>
   <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div></div>
   <div id="panel" class="g">
     <h4>Resolution</h4>
     <div class="seg" id="seg-q"><button data-v="5">20K</button><button data-v="6">82K</button><button data-v="7">328K</button><button data-v="8">1.3M</button></div>
-    <h4>Simulation speed <span id="speed-v" style="float:right;letter-spacing:0"></span></h4>
-    <input id="speed" type="range" min="0" max="100" value="45">
     <h4>Year length</h4>
     <div class="seg" id="seg-y"><button data-v="365">365 d</button><button data-v="120">120 d</button><button data-v="40">40 d</button></div>
     <h4>Terrain height <span id="exag-v" style="float:right;letter-spacing:0"></span></h4>
@@ -85,7 +107,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
     <button class="btn" id="newworld">Generate a new world</button>
     <button class="btn" id="restart">Restart the climate</button>
   </div>
-  <div id="dock" class="g"><div id="legend"></div><div class="chips" id="modes"></div><div class="chips" id="layers"></div></div>
+  <div id="dock" class="g"><div id="legend"></div><div class="chips" id="tools" hidden></div><div class="chips" id="modes"></div><div class="chips" id="layers"></div></div>
 </div>
 <div id="boot"><h1>TESSERA</h1><p id="boot-msg">Starting…</p><div id="boot-bar"><div id="boot-fill"></div></div><button id="skip">Skip spin-up</button></div>
 <script type="text/plain" id="src-worker">/* ───────────── Icosahedral geodesic mesh: every triangle is a cell ───────────── */
@@ -440,7 +462,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass;
 uniform isampler2D tNbr;
-uniform sampler2D tZon; uniform float uNB;
+uniform sampler2D tZon; uniform float uNB; uniform vec4 uPoke, uPA;
 uniform float uDt, uSD, uCD, uAlphaX, uStab, uKS, uSeaSST, uWarm, uEvap, uConv, uMfix, uEfix, uTauR, uLat, uXr, uXz;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oS; layout(location=2) out vec4 oR; layout(location=3) out vec4 oRD;
 void main(){
@@ -471,6 +493,10 @@ void main(){
   T1 += uKS*((A0.x+A1.x+A2.x)/3.0 - A.x); T3 += uKS*((A0.y+A1.y+A2.y)/3.0 - A.y);
   X  += uKS*((A0.z+A1.z+A2.z)/3.0 - A.z); q  += uKS*((A0.w+A1.w+A2.w)/3.0 - A.w);
 
+  if(uPoke.w > 0.0){            // user brush: gaussian anomaly
+    float ang = acos(clamp(dot(p, uPoke.xyz), -1.0, 1.0)), wb = exp(-(ang*ang)/(uPoke.w*uPoke.w));
+    T1 += uPA.x*wb; T3 += 0.5*uPA.x*wb; q = max(q + uPA.y*wb, 0.0); X += uPA.z*wb;
+  }
   // ── divergence → vertical motion and surface-pressure tendency (forward step of forward-backward) ──
   float D1 = (dot(V10,g0)+dot(V11,g1)+dot(V12,g2))/RE;
   float D3 = (dot(V30,g0)+dot(V31,g1)+dot(V32,g2))/RE;
@@ -1503,11 +1529,11 @@ class Sim {
   step() {
     const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
     if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) this.zonal(); }
-    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tZon: this.tZon, uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tZon: this.tZon, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c],
       uDt: this.dt, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
-    this.cur = n; this.steps++; this.simSec += this.dt; this.climAccum += this.dt;
+    this.pk = null; this.cur = n; this.steps++; this.simSec += this.dt; this.climAccum += this.dt;
     if (this.climAccum >= this.dt * 8) this.climate();
   }
   climate() {
@@ -1582,7 +1608,7 @@ class Renderer {
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
     mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS);
     this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray();
-    this.opt = { mode: 0, clouds: true, fronts: true, jet: true, winds: true, lines: false, exag: 22, edges: true };
+    this.opt = { mode: 0, clouds: true, fronts: true, jet: true, winds: true, lines: false, hl: true, exag: 22, edges: true };
     this.frame = 0;
   }
   attach(sim, idxMap, IW, IH, walls) {
@@ -1753,21 +1779,25 @@ class Renderer {
     $('#boot').style.display = 'none';
     S.ready = true; S.fcount = 3; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
     S.raf = requestAnimationFrame(frame);
+    if (!S.hinted) { S.hinted = true; setTimeout(() => toast('Drag to spin · pinch to zoom · tap any cell to inspect · ✦ opens a guided tour · ✎ lets you paint weather', 8000), 600); }
   }
 
   /* ── camera / input ── */
   const cam = S.cam; if (window.innerWidth < window.innerHeight) cam.dist = 3.3;
-  let pointers = new Map(), pinch0 = 0, downPos = null, downT = 0;
+  let pointers = new Map(), pinch0 = 0, downPos = null, downT = 0, brushing = false;
+  S.tool = 'look';
   const clampCam = () => { cam.lat = Math.max(-1.5, Math.min(1.5, cam.lat)); cam.dist = Math.max(1.12, Math.min(8, cam.dist)); };
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     cam.auto = false; cam.goto = null; cam.vlat = cam.vlon = 0;
-    if (pointers.size === 1) { downPos = { x: e.clientX, y: e.clientY }; downT = performance.now(); }
-    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); downPos = null; }
+    if (pointers.size === 1) { downPos = { x: e.clientX, y: e.clientY }; downT = performance.now(); if (S.tool !== 'look') { brushing = true; paint(e.clientX, e.clientY); } }
+    if (pointers.size === 2) { brushing = false; hideRing(); const [a, b] = [...pointers.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); downPos = null; }
   });
   canvas.addEventListener('pointermove', e => {
     const p = pointers.get(e.pointerId); if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (brushing && pointers.size === 1) { paint(e.clientX, e.clientY); return; }
+    if (S.tool !== 'look' && pointers.size === 1) showRing(e.clientX, e.clientY);
     if (pointers.size === 1) {
       const k = (cam.dist - 1) * 0.0016 * Math.min(1.4, 900 / Math.max(canvas.clientHeight, 300)) + 0.00012;
       cam.lon -= dx * k; cam.lat += dy * k; cam.vlon = -dx * k; cam.vlat = dy * k; clampCam();
@@ -1779,7 +1809,8 @@ class Renderer {
   });
   const up = e => {
     const had = pointers.has(e.pointerId); pointers.delete(e.pointerId);
-    if (had && pointers.size === 0 && downPos && performance.now() - downT < 450) doProbe(e.clientX, e.clientY);
+    if (brushing && pointers.size === 0) { brushing = false; hideRing(); downPos = null; }
+    if (had && pointers.size === 0 && downPos && S.tool === 'look' && performance.now() - downT < 450) doProbe(e.clientX, e.clientY);
     if (pointers.size < 2) pinch0 = 0; downPos = null;
   };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
@@ -1844,17 +1875,25 @@ class Renderer {
   /* ── UI wiring ── */
   const modeBox = $('#modes');
   MODES.forEach(m => { const b = document.createElement('button'); b.textContent = m.name; b.className = m.id === 0 ? 'on' : ''; b.onclick = () => { rend.opt.mode = m.id; [...modeBox.children].forEach((c, i) => c.classList.toggle('on', i === m.id)); drawLegend(); if (S.ready) { rend.colorPass(); } }; modeBox.appendChild(b); });
-  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours']];
+  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
   const layBox = $('#layers');
   LAYERS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.className = rend.opt[k] ? 'on' : ''; b.onclick = () => { rend.opt[k] = !rend.opt[k]; b.classList.toggle('on', rend.opt[k]); if (k === 'lines' && S.ready) rend.colorPass(); }; layBox.appendChild(b); });
+  const DESC = ['Land cover from the simulated climate: vegetation grows, snow and sea ice come and go with the seasons.',
+    'Air temperature near the ground. Isotherms every 5 °C when Contours is on.',
+    'Sea-level pressure. Lows (L) spin up storms and bring rain; highs (H) bring clear skies. Winds circle them.',
+    'Relative humidity of the lower air. Fronts and storms show up as wet ribbons.',
+    'Near-surface wind speed.',
+    'Precipitation rate. The tropical rain belt and mid-latitude storm tracks light up.',
+    'Wind speed in the upper troposphere: jet streams are the bright ribbons, strongest around 30°–60° latitude.',
+    'Spin of the upper air. Red = cyclonic (counter-clockwise in the north); the polar vortex is the big red cap.'];
   function drawLegend() {
     const m = MODES[rend.opt.mode], lg = $('#legend');
     if (m.id === 0) {
       const sw = [['#f2f6fa', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Rainforest'], ['#2d8fa8', 'Ocean']];
-      lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
+      lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div><div class="desc">' + DESC[0] + '</div>';
     } else {
       const g = m.stops.map((c, i) => c + ' ' + Math.round(i / (m.stops.length - 1) * 100) + '%').join(',');
-      lg.innerHTML = '<div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><div class="lab"><span>' + m.lo + '</span><span>' + m.name + ' · ' + m.unit + '</span><span>' + m.hi + '</span></div>';
+      lg.innerHTML = '<div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><div class="lab"><span>' + m.lo + '</span><span>' + m.name + ' · ' + m.unit + '</span><span>' + m.hi + '</span></div><div class="desc">' + DESC[m.id] + '</div>';
     }
   }
   drawLegend();
@@ -1863,17 +1902,108 @@ class Renderer {
   seg('#seg-q', v => { S.L = +v; load(); });
   seg('#seg-y', v => { S.yearDays = +v; if (S.sim) { S.sim.opt.yearDays = S.yearDays; } });
   seg('#seg-p', v => { S.partDensity = +v; if (S.ready) { rend.initParticles(Math.round(256 * 128 * S.partDensity)); } });
-  $('#speed').oninput = e => { S.speed = Math.pow(+e.target.value / 100, 2.2) * 14; $('#speed-v').textContent = S.speed.toFixed(1) + ' d/s'; };
+  const setSpeed = v => { S.speed = v; S.paused = v === 0; $('#speedbar').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === v)); };
+  S.setSpeed = setSpeed; $('#speedbar').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s)); setSpeed(2);
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
-  $('#pause').onclick = () => { S.paused = !S.paused; $('#pause').textContent = S.paused ? '▶' : '⏸'; };
   $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; $('#panel').classList.remove('open'); load(); };
   $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); $('#panel').classList.remove('open'); } };
   $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-q button[data-v="' + S.L + '"]')?.classList.add('on'); $('#seg-p button[data-v="1"]').classList.add('on');
-  $('#speed').dispatchEvent(new Event('input')); $('#exag').dispatchEvent(new Event('input'));
+  $('#exag').dispatchEvent(new Event('input'));
   $('#fs').onclick = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else { try { const r = (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); if (r && r.catch) r.catch(() => {}); } catch (e) {} } };
-  const go = (lat, dist) => { cam.auto = false; cam.goto = { lat, dist }; };
+  const go = (lat, dist) => { cam.auto = false; cam.goto = { lat, lon: undefined, dist }; };
   $('#np').onclick = () => go(1.38, 2.7); $('#sp').onclick = () => go(-1.38, 2.7);
   $('#lock').onclick = () => { cam.auto = !cam.auto; $('#lock').classList.toggle('on', cam.auto); };
+
+  /* ── toast, tour, brush, highs & lows ── */
+  let toastT = 0;
+  function toast(msg, ms) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms || 5000); }
+  S.toast = toast;
+  function syncChips() {
+    [...modeBox.children].forEach((c, i) => c.classList.toggle('on', i === rend.opt.mode));
+    [...layBox.children].forEach((c, i) => c.classList.toggle('on', !!rend.opt[LAYERS[i][0]]));
+    drawLegend(); if (S.ready) rend.colorPass();
+  }
+  const goTo = (lat, lon, dist) => { cam.auto = false; cam.goto = { lat, lon, dist }; };
+  const SCENES = [
+    { t: 'Polar vortex & jet stream', d: 'Fly over the winter pole: the upper-air jet (cyan/gold ribbons) circles the cold, spinning vortex.', mode: 7, on: ['jet', 'winds'], cam: [1.3, null, 2.7] },
+    { t: 'Storms, fronts, highs & lows', d: 'Mid-latitude lows with cold (blue) and warm (red) fronts. Tap Contours for isobars.', mode: 2, on: ['clouds', 'fronts', 'winds', 'hl'], cam: [0.85, -2.2, 2.4] },
+    { t: 'The tropical rain belt', d: 'Rain follows the sun: watch the ITCZ drift north and south with the seasons.', mode: 5, on: ['clouds', 'winds'], cam: [0.05, 0.4, 2.9], speed: 8 },
+    { t: 'Biomes through the seasons', d: 'Speed time up and watch snow, sea ice and vegetation breathe with the year.', mode: 0, on: ['clouds'], cam: [0.45, 0.2, 3.3], speed: 8 },
+    { t: 'Make your own storm', d: 'The brush paints a low-pressure centre into the ocean. Let go and watch the winds spin it up.', mode: 2, on: ['winds', 'clouds', 'hl'], cam: [0.4, -1.0, 2.6], tool: 'storm' },
+  ];
+  $('#tour-list').innerHTML = SCENES.map((c, i) => '<button class="tcard" data-i="' + i + '"><b>' + (i + 1) + '. ' + c.t + '</b><span>' + c.d + '</span></button>').join('');
+  $('#tour-list').onclick = e => {
+    const b = e.target.closest('.tcard'); if (!b || !S.ready) return; const sc = SCENES[+b.dataset.i];
+    rend.opt.mode = sc.mode; for (const l of LAYERS) rend.opt[l[0]] = sc.on.includes(l[0]);
+    syncChips(); setTool(sc.tool || 'look'); if (sc.speed) setSpeed(sc.speed); else if (S.paused) setSpeed(2);
+    const c = sc.cam; goTo(c[0], c[1] === null ? cam.lon : c[1], c[2]); $('#tour').classList.remove('open'); toast(sc.d, 7000);
+  };
+  $('#tourbtn').onclick = () => { $('#tour').classList.toggle('open'); $('#panel').classList.remove('open'); };
+  $('#gear').addEventListener('click', () => $('#tour').classList.remove('open'));
+
+  const TOOLS = [['look', 'Look'], ['heat', '🔥 Warm'], ['cold', '❄ Cool'], ['wet', '💧 Moisten'], ['storm', '🌀 Low'], ['high', '☀ High']];
+  const TOOLVAL = { heat: [0.35, 0, 0], cold: [-0.35, 0, 0], wet: [0, 0.6, 0], storm: [0, 0, -0.0022], high: [0, 0, 0.0022] };
+  const toolBox = $('#tools');
+  TOOLS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.k = k; b.onclick = () => setTool(k); toolBox.appendChild(b); });
+  function setTool(k) {
+    S.tool = k; [...toolBox.children].forEach(c => c.classList.toggle('on', c.dataset.k === k));
+    $('#brush').classList.toggle('on', k !== 'look'); toolBox.hidden = k === 'look' && !S.toolsOpen;
+    canvas.style.cursor = k === 'look' ? 'grab' : 'crosshair'; if (k === 'look') hideRing();
+    if (k !== 'look') { cam.auto = false; toast('Drag on the globe to paint. Pinch to zoom, “Look” to rotate again.', 4500); }
+  }
+  $('#brush').onclick = () => { if (S.tool !== 'look') { S.toolsOpen = false; setTool('look'); } else { S.toolsOpen = true; setTool('heat'); } };
+  const ring = document.createElement('div'); ring.id = 'brushring'; $('#hud').appendChild(ring);
+  const brushRad = () => 0.055 + 0.03 * (cam.dist - 1);
+  function showRing(cx, cy) {
+    const r = canvas.getBoundingClientRect(), pxR = brushRad() * r.height / (2 * Math.tan(rend.fov / 2) * Math.max(cam.dist - 1, 0.15));
+    ring.style.display = 'block'; ring.style.left = (cx - r.left) + 'px'; ring.style.top = (cy - r.top) + 'px'; ring.style.width = ring.style.height = (2 * pxR) + 'px';
+  }
+  function hideRing() { ring.style.display = 'none'; }
+  setTool('look');
+  function paint(cx, cy) {
+    if (!S.ready) return; showRing(cx, cy);
+    const { e, d } = rayDir(cx, cy), b = e[0]*d[0] + e[1]*d[1] + e[2]*d[2], c = e[0]**2 + e[1]**2 + e[2]**2 - 1.0, disc = b*b - c; if (disc < 0) return;
+    const t = -b - Math.sqrt(disc), h = [e[0] + d[0]*t, e[1] + d[1]*t, e[2] + d[2]*t], l = Math.hypot(...h), v = TOOLVAL[S.tool]; if (!v) return;
+    S.sim.pk = [h[0] / l, h[1] / l, h[2] / l, brushRad() * 0.7, v[0], v[1], v[2], 0];
+    if (S.paused) { S.sim.step(); S.sim.diag(); rend.colorPass(); }
+  }
+
+  const hlEls = []; for (let i = 0; i < 14; i++) { const d = document.createElement('div'); d.className = 'hl'; d.style.display = 'none'; $('#hud').appendChild(d); hlEls.push(d); }
+  let hlList = [], hlT = 0;
+  function computeHL() {
+    const sim = S.sim, A = sim.readTex(sim.A[sim.cur]), { idx, IW, IH } = S.world, GW = 120, GH = 60, val = new Float32Array(GW * GH);
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const cell = idx[((Math.floor((j + .5) / GH * IH)) * IW + Math.floor((i + .5) / GW * IW)) * 4] | 0; val[j * GW + i] = 1013.25 * Math.exp(A[cell * 4 + 2]);
+    }
+    const out = [];
+    for (let j = 4; j < GH - 4; j++) {
+      const lat = ((j + .5) / GH - .5) * Math.PI; if (Math.abs(lat) > 1.35) continue;
+      const rx = Math.min(GW / 2 - 1, Math.round(5 / Math.max(Math.cos(lat), 0.25)));
+      for (let i = 0; i < GW; i++) {
+        const v = val[j * GW + i]; let mx = true, mn = true;
+        for (let dj = -5; dj <= 5 && (mx || mn); dj++) { const jj = j + dj; if (jj < 0 || jj >= GH) continue;
+          for (let di = -rx; di <= rx; di++) { const w = val[jj * GW + (i + di + GW) % GW]; if (w > v) mx = false; if (w < v) mn = false; if (!mx && !mn) break; } }
+        const lon = ((i + .5) / GW - .5) * 2 * Math.PI;
+        if (mx && v > 1019) out.push({ k: 'H', v, lat, lon, s: v - 1013 });
+        else if (mn && v < 1005) out.push({ k: 'L', v, lat, lon, s: 1013 - v });
+      }
+    }
+    out.sort((a, b) => b.s - a.s); const keep = [];
+    for (const o of out) { const p = [Math.cos(o.lat) * Math.cos(o.lon), Math.cos(o.lat) * Math.sin(o.lon), Math.sin(o.lat)]; o.p = p;
+      if (keep.every(q => q.p[0]*p[0] + q.p[1]*p[1] + q.p[2]*p[2] < 0.9)) keep.push(o); if (keep.length >= 14) break; }
+    hlList = keep;
+  }
+  function placeHL() {
+    const V = rend.VP, e = rend.eye;
+    hlEls.forEach((el, i) => {
+      const o = rend.opt.hl && S.ready ? hlList[i] : null; if (!o) { el.style.display = 'none'; return; }
+      const p = o.p, r = 1.02, x = p[0]*r, y = p[1]*r, z = p[2]*r, cw = V[3]*x + V[7]*y + V[11]*z + V[15];
+      const facing = (p[0]*e[0] + p[1]*e[1] + p[2]*e[2]) > 1.0 + 0.04 && cw > 0; if (!facing) { el.style.display = 'none'; return; }
+      const nx = (V[0]*x + V[4]*y + V[8]*z + V[12]) / cw, ny = (V[1]*x + V[5]*y + V[9]*z + V[13]) / cw;
+      el.className = 'hl ' + o.k; el.innerHTML = o.k + '<small>' + Math.round(o.v) + '</small>'; el.style.display = 'block';
+      el.style.left = ((nx * .5 + .5) * 100) + '%'; el.style.top = ((1 - (ny * .5 + .5)) * 100) + '%';
+    });
+  }
 
   function clockText() {
     const sim = S.sim, yd = S.yearDays, ph = ((sim.days / yd + sim.opt.startPhase) % 1 + 1) % 1;
@@ -1904,12 +2034,14 @@ class Renderer {
       else if (fpsAvg < 19 && n >= S.maxSteps) S.maxSteps++;
       stepped = n;
     }
-    if (cam.goto) { cam.lat += (cam.goto.lat - cam.lat) * 0.07; cam.dist += (cam.goto.dist - cam.dist) * 0.07; if (Math.abs(cam.goto.lat - cam.lat) < 0.004) cam.goto = null; }
+    if (cam.goto) { const g = cam.goto; let dl = g.lon === undefined ? 0 : ((g.lon - cam.lon + Math.PI * 3) % (2 * Math.PI)) - Math.PI; cam.lat += (g.lat - cam.lat) * 0.07; cam.lon += dl * 0.07; cam.dist += (g.dist - cam.dist) * 0.07; if (Math.abs(g.lat - cam.lat) < 0.004 && Math.abs(dl) < 0.01 && Math.abs(g.dist - cam.dist) < 0.01) cam.goto = null; }
     // camera inertia
     if (cam.auto) cam.lon += dtR * 0.05; else if (!pointers.size) { cam.lon += cam.vlon; cam.lat += cam.vlat; cam.vlon *= 0.93; cam.vlat *= 0.93; clampCam(); }
     if (stepped > 0 || (S.fcount = (S.fcount || 0) + 1) % 4 === 0) { sim.diag(); rend.colorPass(); }
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
+    if (rend.opt.hl && now - hlT > 1800 && !pointers.size) { hlT = now; try { computeHL(); } catch (er) { hlList = []; } }
+    placeHL();
     // marker
     if (S.probe) {
       const i = S.probe.cell, p = [S.sim.mesh.pos[i*3], S.sim.mesh.pos[i*3+1], S.sim.mesh.pos[i*3+2]], e = rend.eye;
