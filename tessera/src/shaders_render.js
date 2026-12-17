@@ -1,0 +1,339 @@
+/* ───────────── GLSL: rendering passes ─────────────
+   1. COLOR   : per-cell colour + overlay data (clouds, jet, fronts, contour flags) into RGBA8 textures
+   2. PLANET  : stepped "voxel" terrain — every cell is a triangular prism; tops via gl_VertexID, cliffs via instanced edge list
+   3. SHELL   : translucent extruded layers over the cells (cloud deck, jet stream, fronts)
+   4. PARTS   : GPU wind-streak particles that follow the model winds (lower layer and jet level)
+   5. SKY     : star field and the analytic atmosphere rim                                                          */
+
+const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2;
+uniform isampler2D tNbr;
+uniform int uMode, uFld; uniform float uCInt;
+layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
+
+vec3 turbo(float x){
+  x = clamp(x, 0.0, 1.0);
+  vec4 v4 = vec4(1.0, x, x*x, x*x*x); vec2 v2 = v4.zw*v4.z;
+  return clamp(vec3(dot(v4, vec4(0.13572138, 4.61539260, -42.66032258, 132.13108234)) + dot(v2, vec2(-152.94239396, 59.28637943)),
+                    dot(v4, vec4(0.09140261, 2.19418839, 4.84296658, -14.18503333)) + dot(v2, vec2(4.27729857, 2.82956604)),
+                    dot(v4, vec4(0.10667330, 12.64194608, -60.58204836, 110.36276771)) + dot(v2, vec2(-89.90310912, 27.34824973))), 0.0, 1.0);
+}
+vec3 pal5(vec3 a, vec3 b, vec3 c, vec3 d, vec3 e, float t){
+  t = clamp(t, 0.0, 1.0)*4.0;
+  if(t < 1.0) return mix(a, b, t); if(t < 2.0) return mix(b, c, t-1.0); if(t < 3.0) return mix(c, d, t-2.0); return mix(d, e, t-3.0);
+}
+float field(ivec2 c, int m){
+  vec4 A = texelFetch(tA, c, 0);
+  if(m == 1){ return 0.5*(texelFetch(tS, c, 0).x + A.x) - 273.15; }
+  if(m == 2){ return 1013.25*exp(A.z); }
+  if(m == 3){ return clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2); }
+  if(m == 4){ return length(texelFetch(tB, c, 0).xyz); }
+  if(m == 5){ return texelFetch(tR, c, 0).x; }
+  if(m == 6){ return length(texelFetch(tC, c, 0).xyz); }
+  if(m == 7){ float sg = texelFetch(tPos, c, 0).z >= 0.0 ? 1.0 : -1.0; return texelFetch(tD1, c, 0).y*sg*1.0e5; }
+  return 0.0;
+}
+vec3 colorize(float f, int m){
+  if(m == 1) return turbo(0.04 + 0.92*(f+40.0)/80.0);
+  if(m == 2) return pal5(vec3(0.16,0.28,0.80), vec3(0.45,0.70,0.92), vec3(0.93,0.94,0.90), vec3(0.95,0.62,0.30), vec3(0.78,0.14,0.16), (f-982.0)/56.0);
+  if(m == 3) return pal5(vec3(0.50,0.36,0.20), vec3(0.80,0.72,0.50), vec3(0.78,0.90,0.88), vec3(0.20,0.58,0.80), vec3(0.06,0.14,0.55), f/1.05);
+  if(m == 4) return pal5(vec3(0.05,0.08,0.22), vec3(0.10,0.35,0.70), vec3(0.15,0.75,0.65), vec3(0.95,0.88,0.30), vec3(1.0,0.55,0.70), f/22.0);
+  if(m == 5) return pal5(vec3(0.07,0.09,0.15), vec3(0.10,0.30,0.58), vec3(0.10,0.72,0.82), vec3(0.93,0.95,0.38), vec3(1.0,0.35,0.85), sqrt(clamp(f/16.0,0.0,1.0)));
+  if(m == 6) return pal5(vec3(0.04,0.06,0.20), vec3(0.15,0.30,0.75), vec3(0.20,0.80,0.80), vec3(1.0,0.90,0.35), vec3(1.0,0.35,0.65), f/75.0);
+  if(m == 7) return pal5(vec3(0.10,0.30,0.85), vec3(0.45,0.72,0.95), vec3(0.12,0.12,0.16), vec3(0.98,0.65,0.25), vec3(0.95,0.20,0.25), (f+4.5)/9.0);
+  return vec3(0.5);
+}
+vec3 oceanCol(float elev, float Tg, float ice){
+  float d = clamp(-elev/5200.0, 0.0, 1.0);
+  vec3 c = mix(vec3(0.12,0.56,0.68), vec3(0.015,0.09,0.29), pow(d, 0.5));
+  c = mix(c, vec3(0.10,0.66,0.66), 0.30*clamp((Tg-294.0)/8.0, 0.0, 1.0)*(1.0-d));
+  return mix(c, vec3(0.86,0.92,0.98), ice);
+}
+vec3 landCol(float Tm, float Pm, float veg, float elev, float snowc){
+  float T = Tm - 273.15;
+  vec3 hotDes = vec3(0.86,0.70,0.40), coldDes = vec3(0.60,0.57,0.50), tundra = vec3(0.52,0.57,0.47);
+  vec3 taiga = vec3(0.10,0.31,0.21), temp = vec3(0.19,0.52,0.17), grass = vec3(0.50,0.68,0.24), sav = vec3(0.62,0.66,0.22), rain = vec3(0.02,0.38,0.12);
+  vec3 bare = mix(mix(coldDes, tundra, sst(250.0, 650.0, Pm)), hotDes, sst(6.0, 22.0, T)*(1.0-0.45*sst(300.0,900.0,Pm)));
+  vec3 g = mix(taiga, temp, sst(1.0, 11.0, T));
+  g = mix(g, grass, (1.0-sst(450.0, 1000.0, Pm))*sst(2.0, 9.0, T));
+  g = mix(g, sav, sst(17.0, 23.0, T)*(1.0-sst(1100.0, 1800.0, Pm)));
+  g = mix(g, rain, sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));
+  vec3 c = mix(bare, g, pow(clamp(veg,0.0,1.0), 0.75));
+  c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*veg));
+  return mix(c, vec3(0.95,0.97,1.0), snowc);
+}
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oCol = vec4(0); oOv = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  vec4 P = texelFetch(tPos, fc, 0); float elev = P.w; bool land = elev > 0.0;
+  vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0);
+  float RH = clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2);
+  float cf = max(1.0-exp(-S.y/0.03), 0.65*sst(0.72, 1.0, RH));
+  float snowc = land ? sst(2.0, 40.0, S.w) : 0.0;
+  float ice = land ? 0.0 : clamp((271.4-S.x)/1.2, 0.0, 1.0);
+  vec3 col;
+  if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, ice);
+  else { col = colorize(field(fc, uMode), uMode); if(!land) col *= 0.93; }
+  // contour flags: draw the line on the higher side of every bin change
+  float flags = 0.0;
+  if(uCInt > 0.0){
+    float f0 = floor(field(fc, uFld)/uCInt);
+    float f1 = floor(field(u0, uFld)/uCInt), f2 = floor(field(u1, uFld)/uCInt), f3 = floor(field(u2, uFld)/uCInt);
+    float fl = 0.0;
+    if(f1 < f0) fl += 1.0; if(f2 < f0) fl += 2.0; if(f3 < f0) fl += 4.0;
+    if(fl > 0.0 && mod(f0, 5.0) == 0.0) fl += 8.0;
+    flags = fl;
+  }
+  // fronts: thermal-front core cells, dilated by one cell
+  vec4 d0 = texelFetch(tD2, fc, 0), d1 = texelFetch(tD2, u0, 0), d2 = texelFetch(tD2, u1, 0), d3 = texelFetch(tD2, u2, 0);
+  float best = d0.x, adv = d0.y;
+  if(0.55*d1.x > best){ best = 0.55*d1.x; adv = d1.y; }
+  if(0.55*d2.x > best){ best = 0.55*d2.x; adv = d2.y; }
+  if(0.55*d3.x > best){ best = 0.55*d3.x; adv = d3.y; }
+  float lat = abs(P.z);
+  float front = clamp((best-1.7)/1.5, 0.0, 1.0)*sst(0.16, 0.30, lat);
+  float jet = sst(30.0, 56.0, length(texelFetch(tC, fc, 0).xyz));
+  oCol = vec4(col, adv*0.5+0.5);
+  float cfa = max(cf, 0.9*sst(0.6, 6.0, texelFetch(tR, fc, 0).x));
+  oOv = vec4(sst(0.06, 0.75, cfa), jet, front, flags/255.0);
+}`;
+
+/* ── planet: top faces ── */
+const GLSL_PLANET_VS = GLSL_HEAD + `
+uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv; uniform isampler2D tCV;
+uniform int uMask, uShift, uVMask, uVShift; uniform float uStepR;
+out vec3 vB; out vec3 vW; flat out vec4 vCol; flat out float vFlags; flat out float vLand; flat out float vLvl;
+void main(){
+  int cell = gl_VertexID/3, k = gl_VertexID - cell*3;
+  ivec2 c = ivec2(cell & uMask, cell >> uShift);
+  ivec4 cv = texelFetch(tCV, c, 0);
+  int vid = k == 0 ? cv.x : (k == 1 ? cv.y : cv.z);
+  vec3 u = texelFetch(tVP, ivec2(vid & uVMask, vid >> uVShift), 0).xyz;
+  float e = texelFetch(tPos, c, 0).w;
+  float lvl = e <= 0.0 ? 0.0 : 1.0 + floor(e/450.0);
+  vec3 w = u*(1.0 + lvl*uStepR);
+  gl_Position = uVP*vec4(w, 1.0);
+  vW = w; vB = vec3(float(k==0), float(k==1), float(k==2));
+  vec4 cc = texelFetch(tCol, c, 0), oo = texelFetch(tOv, c, 0);
+  vCol = cc; vFlags = floor(oo.a*255.0+0.5); vLand = e > 0.0 ? 1.0 : 0.0; vLvl = lvl;
+}`;
+const GLSL_PLANET_FS = GLSL_HEAD + `
+uniform vec3 uL, uCam; uniform float uEdge, uLines;
+in vec3 vB; in vec3 vW; flat in vec4 vCol; flat in float vFlags; flat in float vLand; flat in float vLvl;
+out vec4 o;
+void main(){
+  vec3 n = normalize(vW);
+  float ndl = dot(n, uL);
+  float diff = 0.34 + 0.86*smoothstep(-0.25, 0.9, ndl);
+  vec3 col = vCol.rgb*(0.93 + 0.0085*vLvl);
+  col *= diff;
+  if(vLand < 0.5){
+    vec3 V = normalize(uCam - vW); vec3 H = normalize(uL + V);
+    float sp = pow(max(dot(n, H), 0.0), 90.0)*0.55*step(0.0, ndl);
+    col += vec3(0.9, 0.95, 1.0)*sp*(1.0-0.8*smoothstep(0.55, 0.9, dot(vCol.rgb, vec3(0.33))));
+  }
+  // cell edge shading (voxel tile look), fades out as cells shrink below a few pixels
+  float mb = min(vB.x, min(vB.y, vB.z));
+  float fw = max(fwidth(mb), 1e-6);
+  float wpx = 0.3/fw;
+  float edge = (1.0 - smoothstep(0.35, 1.3, mb/fw))*smoothstep(5.0, 14.0, wpx)*uEdge;
+  col *= 1.0 - 0.22*edge;
+  // contour lines (isobars / isotherms ...)
+  float line = 0.0;
+  if(uLines > 0.5 && vFlags > 0.5){
+    float fl = vFlags, heavy = fl >= 8.0 ? 1.0 : 0.0; if(heavy > 0.5) fl -= 8.0;
+    float wd = 1.15 + 0.9*heavy;
+    if(mod(fl, 2.0) >= 1.0) { float b = vB.x; line = max(line, 1.0 - smoothstep(wd*0.5, wd+0.6, b/max(fwidth(b),1e-6))); }
+    if(mod(floor(fl/2.0), 2.0) >= 1.0) { float b = vB.y; line = max(line, 1.0 - smoothstep(wd*0.5, wd+0.6, b/max(fwidth(b),1e-6))); }
+    if(fl >= 4.0) { float b = vB.z; line = max(line, 1.0 - smoothstep(wd*0.5, wd+0.6, b/max(fwidth(b),1e-6))); }
+    col = mix(col, vec3(0.03, 0.04, 0.08), line*(0.55 + 0.25*heavy));
+  }
+  o = vec4(col, 1.0);
+}`;
+
+/* ── cliffs (instanced, one quad per (cell, edge) where the neighbour is lower) ── */
+const GLSL_WALL_VS = GLSL_HEAD + `
+uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol; uniform isampler2D tCV, tNbr;
+uniform int uMask, uShift, uVMask, uVShift; uniform float uStepR; uniform vec3 uL;
+in ivec2 aW;
+out vec3 vW; flat out vec3 vCol;
+float lv(float e){ return e <= 0.0 ? 0.0 : 1.0 + floor(e/450.0); }
+void main(){
+  int cell = aW.x, k = aW.y;
+  ivec2 c = ivec2(cell & uMask, cell >> uShift);
+  ivec4 cv = texelFetch(tCV, c, 0), nb = texelFetch(tNbr, c, 0);
+  int ni = k == 0 ? nb.x : (k == 1 ? nb.y : nb.z);
+  ivec2 nc = ivec2(ni & uMask, ni >> uShift);
+  int va = k == 0 ? cv.y : (k == 1 ? cv.z : cv.x), vb = k == 0 ? cv.z : (k == 1 ? cv.x : cv.y);
+  vec3 a = texelFetch(tVP, ivec2(va & uVMask, va >> uVShift), 0).xyz, b = texelFetch(tVP, ivec2(vb & uVMask, vb >> uVShift), 0).xyz;
+  vec4 pc = texelFetch(tPos, c, 0);
+  float top = lv(pc.w), bot = lv(texelFetch(tPos, nc, 0).w);
+  int id = gl_VertexID;
+  bool isB = (id == 1 || id == 2 || id == 4), isTop = (id == 0 || id == 1 || id == 3);
+  vec3 base = isB ? b : a; float r = 1.0 + (isTop ? top : bot)*uStepR;
+  vec3 w = base*r; gl_Position = uVP*vec4(w, 1.0); vW = w;
+  vec3 mid = normalize(a+b); vec3 nw = normalize(mid - pc.xyz*dot(mid, pc.xyz));
+  float dl = 0.30 + 0.62*max(dot(nw, uL)*0.7 + dot(pc.xyz, uL)*0.3, 0.0) + 0.1;
+  vec3 cc = texelFetch(tCol, c, 0).rgb;
+  vCol = mix(cc, vec3(0.44,0.40,0.36), 0.38)*dl*0.8;
+}`;
+const GLSL_WALL_FS = GLSL_HEAD + `
+in vec3 vW; flat in vec3 vCol; out vec4 o;
+void main(){ o = vec4(vCol, 1.0); }`;
+
+/* ── translucent shells: kind 0 clouds, 1 jet stream, 2 fronts ── */
+const GLSL_SHELL_VS = GLSL_HEAD + `
+uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv, tC, tR; uniform isampler2D tCV;
+uniform int uMask, uShift, uVMask, uVShift, uKind; uniform vec3 uL; uniform float uAlpha;
+out vec3 vW; out float vAlpha; flat out vec3 vCol;
+void main(){
+  int cell = gl_VertexID/3, k = gl_VertexID - cell*3;
+  ivec2 c = ivec2(cell & uMask, cell >> uShift);
+  vec4 oo = texelFetch(tOv, c, 0), cc = texelFetch(tCol, c, 0);
+  vec3 pc = texelFetch(tPos, c, 0).xyz;
+  float a = 0.0, r = 1.0; vec3 col = vec3(1.0);
+  if(uKind == 0){
+    a = oo.r; float q = floor(clamp(oo.r, 0.0, 0.999)*4.0);
+    r = 1.0185 + 0.0030*q;
+    float pr = texelFetch(tR, c, 0).x;
+    col = mix(vec3(0.97,0.98,1.0), vec3(0.50,0.54,0.64), 0.75*smoothstep(1.5, 10.0, pr));
+    float dl = 0.42 + 0.66*smoothstep(-0.3, 0.9, dot(pc, uL)); col *= dl; a *= 0.88;
+  } else if(uKind == 1){
+    float sp = length(texelFetch(tC, c, 0).xyz);
+    a = oo.g*0.62; r = 1.046 + 0.0018*floor(sp/10.0);
+    col = mix(vec3(0.10,0.85,0.95), vec3(1.0,0.93,0.45), smoothstep(30.0, 56.0, sp));
+    col = mix(col, vec3(1.0,0.45,0.78), smoothstep(62.0, 90.0, sp));
+  } else {
+    a = oo.b*0.92; r = 1.0305;
+    float t = cc.a*2.0 - 1.0;
+    col = t > 0.28 ? vec3(0.22,0.58,1.0) : (t < -0.28 ? vec3(1.0,0.30,0.26) : vec3(0.82,0.46,1.0));
+  }
+  a *= uAlpha;
+  vAlpha = a; vCol = col;
+  if(a < 0.035){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  ivec4 cv = texelFetch(tCV, c, 0);
+  int vid = k == 0 ? cv.x : (k == 1 ? cv.y : cv.z);
+  vec3 w = texelFetch(tVP, ivec2(vid & uVMask, vid >> uVShift), 0).xyz*r;
+  vW = w; gl_Position = uVP*vec4(w, 1.0);
+}`;
+const GLSL_SHELL_FS = GLSL_HEAD + `
+in vec3 vW; in float vAlpha; flat in vec3 vCol; out vec4 o;
+void main(){ o = vec4(vCol*vAlpha, vAlpha); }`;
+
+/* ── wind particles ── */
+const GLSL_PART_UPD = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tP, tIdx, tPos, tW, tOv; uniform vec2 uIdxSize; uniform float uVis, uFrame, uMinSp, uLife, uJet;
+layout(location=0) out vec4 oP; layout(location=1) out vec4 oV;
+vec3 rndSph(vec2 s){ float z = hash13(vec3(s, uFrame*0.37))*2.0-1.0; float a = hash13(vec3(s.yx+7.3, uFrame*0.61))*6.2831853; float r = sqrt(max(1.0-z*z,0.0)); return vec3(r*cos(a), r*sin(a), z); }
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); vec4 P = texelFetch(tP, fc, 0); vec2 sd = vec2(fc);
+  vec3 p = P.xyz; float age = P.w;
+  vec3 v = vec3(0.0);
+  bool dead = age >= 1.0 || dot(p,p) < 0.5;
+  if(!dead){
+    float lat = asin(clamp(p.z, -1.0, 1.0)), lon = atan(p.y, p.x);
+    ivec2 ic = ivec2(clamp(int((lon/6.2831853 + 0.5)*uIdxSize.x), 0, int(uIdxSize.x)-1), clamp(int((lat/3.14159265 + 0.5)*uIdxSize.y), 0, int(uIdxSize.y)-1));
+    int cell = int(texelFetch(tIdx, ic, 0).x + 0.5);
+    ivec2 c = ivec2(cell & uMask, cell >> uShift);
+    v = texelFetch(tW, c, 0).xyz;
+    p = normalize(p + v*(uVis/RE));
+    age += (1.0/uLife)*(0.7 + 0.6*hash13(vec3(sd, 3.1)));
+    if(uJet > 0.5 && length(v) < uMinSp*0.7) age = 1.0;
+  } else {
+    vec3 q = rndSph(sd);
+    float lat = asin(q.z), lon = atan(q.y, q.x);
+    ivec2 ic = ivec2(clamp(int((lon/6.2831853 + 0.5)*uIdxSize.x), 0, int(uIdxSize.x)-1), clamp(int((lat/3.14159265 + 0.5)*uIdxSize.y), 0, int(uIdxSize.y)-1));
+    int cell = int(texelFetch(tIdx, ic, 0).x + 0.5);
+    ivec2 c = ivec2(cell & uMask, cell >> uShift);
+    vec3 vv = texelFetch(tW, c, 0).xyz;
+    if(length(vv) >= uMinSp){ p = q; age = hash13(vec3(sd, uFrame))*0.25; v = vv; } else { p = q; age = 1.0; v = vec3(0.0); }
+  }
+  oP = vec4(p, age); oV = vec4(v, length(v));
+}`;
+const GLSL_PART_VS = GLSL_HEAD + `
+uniform mat4 uVP; uniform sampler2D tP, tV; uniform vec3 uCam; uniform float uR, uTrail, uPx, uPxScale, uPartW;
+out float vA; out float vT;
+void main(){
+  int inst = gl_InstanceID; ivec2 sz = textureSize(tP, 0); ivec2 fc = ivec2(inst % sz.x, inst / sz.x);
+  vec4 P = texelFetch(tP, fc, 0), V = texelFetch(tV, fc, 0);
+  float sp = V.w; vec3 p = P.xyz;
+  int id = gl_VertexID; float side = (id & 1) == 0 ? -1.0 : 1.0; float head = id >= 2 ? 1.0 : 0.0;
+  vec3 dir = sp > 1e-3 ? V.xyz/sp : vec3(0.0, 0.0, 1.0);
+  float dcam = length(uCam);
+  float len = max(sp*uTrail/6.371e6*clamp((dcam-1.0)/2.2, 0.28, 1.0), 0.0009);
+  vec3 pp = normalize(p - dir*len*(1.0-head));
+  vec3 w = pp*uR;
+  vec3 sdv = normalize(cross(p, dir));
+  float dist = length(uCam - w);
+  w += sdv*side*uPx*dist*uPxScale*(0.35 + 0.65*head);
+  gl_Position = uVP*vec4(w, 1.0);
+  float fade = sin(3.14159265*clamp(P.w, 0.0, 1.0));
+  vA = fade*clamp((dcam-1.0)/1.6, 0.4, 1.0)*smoothstep(1.5, 9.0, sp)*(P.w < 1.0 ? 1.0 : 0.0)*(0.1 + 0.9*head); vT = sp;
+}`;
+const GLSL_PART_FS = GLSL_HEAD + `
+uniform float uJet; in float vA; in float vT; out vec4 o;
+void main(){
+  vec3 c = uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.75,0.88,1.0), vec3(1.0,1.0,1.0), smoothstep(5.0, 20.0, vT));
+  o = vec4(c, vA*(uJet > 0.5 ? 0.8 : 0.34));
+}`;
+
+/* ── sky: stars, nebula glow, atmosphere rim ── */
+const GLSL_SKY_VS = GLSL_HEAD + `
+uniform mat4 uInvVP; uniform vec3 uCam; out vec3 vDir;
+void main(){
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vec2 ndc = p*2.0-1.0; gl_Position = vec4(ndc, 0.9999, 1.0);
+  vec4 w = uInvVP*vec4(ndc, 1.0, 1.0); vDir = w.xyz/w.w - uCam;
+}`;
+const GLSL_SKY_FS = GLSL_HEAD + `
+uniform vec3 uCam, uL; uniform int uPass; in vec3 vDir; out vec4 o;
+float h13(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+vec3 stars(vec3 d){
+  vec3 c = vec3(0.0);
+  for(int i=0;i<3;i++){
+    float sc = 55.0 + 46.0*float(i);
+    vec3 g = d*sc; vec3 id = floor(g); vec3 f = fract(g) - 0.5;
+    float h = h13(id + float(i)*17.0);
+    if(h > 0.965){
+      vec3 off = vec3(h13(id+1.7), h13(id+4.1), h13(id+9.3)) - 0.5;
+      float dd = length(f - off*0.7);
+      float b = smoothstep(0.16, 0.0, dd)*(0.4 + 0.6*h13(id+2.2));
+      vec3 tint = mix(vec3(0.7,0.8,1.0), vec3(1.0,0.85,0.7), h13(id+5.5));
+      c += tint*b;
+    }
+  }
+  return c;
+}
+void main(){
+  vec3 d = normalize(vDir), ro = uCam;
+  float b = dot(ro, d), cc = dot(ro, ro) - 1.0, disc = b*b - cc;
+  if(uPass == 0){
+    vec3 col = stars(d)*0.9;
+    float neb = 0.5 + 0.5*sin(d.x*3.1 + d.y*2.3)*sin(d.z*2.7 - d.x*1.3);
+    col += vec3(0.018,0.022,0.045)*neb + vec3(0.004,0.006,0.012);
+    o = vec4(col, 1.0); return;
+  }
+  // atmosphere (additive)
+  float Ra = 1.075;
+  vec3 col = vec3(0.0); float a = 0.0;
+  bool hit = disc > 0.0 && (-b - sqrt(disc)) > 0.0;
+  if(hit){
+    vec3 h = ro + d*(-b - sqrt(disc)); vec3 n = normalize(h);
+    float gz = 1.0 - clamp(dot(n, -d), 0.0, 1.0);
+    float lit = 0.35 + 0.65*smoothstep(-0.3, 0.7, dot(n, uL));
+    a = pow(gz, 3.2)*1.05*lit;
+    col = mix(vec3(0.25,0.55,1.0), vec3(0.75,0.88,1.0), pow(gz, 6.0));
+  } else {
+    float tca = -b; float dist = length(ro + d*max(tca, 0.0));
+    if(tca > 0.0 && dist < Ra){
+      vec3 n = normalize(ro + d*tca);
+      float h = (dist - 1.0)/(Ra - 1.0);
+      float lit = 0.3 + 0.7*smoothstep(-0.4, 0.6, dot(n, uL));
+      a = exp(-max(h, 0.0)*7.0)*smoothstep(1.0, 0.0, h)*0.95*lit*step(0.999, dist + 0.0001);
+      col = mix(vec3(0.22,0.50,1.0), vec3(0.65,0.85,1.0), exp(-max(h,0.0)*14.0));
+    }
+  }
+  o = vec4(col*a, a);
+}`;

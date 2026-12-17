@@ -68,6 +68,7 @@ class Sim {
     this.pZ.use().set({ tA: this.A[c], tG0: this.tG0, tPos: this.tPos, uMask: this.mask, uShift: this.shift, uN: this.mesh.N, uNB: this.NB });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.POINTS, 0, this.mesh.N); gl.disable(gl.BLEND);
   }
+  dispose() { for (const k in this) if (this[k] instanceof Prog) this.gl.deleteProgram(this[k].p); }
   common() { return { uMask: this.mask, uShift: this.shift, uN: this.mesh.N }; }
   pass(prog, fbo, uni) {
     const gl = this.gl;

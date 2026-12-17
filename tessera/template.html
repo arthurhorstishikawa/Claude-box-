@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TESSERA — a planet of weather</title>
+<meta name="claude:search" content="An interactive planet-scale weather and biome simulation on a globe tiled with triangular voxel-style cells, each holding temperature, humidity, wind and pressure. Drag to spin, pinch to zoom, tap a cell to read it; switch between biome, temperature, pressure, humidity, wind, rain and vorticity views and watch fronts, jet streams, a polar vortex, clouds and wind flow evolve through the seasons. Dark space look with a glowing atmosphere; a geodesic-grid climate model, weather globe or Earth simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#04060d">
+<style>/*CSS*/</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud">
+  <div id="brand" class="g"><b>TESSERA</b><span id="sub">—</span></div>
+  <div id="clock" class="g"><div id="date">—</div><div id="datesub">—</div></div>
+  <div id="stat"></div>
+  <div id="ctl"><button id="gear" title="Settings">⚙</button><button id="pause" title="Pause">⏸</button><button id="lock" class="on" title="Auto-rotate">⟳</button><button id="np" title="North pole">N</button><button id="sp" title="South pole">S</button><button id="fs" title="Fullscreen">⛶</button></div>
+  <div id="marker"></div>
+  <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div></div>
+  <div id="panel" class="g">
+    <h4>Resolution</h4>
+    <div class="seg" id="seg-q"><button data-v="6">82K</button><button data-v="7">328K</button><button data-v="8">1.3M</button></div>
+    <h4>Simulation speed <span id="speed-v" style="float:right;letter-spacing:0"></span></h4>
+    <input id="speed" type="range" min="0" max="100" value="45">
+    <h4>Year length</h4>
+    <div class="seg" id="seg-y"><button data-v="365">365 d</button><button data-v="120">120 d</button><button data-v="40">40 d</button></div>
+    <h4>Terrain height <span id="exag-v" style="float:right;letter-spacing:0"></span></h4>
+    <input id="exag" type="range" min="0" max="40" value="22">
+    <h4>Wind particles</h4>
+    <div class="seg" id="seg-p"><button data-v="0.4">Few</button><button data-v="1">Normal</button><button data-v="1.6">Many</button></div>
+    <button class="btn" id="newworld">Generate a new world</button>
+    <button class="btn" id="restart">Restart the climate</button>
+  </div>
+  <div id="dock" class="g"><div id="legend"></div><div class="chips" id="modes"></div><div class="chips" id="layers"></div></div>
+</div>
+<div id="boot"><h1>TESSERA</h1><p id="boot-msg">Starting…</p><div id="boot-bar"><div id="boot-fill"></div></div><button id="skip">Skip spin-up</button></div>
+<script type="text/plain" id="src-worker">/*WORKER*/</script>
+<script>/*JS*/</script>
+</body>
+</html>

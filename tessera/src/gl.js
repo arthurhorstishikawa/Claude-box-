@@ -45,8 +45,10 @@ class Prog {
     return this;
   }
 }
+const GLRES = [];
+function freeRes(gl, mark) { while (GLRES.length > mark) { const r = GLRES.pop(); if (r.t) gl.deleteTexture(r.t); if (r.f) gl.deleteFramebuffer(r.f); if (r.b) gl.deleteBuffer(r.b); } }
 function mkTex(gl, w, h, kind, data) {
-  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  const t = gl.createTexture(); GLRES.push({ t }); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   if (kind === 'f32') gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, data || null);
   else if (kind === 'i32') gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32I, w, h, 0, gl.RGBA_INTEGER, gl.INT, data || null);
@@ -56,7 +58,7 @@ function mkTex(gl, w, h, kind, data) {
   return t;
 }
 function mkFBO(gl, texs) {
-  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  const f = gl.createFramebuffer(); GLRES.push({ f }); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
   const bufs = [];
   texs.forEach((t, i) => { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0); bufs.push(gl.COLOR_ATTACHMENT0 + i); });
   gl.drawBuffers(bufs);
