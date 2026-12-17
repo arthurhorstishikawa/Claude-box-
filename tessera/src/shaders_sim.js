@@ -352,8 +352,19 @@ void main(){
 }`;
 
 /* ── diagnostics: vorticity and frontal parameter ── */
+const GLSL_DIAG0 = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tA; uniform isampler2D tNbr;
+layout(location=0) out vec4 oD;
+float thf(ivec2 c){ vec4 A = texelFetch(tA, c, 0); return A.x + 0.6*A.w; }
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oD = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  float t = 0.4*thf(fc) + 0.2*(thf(cuv(nb.x)) + thf(cuv(nb.y)) + thf(cuv(nb.z)));
+  oD = vec4(t, 0.0, 0.0, 0.0);
+}`;
 const GLSL_DIAG1 = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tC;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tTh;
 uniform isampler2D tNbr;
 layout(location=0) out vec4 oD;
 void main(){
@@ -368,13 +379,13 @@ void main(){
   vec3 V30 = texelFetch(tC, u0, 0).xyz, V31 = texelFetch(tC, u1, 0).xyz, V32 = texelFetch(tC, u2, 0).xyz;
   float z1 = (dot(V10, cross(p,g0)) + dot(V11, cross(p,g1)) + dot(V12, cross(p,g2)))/RE;
   float z3 = (dot(V30, cross(p,g0)) + dot(V31, cross(p,g1)) + dot(V32, cross(p,g2)))/RE;
-  float th0 = A0.x + 0.6*A0.w, th1 = A1.x + 0.6*A1.w, th2 = A2.x + 0.6*A2.w;
+  float th0 = texelFetch(tTh, u0, 0).x, th1 = texelFetch(tTh, u1, 0).x, th2 = texelFetch(tTh, u2, 0).x;
   vec3 gth = (th0*g0 + th1*g1 + th2*g2)/RE;
   float G = length(gth)*1e5;                       // K per 100 km
   oD = vec4(z1, z3, G, 0.0);
 }`;
 const GLSL_DIAG2 = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tD;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tD, tTh;
 uniform isampler2D tNbr;
 layout(location=0) out vec4 oD;
 void main(){
@@ -389,15 +400,15 @@ void main(){
   vec4 A = texelFetch(tA, fc, 0), A0 = texelFetch(tA, u0, 0), A1 = texelFetch(tA, u1, 0), A2 = texelFetch(tA, u2, 0);
   vec4 D = texelFetch(tD, fc, 0); float G0 = texelFetch(tD, u0, 0).z, G1 = texelFetch(tD, u1, 0).z, G2 = texelFetch(tD, u2, 0).z;
   vec3 V1 = texelFetch(tB, fc, 0).xyz;
-  float th = A.x + 0.6*A.w;
-  vec3 gth = ((A0.x+0.6*A0.w)*g0 + (A1.x+0.6*A1.w)*g1 + (A2.x+0.6*A2.w)*g2)/RE;
+  vec3 gth = (texelFetch(tTh,u0,0).x*g0 + texelFetch(tTh,u1,0).x*g1 + texelFetch(tTh,u2,0).x*g2)/RE;
   float gm = length(gth);
   vec3 n = gth/max(gm, 1e-12);
   float s = 0.9*(length(e0)+length(e1)+length(e2))/3.0;
   vec4 wp = slw( n*s, p, e0, e1, e2), wn = slw(-n*s, p, e0, e1, e2);
   float Gp = ad(D.z, G0, G1, G2, wp), Gn = ad(D.z, G0, G1, G2, wn);
   float G = D.z;
-  float core = (G >= Gp && G >= Gn && G > 1.0) ? 1.0 : 0.0;
+  float cyc = D.x*(p.z >= 0.0 ? 1.0 : -1.0)*1.0e5;         // cyclonic shear (1e-5 /s) — fronts sit in troughs
+  float core = (G >= Gp && G >= Gn && G > 0.5 && cyc > 0.25) ? 1.0 : 0.0;
   float adv = dot(V1, n);                           // >0: wind blows toward the warm side → cold front
   oD = vec4(G*core, clamp(adv/8.0, -1.0, 1.0), G, core);
 }`;

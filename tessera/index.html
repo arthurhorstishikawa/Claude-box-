@@ -73,7 +73,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
   <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div></div>
   <div id="panel" class="g">
     <h4>Resolution</h4>
-    <div class="seg" id="seg-q"><button data-v="6">82K</button><button data-v="7">328K</button><button data-v="8">1.3M</button></div>
+    <div class="seg" id="seg-q"><button data-v="5">20K</button><button data-v="6">82K</button><button data-v="7">328K</button><button data-v="8">1.3M</button></div>
     <h4>Simulation speed <span id="speed-v" style="float:right;letter-spacing:0"></span></h4>
     <input id="speed" type="range" min="0" max="100" value="45">
     <h4>Year length</h4>
@@ -665,8 +665,19 @@ void main(){
 }`;
 
 /* ── diagnostics: vorticity and frontal parameter ── */
+const GLSL_DIAG0 = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tA; uniform isampler2D tNbr;
+layout(location=0) out vec4 oD;
+float thf(ivec2 c){ vec4 A = texelFetch(tA, c, 0); return A.x + 0.6*A.w; }
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oD = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  float t = 0.4*thf(fc) + 0.2*(thf(cuv(nb.x)) + thf(cuv(nb.y)) + thf(cuv(nb.z)));
+  oD = vec4(t, 0.0, 0.0, 0.0);
+}`;
 const GLSL_DIAG1 = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tC;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tTh;
 uniform isampler2D tNbr;
 layout(location=0) out vec4 oD;
 void main(){
@@ -681,13 +692,13 @@ void main(){
   vec3 V30 = texelFetch(tC, u0, 0).xyz, V31 = texelFetch(tC, u1, 0).xyz, V32 = texelFetch(tC, u2, 0).xyz;
   float z1 = (dot(V10, cross(p,g0)) + dot(V11, cross(p,g1)) + dot(V12, cross(p,g2)))/RE;
   float z3 = (dot(V30, cross(p,g0)) + dot(V31, cross(p,g1)) + dot(V32, cross(p,g2)))/RE;
-  float th0 = A0.x + 0.6*A0.w, th1 = A1.x + 0.6*A1.w, th2 = A2.x + 0.6*A2.w;
+  float th0 = texelFetch(tTh, u0, 0).x, th1 = texelFetch(tTh, u1, 0).x, th2 = texelFetch(tTh, u2, 0).x;
   vec3 gth = (th0*g0 + th1*g1 + th2*g2)/RE;
   float G = length(gth)*1e5;                       // K per 100 km
   oD = vec4(z1, z3, G, 0.0);
 }`;
 const GLSL_DIAG2 = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tD;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tD, tTh;
 uniform isampler2D tNbr;
 layout(location=0) out vec4 oD;
 void main(){
@@ -702,15 +713,15 @@ void main(){
   vec4 A = texelFetch(tA, fc, 0), A0 = texelFetch(tA, u0, 0), A1 = texelFetch(tA, u1, 0), A2 = texelFetch(tA, u2, 0);
   vec4 D = texelFetch(tD, fc, 0); float G0 = texelFetch(tD, u0, 0).z, G1 = texelFetch(tD, u1, 0).z, G2 = texelFetch(tD, u2, 0).z;
   vec3 V1 = texelFetch(tB, fc, 0).xyz;
-  float th = A.x + 0.6*A.w;
-  vec3 gth = ((A0.x+0.6*A0.w)*g0 + (A1.x+0.6*A1.w)*g1 + (A2.x+0.6*A2.w)*g2)/RE;
+  vec3 gth = (texelFetch(tTh,u0,0).x*g0 + texelFetch(tTh,u1,0).x*g1 + texelFetch(tTh,u2,0).x*g2)/RE;
   float gm = length(gth);
   vec3 n = gth/max(gm, 1e-12);
   float s = 0.9*(length(e0)+length(e1)+length(e2))/3.0;
   vec4 wp = slw( n*s, p, e0, e1, e2), wn = slw(-n*s, p, e0, e1, e2);
   float Gp = ad(D.z, G0, G1, G2, wp), Gn = ad(D.z, G0, G1, G2, wn);
   float G = D.z;
-  float core = (G >= Gp && G >= Gn && G > 1.0) ? 1.0 : 0.0;
+  float cyc = D.x*(p.z >= 0.0 ? 1.0 : -1.0)*1.0e5;         // cyclonic shear (1e-5 /s) — fronts sit in troughs
+  float core = (G >= Gp && G >= Gn && G > 0.5 && cyc > 0.25) ? 1.0 : 0.0;
   float adv = dot(V1, n);                           // >0: wind blows toward the warm side → cold front
   oD = vec4(G*core, clamp(adv/8.0, -1.0, 1.0), G, core);
 }`;
@@ -843,14 +854,20 @@ void main(){
     if(fl > 0.0 && mod(f0, 5.0) == 0.0) fl += 8.0;
     flags = fl;
   }
-  // fronts: thermal-front core cells, dilated by one cell
-  vec4 d0 = texelFetch(tD2, fc, 0), d1 = texelFetch(tD2, u0, 0), d2 = texelFetch(tD2, u1, 0), d3 = texelFetch(tD2, u2, 0);
-  float best = d0.x, adv = d0.y;
-  if(0.55*d1.x > best){ best = 0.55*d1.x; adv = d1.y; }
-  if(0.55*d2.x > best){ best = 0.55*d2.x; adv = d2.y; }
-  if(0.55*d3.x > best){ best = 0.55*d3.x; adv = d3.y; }
+  // fronts: coherent thermal-front cores only (isolated specks rejected), dilated by one cell
+  vec2 fs = vec2(0.0);      // (strength, advection)
+  {
+    ivec2 cs[4] = ivec2[4](fc, u0, u1, u2);
+    for(int i = 0; i < 4; i++){
+      vec4 d = texelFetch(tD2, cs[i], 0);
+      if(d.w > 0.5){
+        float v = d.x*(i == 0 ? 1.0 : 0.55); if(v > fs.x) fs = vec2(v, d.y);
+      }
+    }
+  }
+  float best = fs.x, adv = fs.y;
   float lat = abs(P.z);
-  float front = clamp((best-1.7)/1.5, 0.0, 1.0)*sst(0.16, 0.30, lat);
+  float front = clamp((best-1.15)/1.0, 0.0, 1.0)*sst(0.38, 0.50, lat)*(1.0-sst(1200.0, 2600.0, elev));
   float jet = sst(30.0, 56.0, length(texelFetch(tC, fc, 0).xyz));
   oCol = vec4(col, adv*0.5+0.5);
   float cfa = max(cf, 0.9*sst(0.6, 6.0, texelFetch(tR, fc, 0).x));
@@ -1422,12 +1439,12 @@ class Sim {
     this.tNbr = mkTex(gl, W, H, 'i32', nbr); this.tCV = mkTex(gl, W, H, 'i32', cv); this.tVP = mkTex(gl, WV, HV, 'f32', vp);
     const T = () => mkTex(gl, W, H, 'f32');
     this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
-    this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T();
+    this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
     this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
     this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
     this.fP2 = [mkFBO(gl, [this.B[1], this.C[1]]), mkFBO(gl, [this.B[0], this.C[0]])];
-    this.fD1 = mkFBO(gl, [this.D1]); this.fD2 = mkFBO(gl, [this.D2]);
+    this.fD3 = mkFBO(gl, [this.D3]); this.fD1 = mkFBO(gl, [this.D1]); this.fD2 = mkFBO(gl, [this.D2]);
     // reduction chain (global mean of ps)
     this.red = []; let w = W, h = H;
     while (w > 1 || h > 1) { const nw = Math.ceil(w / 16), nh = Math.ceil(h / 16); const t = mkTex(gl, nw, nh, 'f32'); this.red.push({ tex: t, fbo: mkFBO(gl, [t]), w: nw, h: nh, iw: w, ih: h }); w = nw; h = nh; }
@@ -1438,7 +1455,7 @@ class Sim {
   _programs() {
     const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
     this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
-    this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
+    this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD0 = mk('diag0', GLSL_DIAG0); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
     this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon');
   }
   massFix() {
@@ -1501,8 +1518,9 @@ class Sim {
   }
   diag() {
     const c = this.cur;
-    this.pass(this.pD1, this.fD1, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c] });
-    this.pass(this.pD2, this.fD2, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tD: this.D1 });
+    this.pass(this.pD0, this.fD3, { tNbr: this.tNbr, tA: this.A[c] });
+    this.pass(this.pD1, this.fD1, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tTh: this.D3 });
+    this.pass(this.pD2, this.fD2, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tD: this.D1, tTh: this.D3 });
   }
   // read a full RGBA32F texture back (testing / probing)
   readTex(tex) {
@@ -1663,15 +1681,15 @@ class Renderer {
 /* ───────────── App: UI, camera, main loop ───────────── */
 (function () {
   const $ = s => document.querySelector(s);
-  const canvas = $('#gl');
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!window.__TESSERA_TEST });
+  const canvas = $('#gl'); const coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+  const gl = canvas.getContext('webgl2', { antialias: !coarse, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!window.__TESSERA_TEST });
   const fatal = msg => { $('#boot-msg').textContent = msg; $('#boot-bar').style.display = 'none'; $('#skip').style.display = 'none'; $('#boot').classList.add('err'); };
   if (!gl) return fatal('WebGL2 is required.');
   if (!gl.getExtension('EXT_color_buffer_float')) return fatal('This device cannot render to float textures (EXT_color_buffer_float), which the weather solver needs.');
   gl.getExtension('EXT_float_blend'); gl.getExtension('OES_texture_float_linear');
 
   const S = {
-    L: +(new URLSearchParams(location.search).get('L') || 7), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
+    L: +(new URLSearchParams(location.search).get('L') || 6), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
     cam: { lat: 0.42, lon: 2.4, dist: 3.9, vlat: 0, vlon: 0, auto: true }, world: null, sim: null, rend: null, ready: false,
     probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: 1,
   };
@@ -1716,7 +1734,7 @@ class Renderer {
       rend.partCount = Math.round(256 * 128 * S.partDensity); rend.initParticles(rend.partCount);
     } catch (e) { console.error(e); return fatal('GPU setup failed: ' + e.message); }
     $('#sub').textContent = world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
-    await warmup(S.L >= 8 ? 4 : 7);
+    await warmup(S.L >= 7 ? 4 : 6);
   }
 
   async function warmup(targetDays) {
@@ -1733,7 +1751,7 @@ class Renderer {
       await new Promise(r => setTimeout(r, 0));
     }
     $('#boot').style.display = 'none';
-    S.ready = true; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
+    S.ready = true; S.fcount = 3; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
     S.raf = requestAnimationFrame(frame);
   }
 
@@ -1867,7 +1885,7 @@ class Renderer {
 
   /* ── main loop ── */
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, S.L >= 8 ? 1.25 : 2), w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : (S.L >= 8 ? 1.25 : 2)), w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     rend.dpr = dpr;
   }
@@ -1877,18 +1895,19 @@ class Renderer {
     const dtR = Math.min(0.1, (now - S.last) / 1000); S.last = now;
     fpsAvg += ((now - (S._p || now)) - fpsAvg) * 0.08; S._p = now;
     resize();
-    const sim = S.sim;
+    const sim = S.sim; let stepped = 0;
     if (!S.paused) {
       S.acc += S.speed * 86400 * dtR / sim.dt;
       const n = Math.min(Math.floor(S.acc), S.maxSteps); S.acc = Math.min(S.acc - n, 1.0);
       for (let i = 0; i < n; i++) sim.step();
-      if (fpsAvg > 37 && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.85));
-      else if (fpsAvg < 28 && n >= S.maxSteps) S.maxSteps++;
+      if (fpsAvg > 26 && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.8));
+      else if (fpsAvg < 19 && n >= S.maxSteps) S.maxSteps++;
+      stepped = n;
     }
     if (cam.goto) { cam.lat += (cam.goto.lat - cam.lat) * 0.07; cam.dist += (cam.goto.dist - cam.dist) * 0.07; if (Math.abs(cam.goto.lat - cam.lat) < 0.004) cam.goto = null; }
     // camera inertia
     if (cam.auto) cam.lon += dtR * 0.05; else if (!pointers.size) { cam.lon += cam.vlon; cam.lat += cam.vlat; cam.vlon *= 0.93; cam.vlat *= 0.93; clampCam(); }
-    sim.diag(); rend.colorPass();
+    if (stepped > 0 || (S.fcount = (S.fcount || 0) + 1) % 4 === 0) { sim.diag(); rend.colorPass(); }
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
     // marker

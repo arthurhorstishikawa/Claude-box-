@@ -1,15 +1,15 @@
 /* ───────────── App: UI, camera, main loop ───────────── */
 (function () {
   const $ = s => document.querySelector(s);
-  const canvas = $('#gl');
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!window.__TESSERA_TEST });
+  const canvas = $('#gl'); const coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+  const gl = canvas.getContext('webgl2', { antialias: !coarse, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!window.__TESSERA_TEST });
   const fatal = msg => { $('#boot-msg').textContent = msg; $('#boot-bar').style.display = 'none'; $('#skip').style.display = 'none'; $('#boot').classList.add('err'); };
   if (!gl) return fatal('WebGL2 is required.');
   if (!gl.getExtension('EXT_color_buffer_float')) return fatal('This device cannot render to float textures (EXT_color_buffer_float), which the weather solver needs.');
   gl.getExtension('EXT_float_blend'); gl.getExtension('OES_texture_float_linear');
 
   const S = {
-    L: +(new URLSearchParams(location.search).get('L') || 7), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
+    L: +(new URLSearchParams(location.search).get('L') || 6), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
     cam: { lat: 0.42, lon: 2.4, dist: 3.9, vlat: 0, vlon: 0, auto: true }, world: null, sim: null, rend: null, ready: false,
     probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: 1,
   };
@@ -54,7 +54,7 @@
       rend.partCount = Math.round(256 * 128 * S.partDensity); rend.initParticles(rend.partCount);
     } catch (e) { console.error(e); return fatal('GPU setup failed: ' + e.message); }
     $('#sub').textContent = world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
-    await warmup(S.L >= 8 ? 4 : 7);
+    await warmup(S.L >= 7 ? 4 : 6);
   }
 
   async function warmup(targetDays) {
@@ -71,7 +71,7 @@
       await new Promise(r => setTimeout(r, 0));
     }
     $('#boot').style.display = 'none';
-    S.ready = true; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
+    S.ready = true; S.fcount = 3; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
     S.raf = requestAnimationFrame(frame);
   }
 
@@ -205,7 +205,7 @@
 
   /* ── main loop ── */
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, S.L >= 8 ? 1.25 : 2), w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : (S.L >= 8 ? 1.25 : 2)), w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     rend.dpr = dpr;
   }
@@ -215,18 +215,19 @@
     const dtR = Math.min(0.1, (now - S.last) / 1000); S.last = now;
     fpsAvg += ((now - (S._p || now)) - fpsAvg) * 0.08; S._p = now;
     resize();
-    const sim = S.sim;
+    const sim = S.sim; let stepped = 0;
     if (!S.paused) {
       S.acc += S.speed * 86400 * dtR / sim.dt;
       const n = Math.min(Math.floor(S.acc), S.maxSteps); S.acc = Math.min(S.acc - n, 1.0);
       for (let i = 0; i < n; i++) sim.step();
-      if (fpsAvg > 37 && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.85));
-      else if (fpsAvg < 28 && n >= S.maxSteps) S.maxSteps++;
+      if (fpsAvg > 26 && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.8));
+      else if (fpsAvg < 19 && n >= S.maxSteps) S.maxSteps++;
+      stepped = n;
     }
     if (cam.goto) { cam.lat += (cam.goto.lat - cam.lat) * 0.07; cam.dist += (cam.goto.dist - cam.dist) * 0.07; if (Math.abs(cam.goto.lat - cam.lat) < 0.004) cam.goto = null; }
     // camera inertia
     if (cam.auto) cam.lon += dtR * 0.05; else if (!pointers.size) { cam.lon += cam.vlon; cam.lat += cam.vlat; cam.vlon *= 0.93; cam.vlat *= 0.93; clampCam(); }
-    sim.diag(); rend.colorPass();
+    if (stepped > 0 || (S.fcount = (S.fcount || 0) + 1) % 4 === 0) { sim.diag(); rend.colorPass(); }
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
     // marker

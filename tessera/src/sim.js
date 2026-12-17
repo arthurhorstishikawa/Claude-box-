@@ -31,12 +31,12 @@ class Sim {
     this.tNbr = mkTex(gl, W, H, 'i32', nbr); this.tCV = mkTex(gl, W, H, 'i32', cv); this.tVP = mkTex(gl, WV, HV, 'f32', vp);
     const T = () => mkTex(gl, W, H, 'f32');
     this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
-    this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T();
+    this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
     this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
     this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
     this.fP2 = [mkFBO(gl, [this.B[1], this.C[1]]), mkFBO(gl, [this.B[0], this.C[0]])];
-    this.fD1 = mkFBO(gl, [this.D1]); this.fD2 = mkFBO(gl, [this.D2]);
+    this.fD3 = mkFBO(gl, [this.D3]); this.fD1 = mkFBO(gl, [this.D1]); this.fD2 = mkFBO(gl, [this.D2]);
     // reduction chain (global mean of ps)
     this.red = []; let w = W, h = H;
     while (w > 1 || h > 1) { const nw = Math.ceil(w / 16), nh = Math.ceil(h / 16); const t = mkTex(gl, nw, nh, 'f32'); this.red.push({ tex: t, fbo: mkFBO(gl, [t]), w: nw, h: nh, iw: w, ih: h }); w = nw; h = nh; }
@@ -47,7 +47,7 @@ class Sim {
   _programs() {
     const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
     this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
-    this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
+    this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD0 = mk('diag0', GLSL_DIAG0); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
     this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon');
   }
   massFix() {
@@ -110,8 +110,9 @@ class Sim {
   }
   diag() {
     const c = this.cur;
-    this.pass(this.pD1, this.fD1, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c] });
-    this.pass(this.pD2, this.fD2, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tD: this.D1 });
+    this.pass(this.pD0, this.fD3, { tNbr: this.tNbr, tA: this.A[c] });
+    this.pass(this.pD1, this.fD1, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tTh: this.D3 });
+    this.pass(this.pD2, this.fD2, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tD: this.D1, tTh: this.D3 });
   }
   // read a full RGBA32F texture back (testing / probing)
   readTex(tex) {

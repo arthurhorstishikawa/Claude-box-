@@ -86,14 +86,20 @@ void main(){
     if(fl > 0.0 && mod(f0, 5.0) == 0.0) fl += 8.0;
     flags = fl;
   }
-  // fronts: thermal-front core cells, dilated by one cell
-  vec4 d0 = texelFetch(tD2, fc, 0), d1 = texelFetch(tD2, u0, 0), d2 = texelFetch(tD2, u1, 0), d3 = texelFetch(tD2, u2, 0);
-  float best = d0.x, adv = d0.y;
-  if(0.55*d1.x > best){ best = 0.55*d1.x; adv = d1.y; }
-  if(0.55*d2.x > best){ best = 0.55*d2.x; adv = d2.y; }
-  if(0.55*d3.x > best){ best = 0.55*d3.x; adv = d3.y; }
+  // fronts: coherent thermal-front cores only (isolated specks rejected), dilated by one cell
+  vec2 fs = vec2(0.0);      // (strength, advection)
+  {
+    ivec2 cs[4] = ivec2[4](fc, u0, u1, u2);
+    for(int i = 0; i < 4; i++){
+      vec4 d = texelFetch(tD2, cs[i], 0);
+      if(d.w > 0.5){
+        float v = d.x*(i == 0 ? 1.0 : 0.55); if(v > fs.x) fs = vec2(v, d.y);
+      }
+    }
+  }
+  float best = fs.x, adv = fs.y;
   float lat = abs(P.z);
-  float front = clamp((best-1.7)/1.5, 0.0, 1.0)*sst(0.16, 0.30, lat);
+  float front = clamp((best-1.15)/1.0, 0.0, 1.0)*sst(0.38, 0.50, lat)*(1.0-sst(1200.0, 2600.0, elev));
   float jet = sst(30.0, 56.0, length(texelFetch(tC, fc, 0).xyz));
   oCol = vec4(col, adv*0.5+0.5);
   float cfa = max(cf, 0.9*sst(0.6, 6.0, texelFetch(tR, fc, 0).x));
