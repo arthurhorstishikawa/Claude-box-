@@ -1,0 +1,443 @@
+/* ───────────── GLSL: simulation passes ─────────────
+   State per cell (RGBA32F textures):
+     A = (T1, T3, x, q)        lower/upper layer temperature [K], x = ln(SLP/1013.25), lower humidity [g/kg]
+     B = (V1.xyz, -)           lower-layer wind (3D tangent vector, m/s)
+     C = (V3.xyz, -)           upper-layer wind
+     S = (Tg, cloud, soil, snow)  ground temperature, cloud water [g/kg], soil wetness 0-1, snow [mm w.e.]
+     R = (precip mm/day, sigma-dot, convection, evaporation)  diagnostics
+     E = (Tclim, Pclim mm/yr, vegetation, -)  slow climate
+   Dynamics: two-level sigma-coordinate primitive equations (σ=.75 / .25) on the sphere, semi-Lagrangian
+   advection on the triangle cells, forward-backward gravity-wave coupling, reduced external wave speed. */
+const GLSL_HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp isampler2D;
+`;
+const GLSL_FS_VERT = GLSL_HEAD + `
+void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p*2.0-1.0, 0.0, 1.0); }`;
+
+const GLSL_SIMLIB = `
+uniform int uMask, uShift, uN;
+ivec2 cuv(int i){ return ivec2(i & uMask, i >> uShift); }
+const float PI = 3.14159265359, RE = 6.371e6, OM = 7.292e-5, RG = 287.0, CP = 1004.0, LV = 2.5e6, GR = 9.81;
+const float A1C = 82.6, A3C = 315.3;   // R ln(1/.75), R ln 3
+const float TREF = 275.0;
+float qsat(float T, float p){           // saturation specific humidity in g/kg, p in hPa
+  float es = 6.112*exp(17.67*(T-273.15)/(T-29.65));
+  return 622.0*es/max(p-0.378*es, 1.0);
+}
+float hash13(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+vec3 proj(vec3 v, vec3 p){ return v - p*dot(v,p); }
+float ad(float s, float a, float b, float c, vec4 w){ return s*w.x + a*w.y + b*w.z + c*w.w; }
+vec3 ad3(vec3 s, vec3 a, vec3 b, vec3 c, vec4 w){ return s*w.x + a*w.y + b*w.z + c*w.w; }
+// barycentric weights (self, n0, n1, n2) of the point p+d on the triangle (c, n_i, n_j) containing it
+vec4 slw(vec3 d, vec3 p, vec3 e0, vec3 e1, vec3 e2){
+  float c01 = dot(cross(e0,e1),p), c12 = dot(cross(e1,e2),p), c20 = dot(cross(e2,e0),p);
+  float a = dot(cross(d,e1),p)/c01, b = dot(cross(e0,d),p)/c01;
+  vec3 w;
+  if(a >= 0.0 && b >= 0.0){ w = vec3(a, b, 0.0); }
+  else {
+    a = dot(cross(d,e2),p)/c12; b = dot(cross(e1,d),p)/c12;
+    if(a >= 0.0 && b >= 0.0){ w = vec3(0.0, a, b); }
+    else { a = dot(cross(d,e0),p)/c20; b = dot(cross(e2,d),p)/c20; w = vec3(max(b,0.0), 0.0, max(a,0.0)); }
+  }
+  float s = w.x+w.y+w.z; if(s > 0.97) w *= 0.97/s;
+  return vec4(1.0-(w.x+w.y+w.z), w);
+}
+// daily-mean insolation, normalised so the equator at equinox is 1
+float insolQ(float sphi, float cphi, float sD, float cD){
+  float ch = clamp(-(sphi/max(cphi,1e-3))*(sD/cD), -1.0, 1.0);
+  float h0 = acos(ch);
+  return h0*sphi*sD + cphi*cD*sin(h0);
+}
+float qcap(float q){ return min(q,0.97) + 0.12*max(q-0.97, 0.0); }
+float tgBase(float qabs){ return 236.0 + 74.0*qcap(qabs); }           // surface radiative-equilibrium temperature
+float teq1f(float qn){ return 0.93*tgBase(qn) - 4.0; }                        // lower-layer target
+float teq3f(float qn){ return 196.0 + 30.0*pow(qcap(qn), 1.3); }        // upper-layer target
+// idealised zonal-mean sea-level pressure anomaly (ln units) for the balanced start
+float xProfile(float lat){
+  return (-3.0*exp(-pow(lat/10.0,2.0)) + 8.0*exp(-pow((lat-30.0)/12.0,2.0)) - 11.0*exp(-pow((lat-62.0)/12.0,2.0)) + 4.0*exp(-pow((lat-90.0)/14.0,2.0)))/1013.25;
+}
+float sst(float a, float b, float x){ float t = clamp((x-a)/(b-a), 0.0, 1.0); return t*t*(3.0-2.0*t); }
+`;
+
+/* ── initial condition: thermal-wind-balanced zonal jets + seeded baroclinic perturbations ── */
+const GLSL_INIT = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos;
+uniform float uSD, uCD;
+uniform vec4 uWaves[8];
+layout(location=0) out vec4 oA; layout(location=1) out vec4 oB; layout(location=2) out vec4 oC; layout(location=3) out vec4 oS;
+float qnAt(float phi){ return insolQ(sin(phi), max(cos(phi),1e-3), uSD, uCD); }
+float teq1(float phi){ return teq1f(qnAt(phi)); }
+float teq3(float phi){ return teq3f(qnAt(phi)); }
+float xp(float phi){ return xProfile(abs(phi)*57.29578); }
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oA = vec4(280.0,220.0,0.0,5.0); oB = vec4(0); oC = vec4(0); oS = vec4(280.0,0.0,0.5,0.0); return; }
+  vec4 P = texelFetch(tPos, fc, 0); vec3 p = P.xyz; float elev = P.w;
+  float sphi = p.z, cphi = sqrt(max(1.0-sphi*sphi, 1e-6)), phi = asin(clamp(sphi,-1.0,1.0));
+  float T1 = teq1(phi), T3 = teq3(phi);
+  float pert = 0.0;
+  for(int i=0;i<8;i++) pert += sin(dot(uWaves[i].xyz, p) + uWaves[i].w);
+  pert *= 0.45 * cphi*cphi;                                  // ≈ ±1.5 K, mid-latitude weighted
+  T1 += pert;
+  // geostrophic balance of the zonal-mean state (including friction-free thermal wind)
+  float dphi = 0.012;
+  float pp = phi+dphi, pm = phi-dphi;
+  float T1p = teq1(pp), T1m = teq1(pm), T3p = teq3(pp), T3m = teq3(pm), xpp = xp(pp), xpm = xp(pm);
+  float T1c = teq1(phi), T3c = teq3(phi);
+  float F1 = (-A1C*(T1p-T1m) - RG*T1c*(xpp-xpm))/(2.0*dphi*RE);
+  float F3 = (-(A1C+0.5*A3C)*(T1p-T1m) - 0.5*A3C*(T3p-T3m) - RG*T3c*(xpp-xpm))/(2.0*dphi*RE);
+  float f = 2.0*OM*sphi;
+  float fs = abs(f) < 2.5e-5 ? 2.5e-5*(f < 0.0 ? -1.0 : 1.0) : f;
+  float tap = sst(0.16, 0.50, abs(sphi));            // no shear across the equator (avoids inertial instability)
+  float u1 = clamp(0.7*F1/fs*tap, -20.0, 20.0), u3 = clamp(0.7*F3/fs*tap, -55.0, 55.0);
+  vec3 east = normalize(vec3(-p.y, p.x, 1e-6));
+  vec3 V3 = u3*east, V1 = u1*east;
+  float X = xp(phi);
+float qs = qsat(T1, 800.0);
+  float q = qs*(0.35 + 0.35*cphi*cphi);
+  float alb = elev > 0.0 ? 0.25 : 0.07;
+  float Tg = tgBase(qnAt(phi)*(1.0-alb)/0.76);
+  Tg = elev > 0.0 ? Tg - 6.5e-3*elev : mix(Tg, 272.0+28.0*cphi*cphi, 0.5);
+  Tg = clamp(Tg, 205.0, 313.0);
+  float snow = (elev > 0.0 && (abs(phi) > 1.13 || elev > 2800.0 || Tg < 262.0)) ? 300.0 : 0.0;
+  oA = vec4(T1, T3, X, q);
+  oB = vec4(V1, 0.0); oC = vec4(V3, 0.0);
+  oS = vec4(Tg, 0.0, 0.5, snow);
+}`;
+
+const GLSL_INIT_E = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tS;
+layout(location=0) out vec4 oE;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); return; }
+  vec4 P = texelFetch(tPos, fc, 0); vec3 p = P.xyz; float elev = P.w;
+  float phi = asin(clamp(p.z,-1.0,1.0)), lat = abs(phi)*57.2958;
+  float Tm = 301.0 - 55.0*pow(sin(abs(phi)), 1.8) - 6.5e-3*max(elev,0.0);
+  float itcz = 2300.0*exp(-pow(lat/9.0, 2.0));
+  float mid = 900.0*exp(-pow((lat-47.0)/14.0, 2.0));
+  float sub = -380.0*exp(-pow((lat-26.0)/9.0, 2.0));
+  float n = 0.75 + 0.5*hash13(floor(p*14.0));
+  float Pm = max(40.0, (260.0 + itcz + mid + sub)*n);
+  float veg = clamp(Pm/900.0, 0.0, 1.0) * sst(-8.0, 12.0, Tm-273.15);
+  oE = vec4(Tm, Pm, veg, 0.0);
+}`;
+
+/* ── pass 1: advection + thermodynamics + moisture + surface ── */
+const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass;
+uniform isampler2D tNbr;
+uniform sampler2D tZon; uniform float uNB;
+uniform float uDt, uSD, uCD, uAlphaX, uStab, uKS, uSeaSST, uWarm, uEvap, uConv, uMfix, uEfix, uTauR, uLat, uXr, uXz;
+layout(location=0) out vec4 oA; layout(location=1) out vec4 oS; layout(location=2) out vec4 oR; layout(location=3) out vec4 oRD;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oA = vec4(280.0,220.0,0.0,5.0); oS = vec4(280.0,0.0,0.5,0.0); oR = vec4(0); oRD = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  vec4 P = texelFetch(tPos, fc, 0), P0 = texelFetch(tPos, u0, 0), P1 = texelFetch(tPos, u1, 0), P2 = texelFetch(tPos, u2, 0);
+  vec3 p = P.xyz; float elev = P.w; bool land = elev > 0.0;
+  vec3 e0 = proj(P0.xyz-p, p), e1 = proj(P1.xyz-p, p), e2 = proj(P2.xyz-p, p);
+  float dm = (length(e0)+length(e1)+length(e2))*(RE/3.0);
+  vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec4 A = texelFetch(tA, fc, 0), A0 = texelFetch(tA, u0, 0), A1 = texelFetch(tA, u1, 0), A2 = texelFetch(tA, u2, 0);
+  vec3 V1 = texelFetch(tB, fc, 0).xyz, V10 = texelFetch(tB, u0, 0).xyz, V11 = texelFetch(tB, u1, 0).xyz, V12 = texelFetch(tB, u2, 0).xyz;
+  vec3 V3 = texelFetch(tC, fc, 0).xyz, V30 = texelFetch(tC, u0, 0).xyz, V31 = texelFetch(tC, u1, 0).xyz, V32 = texelFetch(tC, u2, 0).xyz;
+  vec4 S = texelFetch(tS, fc, 0); float c0 = texelFetch(tS, u0, 0).y, c1 = texelFetch(tS, u1, 0).y, c2 = texelFetch(tS, u2, 0).y;
+  vec4 E = texelFetch(tE, fc, 0);
+
+  // ── semi-Lagrangian advection ──
+  float k = uDt/RE;
+  vec4 w1 = slw(-V1*k, p, e0, e1, e2), w3 = slw(-V3*k, p, e0, e1, e2), wm = slw(-0.5*(V1+V3)*k, p, e0, e1, e2);
+  float T1 = ad(A.x, A0.x, A1.x, A2.x, w1);
+  float T3 = ad(A.y, A0.y, A1.y, A2.y, w3);
+  float X  = ad(A.z, A0.z, A1.z, A2.z, wm);
+  float q  = ad(A.w, A0.w, A1.w, A2.w, w1);
+  float cl = ad(S.y, c0, c1, c2, wm);
+  // scalar diffusion (damps the 2Δx sub-lattice mode)
+  T1 += uKS*((A0.x+A1.x+A2.x)/3.0 - A.x); T3 += uKS*((A0.y+A1.y+A2.y)/3.0 - A.y);
+  X  += uKS*((A0.z+A1.z+A2.z)/3.0 - A.z); q  += uKS*((A0.w+A1.w+A2.w)/3.0 - A.w);
+
+  // ── divergence → vertical motion and surface-pressure tendency (forward step of forward-backward) ──
+  float D1 = (dot(V10,g0)+dot(V11,g1)+dot(V12,g2))/RE;
+  float D3 = (dot(V30,g0)+dot(V31,g1)+dot(V32,g2))/RE;
+  float sig = clamp(0.25*(D1-D3), -3.0e-5, 3.0e-5);   // sigma-dot at mid-level (positive = sinking)
+  X -= uAlphaX*uDt*0.5*clamp(D1+D3, -2.0e-4, 2.0e-4);
+  { vec2 ms = texelFetch(tMass, ivec2(0), 0).xy; X -= uMfix*log(max(ms.x/max(ms.y,1e-9), 0.5)); }
+  { float latd = asin(clamp(p.z,-1.0,1.0));
+    float fb = (latd/3.14159265+0.5)*uNB - 0.5; float b0 = clamp(floor(fb), 0.0, uNB-1.0), b1 = min(b0+1.0, uNB-1.0), fw = clamp(fb-b0, 0.0, 1.0);
+    vec4 z0 = texelFetch(tZon, ivec2(int(b0),0), 0), z1 = texelFetch(tZon, ivec2(int(b1),0), 0);
+    float xb = mix(z0.x/max(z0.y,1e-9), z1.x/max(z1.y,1e-9), fw);
+    float xt = xProfile(abs(latd)*57.29578);
+    X += uDt*(uXr*(xt - X) + uXz*(xt - xb)); }
+  T1 += uDt*uStab*sig; T3 += uDt*uStab*sig;
+  { vec4 ms = texelFetch(tMass, ivec2(0), 0); float inv = 1.0/max(ms.y,1e-9); T1 -= uEfix*ms.z*inv; T3 -= uEfix*ms.w*inv; }
+  float dyn1 = T1 - A.x, dyn3 = T3 - A.y;                    // purely dynamical increments (for the energy fixer)
+
+  // ── insolation, albedo, surface energy ──
+  float sphi = p.z, cphi = sqrt(max(1.0-sphi*sphi,1e-6));
+  float qn = insolQ(sphi, cphi, uSD, uCD);
+  float Tg = S.x, soil = S.z, snow = S.w;
+  float snowc = land ? sst(2.0, 40.0, snow) : 0.0;
+  float ice = land ? 0.0 : clamp((271.4-Tg)/1.2, 0.0, 1.0);
+  float alb = land ? mix(0.22 + 0.06*(1.0-E.z), 0.64, snowc) : mix(0.07, 0.62, ice);
+  float ps1 = 800.0*exp(X);
+  float qs1 = qsat(T1, ps1);
+  float RH = clamp(q/qs1, 0.0, 1.2);
+  float cfr = max(1.0-exp(-cl/0.03), 0.65*sst(0.72, 1.0, RH));
+  float qabs = qn*(1.0-alb)*(1.0-0.50*cfr)/0.76;
+  float Tgeq = tgBase(qabs);
+  if(land){
+    Tgeq -= 6.5e-3*elev; Tgeq += uWarm*(1.0-soil)*(1.0-snowc)*sst(0.2,0.9,qn);
+    if(Tgeq > 306.0) Tgeq = 306.0 + (Tgeq-306.0)*0.55;
+  } else {
+    if(Tgeq > 299.0) Tgeq = 299.0 + (Tgeq-299.0)*0.35;
+    Tgeq = mix(Tgeq, 272.0 + uSeaSST*cphi*cphi, 0.42);
+  }
+  float tauG = land ? 3.5*86400.0 : 40.0*86400.0;
+  float ratio = land ? 0.75 : 0.05;
+  float tauSH = land ? 1.1*86400.0 : 1.6*86400.0;
+  float Tgn = Tg + uDt*((Tgeq-Tg)/tauG + ratio*(T1+14.0-Tg)/tauSH);
+  Tgn = clamp(Tgn, 180.0, 330.0);
+
+  // ── radiative relaxation + surface sensible heat ──
+  float Teq1 = teq1f(qn);
+  float Teq3 = teq3f(qn);
+  T1 += uDt*((Teq1-T1)/(uTauR*86400.0) + (Tg - 14.0*(1.0-0.5*snowc) - T1)/tauSH*(land ? 0.55 : 0.45));
+  T3 += uDt*(Teq3-T3)/(uTauR*86400.0);
+
+  // ── evaporation ──
+  float spd1 = length(V1);
+  float qsg = qsat(Tg, 1000.0*exp(X));
+  float wet = land ? soil*(1.0-snowc) : (1.0-0.9*ice);
+  float dEv = uEvap*uDt*(spd1+2.5)*max(qsg-q, 0.0)*wet;       // g/kg
+  dEv = min(dEv, 1.2);
+  q += dEv;
+
+  // ── orographic uplift: moist lower air forced up slopes condenses, windward side rains ──
+  float precip = 0.0;      // g/kg removed this step
+  if(land){
+    float he0 = max(P0.w,0.0), he1 = max(P1.w,0.0), he2 = max(P2.w,0.0);
+    vec3 gh = (he0*g0 + he1*g1 + he2*g2)/RE;
+    float wo = dot(V1, gh);
+    if(wo > 0.0){
+      float dq = q*(1.0 - exp(-0.55*wo/2000.0*uDt))*0.8;
+      q -= dq; precip += dq; T1 += uLat*0.5*2.49*dq; T3 += uLat*0.5*2.49*dq;
+    }
+  }
+
+  // ── convective adjustment: moist lapse-rate relaxation moves heat and moisture upward ──
+  RH = clamp(q/qsat(T1, ps1), 0.0, 1.2);
+  float satf = sst(0.55, 0.95, RH);
+  float Gam = 80.0 - 40.0*satf;
+  float ex = max(T1 - T3 - Gam, 0.0) * min(1.0, uDt/(8.0*3600.0)) * uConv;
+  float conv = 0.0;
+  if(ex > 0.0){
+    float sens = 0.5*ex; T1 -= sens; T3 += sens;
+    float dq = min(0.3*ex*satf, 0.5*q);
+    q -= dq; precip += dq; conv = dq;
+    float lat = uLat*0.5*2.49*dq; T1 += lat; T3 += lat;
+  }
+  // ── large-scale condensation ──
+  float qs = qsat(T1, ps1);
+  if(q > qs){
+    float dqsdT = qs*5417.0/(T1*T1);
+    float dq = (q-qs)/(1.0 + uLat*0.5*2.49*dqsdT);
+    dq *= min(1.0, uDt/1800.0);
+    q -= dq; cl += dq;
+    float lat = uLat*0.5*2.49*dq; T1 += lat; T3 += lat;
+  }
+  // cloud water: autoconversion to rain, evaporation when subsaturated
+  float RH2 = clamp(q/max(qsat(T1, ps1),1e-3), 0.0, 1.2);
+  float rain = max(cl - 0.015, 0.0) * min(1.0, uDt/(3.0*3600.0));
+  cl -= rain; precip += rain;
+  float evc = cl * (1.0-min(RH2,1.0)) * min(1.0, uDt/(5.0*3600.0));
+  cl -= evc; q += evc;
+  cl = max(cl, 0.0);
+  // precipitation bookkeeping: g/kg removed → mm (×5.1)
+  float pmm = precip*5.1;                        // mm this step
+  float prate = pmm*86400.0/uDt;                 // mm/day
+
+  // ── land surface: soil bucket, snow ──
+  float soiln = soil, snown = snow;
+  if(land){
+    float evmm = dEv*5.1;
+    soiln = soil + (pmm*(Tg > 273.15 ? 1.0 : 0.0) - evmm*1.0)/260.0;
+    float melt = Tg > 273.15 ? min(snow, (Tg-273.15)*uDt/86400.0*7.0) : 0.0;
+    soiln += melt/260.0;
+    snown = snow - melt + (Tg <= 273.15 ? pmm : 0.0);
+    // evaporation/sublimation off snow-free soil only; slow runoff when saturated
+    soiln = clamp(soiln, 0.0, 1.0); snown = clamp(snown, 0.0, 800.0);
+    // snow melt cools the ground (latent buffer)
+    if(snow > 1.0 && Tgn > 273.15) Tgn = mix(Tgn, 273.15, 0.5*clamp(snow/20.0,0.0,1.0));
+  }
+  T1 = clamp(T1, 170.0, 325.0); T3 = clamp(T3, 170.0, 270.0);
+  q = clamp(q, 0.0, 45.0); X = clamp(X, -0.35, 0.35);
+  oA = vec4(T1, T3, X, q);
+  oS = vec4(Tgn, cl, soiln, snown);
+  oR = vec4(prate, sig, conv, dEv*5.1*86400.0/uDt);
+  oRD = vec4(dyn1, dyn3, 0.0, 0.0);
+}`;
+
+/* ── pass 2: momentum (backward step: uses the already updated T and pressure) ── */
+const GLSL_MOM = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC;
+uniform isampler2D tNbr;
+uniform float uDt, uKV, uOro, uFric, uFricU;
+layout(location=0) out vec4 oB; layout(location=1) out vec4 oC;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oB = vec4(0); oC = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  vec4 P = texelFetch(tPos, fc, 0), P0 = texelFetch(tPos, u0, 0), P1 = texelFetch(tPos, u1, 0), P2 = texelFetch(tPos, u2, 0);
+  vec3 p = P.xyz; float elev = max(P.w, 0.0);
+  vec3 e0 = proj(P0.xyz-p, p), e1 = proj(P1.xyz-p, p), e2 = proj(P2.xyz-p, p);
+  vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec4 A = texelFetch(tA, fc, 0), A0 = texelFetch(tA, u0, 0), A1 = texelFetch(tA, u1, 0), A2 = texelFetch(tA, u2, 0);
+  vec3 V1 = texelFetch(tB, fc, 0).xyz, V10 = texelFetch(tB, u0, 0).xyz, V11 = texelFetch(tB, u1, 0).xyz, V12 = texelFetch(tB, u2, 0).xyz;
+  vec3 V3 = texelFetch(tC, fc, 0).xyz, V30 = texelFetch(tC, u0, 0).xyz, V31 = texelFetch(tC, u1, 0).xyz, V32 = texelFetch(tC, u2, 0).xyz;
+  float k = uDt/RE;
+  vec4 w1 = slw(-V1*k, p, e0, e1, e2), w3 = slw(-V3*k, p, e0, e1, e2);
+  vec3 V1a = proj(ad3(V1, V10, V11, V12, w1), p), V3a = proj(ad3(V3, V30, V31, V32, w3), p);
+
+  vec3 gT1 = (A0.x*g0 + A1.x*g1 + A2.x*g2)/RE;
+  vec3 gT3 = (A0.y*g0 + A1.y*g1 + A2.y*g2)/RE;
+  vec3 gX  = (A0.z*g0 + A1.z*g1 + A2.z*g2)/RE;
+  vec3 gPh = (max(P0.w,0.0)*g0 + max(P1.w,0.0)*g1 + max(P2.w,0.0)*g2)*(GR*uOro/RE);
+  float T1 = A.x, T3 = A.y;
+  vec3 F1 = -A1C*gT1 - RG*T1*gX - (1.0 - T1/TREF)*gPh;
+  vec3 F3 = -(A1C + 0.5*A3C)*gT1 - 0.5*A3C*gT3 - RG*T3*gX - (1.0 - T3/TREF)*gPh;
+  F1 = proj(F1, p); F3 = proj(F3, p);
+
+  bool land = P.w > 0.0;
+  float kf1 = uFric*(land ? 1.0/(0.55*86400.0) : 1.0/(1.2*86400.0))*(1.0 + elev/2500.0);
+  float kf3 = uFricU/(86400.0);
+  float kc = 1.0/(7.0*86400.0);
+  vec3 V1n = (V1a + uDt*(F1 + kc*V3a))/(1.0 + uDt*(kf1+kc));
+  vec3 V3n = (V3a + uDt*(F3 + kc*V1a))/(1.0 + uDt*(kf3+kc));
+  // Coriolis: exact inertial rotation
+  float th = 2.0*OM*p.z*uDt, ct = cos(th), st = sin(th);
+  V1n = V1n*ct - cross(p, V1n)*st;
+  V3n = V3n*ct - cross(p, V3n)*st;
+  // momentum diffusion
+  V1n += uKV*((V10+V11+V12)/3.0 - V1); V3n += uKV*((V30+V31+V32)/3.0 - V3);
+  V1n = proj(V1n, p); V3n = proj(V3n, p);
+  float s1 = length(V1n), s3 = length(V3n);
+  if(s1 > 45.0) V1n *= 45.0/s1;
+  if(s3 > 100.0) V3n *= 100.0/s3;
+  oB = vec4(V1n, 0.0); oC = vec4(V3n, 0.0);
+}`;
+
+/* ── slow climate: running means of temperature / precipitation, vegetation ── */
+const GLSL_CLIM = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tA, tS, tR, tE;
+uniform float uDtc, uTau, uTauV;
+layout(location=0) out vec4 oE;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); return; }
+  float elev = texelFetch(tPos, fc, 0).w;
+  vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), R = texelFetch(tR, fc, 0), E = texelFetch(tE, fc, 0);
+  float a = clamp(uDtc/uTau, 0.0, 1.0);
+  float Ts = 0.5*(S.x + A.x);
+  float Tm = mix(E.x, Ts, a);
+  float Pm = mix(E.y, R.x*365.0, a);
+  float TmC = Tm - 273.15;
+  float cap = (Pm/(Pm+420.0))*sst(-9.0, 12.0, TmC);
+  float vt = cap*sst(0.04, 0.35, S.z)*sst(266.0, 281.0, Ts);
+  float av = clamp(uDtc/uTauV, 0.0, 1.0);
+  float veg = elev > 0.0 ? mix(E.z, vt, vt > E.z ? av : av*0.6) : 0.0;
+  oE = vec4(Tm, Pm, veg, 0.0);
+}`;
+
+/* ── diagnostics: vorticity and frontal parameter ── */
+const GLSL_DIAG1 = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC;
+uniform isampler2D tNbr;
+layout(location=0) out vec4 oD;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oD = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  vec3 p = texelFetch(tPos, fc, 0).xyz;
+  vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec4 A0 = texelFetch(tA, u0, 0), A1 = texelFetch(tA, u1, 0), A2 = texelFetch(tA, u2, 0);
+  vec3 V10 = texelFetch(tB, u0, 0).xyz, V11 = texelFetch(tB, u1, 0).xyz, V12 = texelFetch(tB, u2, 0).xyz;
+  vec3 V30 = texelFetch(tC, u0, 0).xyz, V31 = texelFetch(tC, u1, 0).xyz, V32 = texelFetch(tC, u2, 0).xyz;
+  float z1 = (dot(V10, cross(p,g0)) + dot(V11, cross(p,g1)) + dot(V12, cross(p,g2)))/RE;
+  float z3 = (dot(V30, cross(p,g0)) + dot(V31, cross(p,g1)) + dot(V32, cross(p,g2)))/RE;
+  float th0 = A0.x + 0.6*A0.w, th1 = A1.x + 0.6*A1.w, th2 = A2.x + 0.6*A2.w;
+  vec3 gth = (th0*g0 + th1*g1 + th2*g2)/RE;
+  float G = length(gth)*1e5;                       // K per 100 km
+  oD = vec4(z1, z3, G, 0.0);
+}`;
+const GLSL_DIAG2 = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tG0, tG1, tA, tB, tD;
+uniform isampler2D tNbr;
+layout(location=0) out vec4 oD;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oD = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  vec4 P = texelFetch(tPos, fc, 0), P0 = texelFetch(tPos, u0, 0), P1 = texelFetch(tPos, u1, 0), P2 = texelFetch(tPos, u2, 0);
+  vec3 p = P.xyz;
+  vec3 e0 = proj(P0.xyz-p, p), e1 = proj(P1.xyz-p, p), e2 = proj(P2.xyz-p, p);
+  vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec4 A = texelFetch(tA, fc, 0), A0 = texelFetch(tA, u0, 0), A1 = texelFetch(tA, u1, 0), A2 = texelFetch(tA, u2, 0);
+  vec4 D = texelFetch(tD, fc, 0); float G0 = texelFetch(tD, u0, 0).z, G1 = texelFetch(tD, u1, 0).z, G2 = texelFetch(tD, u2, 0).z;
+  vec3 V1 = texelFetch(tB, fc, 0).xyz;
+  float th = A.x + 0.6*A.w;
+  vec3 gth = ((A0.x+0.6*A0.w)*g0 + (A1.x+0.6*A1.w)*g1 + (A2.x+0.6*A2.w)*g2)/RE;
+  float gm = length(gth);
+  vec3 n = gth/max(gm, 1e-12);
+  float s = 0.9*(length(e0)+length(e1)+length(e2))/3.0;
+  vec4 wp = slw( n*s, p, e0, e1, e2), wn = slw(-n*s, p, e0, e1, e2);
+  float Gp = ad(D.z, G0, G1, G2, wp), Gn = ad(D.z, G0, G1, G2, wn);
+  float G = D.z;
+  float core = (G >= Gp && G >= Gn && G > 1.0) ? 1.0 : 0.0;
+  float adv = dot(V1, n);                           // >0: wind blows toward the warm side → cold front
+  oD = vec4(G*core, clamp(adv/8.0, -1.0, 1.0), G, core);
+}`;
+
+/* ── global mean of surface pressure (mass fixer): chained block reductions ── */
+const GLSL_RED0 = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tA, tG0, tRD; uniform int uBlock; uniform ivec2 uInSize;
+layout(location=0) out vec4 o;
+void main(){
+  ivec2 oc = ivec2(gl_FragCoord.xy); vec4 s = vec4(0.0);
+  for(int j=0;j<uBlock;j++) for(int i=0;i<uBlock;i++){
+    ivec2 c = oc*uBlock + ivec2(i,j);
+    if(c.x < uInSize.x && c.y < uInSize.y && (c.y*(uMask+1)+c.x) < uN){
+      float a = texelFetch(tG0, c, 0).w; vec2 d = texelFetch(tRD, c, 0).xy;
+      s += vec4(exp(texelFetch(tA, c, 0).z)*a, a, d.x*a, d.y*a);
+    }
+  }
+  o = s;
+}`;
+const GLSL_RED = GLSL_HEAD + `
+uniform sampler2D tIn; uniform int uBlock; uniform ivec2 uInSize;
+layout(location=0) out vec4 o;
+void main(){
+  ivec2 oc = ivec2(gl_FragCoord.xy); vec4 s = vec4(0.0);
+  for(int j=0;j<uBlock;j++) for(int i=0;i<uBlock;i++){ ivec2 c = oc*uBlock + ivec2(i,j); if(c.x < uInSize.x && c.y < uInSize.y) s += texelFetch(tIn, c, 0); }
+  o = s;
+}`;
+
+/* ── zonal-mean scatter: additive point splat of (x·a, a) into NB latitude bins ── */
+const GLSL_ZVS = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D tA, tG0, tPos; uniform int uMask, uShift, uN; uniform float uNB;
+out vec4 vV;
+void main(){
+  int i = gl_VertexID; ivec2 c = ivec2(i & uMask, i >> uShift);
+  float a = texelFetch(tG0, c, 0).w; float z = texelFetch(tPos, c, 0).z;
+  float b = floor((asin(clamp(z,-1.0,1.0))/3.14159265 + 0.5)*uNB); b = min(b, uNB-1.0);
+  float x = texelFetch(tA, c, 0).z;
+  vV = vec4(x*a, a, 0.0, 0.0);
+  gl_Position = vec4((b+0.5)/uNB*2.0-1.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0;
+}`;
+const GLSL_ZFS = `#version 300 es
+precision highp float; in vec4 vV; layout(location=0) out vec4 o; void main(){ o = vV; }`;

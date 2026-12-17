@@ -1,0 +1,128 @@
+/* ───────────── Simulation orchestration ───────────── */
+const RE_M = 6.371e6;
+class Sim {
+  constructor(gl, mesh, terr, opt) {
+    this.gl = gl; this.mesh = mesh; this.terr = terr; this.opt = opt = Object.assign({ yearDays: 120, startPhase: 0.75, seed: 1 }, opt || {});
+    const N = mesh.N;
+    this.W = Math.max(256, pow2ceil(Math.ceil(Math.sqrt(N)))); this.H = Math.ceil(N / this.W);
+    this.shift = Math.log2(this.W) | 0; this.mask = this.W - 1;
+    this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
+    const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
+    this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 28, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 0.0, fric: 1, fricU: 1 / 30 };
+    this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
+    this._upload();
+    this._programs();
+    this.reset(opt.startPhase);
+  }
+  _upload() {
+    const gl = this.gl, m = this.mesh, { W, H, WV, HV } = this, N = m.N;
+    const pos = new Float32Array(W * H * 4), g0 = new Float32Array(W * H * 4), g1 = new Float32Array(W * H * 4), nbr = new Int32Array(W * H * 4), cv = new Int32Array(W * H * 4);
+    for (let i = 0; i < N; i++) {
+      pos[i*4] = m.pos[i*3]; pos[i*4+1] = m.pos[i*3+1]; pos[i*4+2] = m.pos[i*3+2]; pos[i*4+3] = this.terr.elev[i];
+      g0[i*4] = m.g[i*6]; g0[i*4+1] = m.g[i*6+1]; g0[i*4+2] = m.g[i*6+2]; g0[i*4+3] = m.area[i];
+      g1[i*4] = m.g[i*6+3]; g1[i*4+1] = m.g[i*6+4]; g1[i*4+2] = m.g[i*6+5];
+      nbr[i*4] = m.nbr[i*3]; nbr[i*4+1] = m.nbr[i*3+1]; nbr[i*4+2] = m.nbr[i*3+2];
+      cv[i*4] = m.tv[i*3]; cv[i*4+1] = m.tv[i*3+1]; cv[i*4+2] = m.tv[i*3+2];
+    }
+    const vp = new Float32Array(WV * HV * 4);
+    for (let i = 0; i < m.NV; i++) { vp[i*4] = m.vp[i*3]; vp[i*4+1] = m.vp[i*3+1]; vp[i*4+2] = m.vp[i*3+2]; }
+    this.tPos = mkTex(gl, W, H, 'f32', pos); this.tG0 = mkTex(gl, W, H, 'f32', g0); this.tG1 = mkTex(gl, W, H, 'f32', g1);
+    this.tNbr = mkTex(gl, W, H, 'i32', nbr); this.tCV = mkTex(gl, W, H, 'i32', cv); this.tVP = mkTex(gl, WV, HV, 'f32', vp);
+    const T = () => mkTex(gl, W, H, 'f32');
+    this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
+    this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T();
+    this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
+    this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
+    this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
+    this.fP2 = [mkFBO(gl, [this.B[1], this.C[1]]), mkFBO(gl, [this.B[0], this.C[0]])];
+    this.fD1 = mkFBO(gl, [this.D1]); this.fD2 = mkFBO(gl, [this.D2]);
+    // reduction chain (global mean of ps)
+    this.red = []; let w = W, h = H;
+    while (w > 1 || h > 1) { const nw = Math.ceil(w / 16), nh = Math.ceil(h / 16); const t = mkTex(gl, nw, nh, 'f32'); this.red.push({ tex: t, fbo: mkFBO(gl, [t]), w: nw, h: nh, iw: w, ih: h }); w = nw; h = nh; }
+    this.tMass = this.red[this.red.length - 1].tex;
+    this.NB = 90; this.tZon = mkTex(gl, this.NB, 1, 'f32'); this.fZon = mkFBO(gl, [this.tZon]);
+    this.zonOK = !!gl.getExtension('EXT_float_blend');
+  }
+  _programs() {
+    const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
+    this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
+    this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
+    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon');
+  }
+  massFix() {
+    const gl = this.gl, c = this.cur; let first = true;
+    for (const r of this.red) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, r.fbo.f); gl.viewport(0, 0, r.w, r.h);
+      gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+      if (first) { this.pR0.use().set(this.common()).set({ tA: this.A[c], tG0: this.tG0, tRD: this.RD, uBlock: 16, uInSize: [r.iw, r.ih] }); first = false; }
+      else this.pR.use().set({ tIn: prev, uBlock: 16, uInSize: [r.iw, r.ih] });
+      gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); var prev = r.tex;
+    }
+  }
+  zonal() {
+    const gl = this.gl, c = this.cur;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fZon.f); gl.viewport(0, 0, this.NB, 1);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST);
+    this.pZ.use().set({ tA: this.A[c], tG0: this.tG0, tPos: this.tPos, uMask: this.mask, uShift: this.shift, uN: this.mesh.N, uNB: this.NB });
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.POINTS, 0, this.mesh.N); gl.disable(gl.BLEND);
+  }
+  common() { return { uMask: this.mask, uShift: this.shift, uN: this.mesh.N }; }
+  pass(prog, fbo, uni) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.f); gl.viewport(0, 0, this.W, this.H);
+    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    prog.use().set(this.common()).set(uni);
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  decl() { const ph = (this.simSec / 86400 / this.opt.yearDays + this.opt.startPhase) * 2 * Math.PI; const d = 23.44 * Math.PI / 180 * Math.sin(ph); return [Math.sin(d), Math.cos(d), d]; }
+  get days() { return this.simSec / 86400; }
+  reset(startPhase) {
+    if (startPhase !== undefined) this.opt.startPhase = startPhase;
+    this.simSec = 0; this.steps = 0; this.cur = 0; this.ce = 0; this.climAccum = 0;
+    const rng = mulberry32(this.opt.seed * 977 + 5), waves = [];
+    for (let i = 0; i < 8; i++) {
+      let x = rng() * 2 - 1, y = rng() * 2 - 1, z = rng() * 2 - 1; const l = Math.hypot(x, y, z) || 1, k = 6 + rng() * 7;
+      waves.push(x / l * k, y / l * k, z / l * k, rng() * 6.283);
+    }
+    const [sD, cD] = this.decl();
+    this.pass(this.pInit, this.fInit, { tPos: this.tPos, uSD: sD, uCD: cD, uWaves: new Float32Array(waves) });
+    this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });
+    this.diag();
+  }
+  step() {
+    const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
+    if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) this.zonal(); }
+    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tZon: this.tZon, uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+      uDt: this.dt, uSD: sD, uCD: cD, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
+    this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c],
+      uDt: this.dt, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
+    this.cur = n; this.steps++; this.simSec += this.dt; this.climAccum += this.dt;
+    if (this.climAccum >= this.dt * 8) this.climate();
+  }
+  climate() {
+    const ce = this.ce, ne = 1 - ce, c = this.cur;
+    const tau = this.opt.yearDays * 0.5 * 86400;
+    this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
+    this.ce = ne; this.climAccum = 0;
+  }
+  diag() {
+    const c = this.cur;
+    this.pass(this.pD1, this.fD1, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c] });
+    this.pass(this.pD2, this.fD2, { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tD: this.D1 });
+  }
+  // read a full RGBA32F texture back (testing / probing)
+  readTex(tex) {
+    const gl = this.gl, f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const out = new Float32Array(this.W * this.H * 4); gl.readPixels(0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, out);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); return out;
+  }
+  readCell(tex, i) {
+    const gl = this.gl, f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const out = new Float32Array(4); gl.readPixels(i & this.mask, i >> this.shift, 1, 1, gl.RGBA, gl.FLOAT, out);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); return out;
+  }
+}
