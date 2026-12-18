@@ -9,7 +9,7 @@ class Sim {
     this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
     const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
     this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
-    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 28, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30 };
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30 };
     this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
     this._upload();
     this._programs();

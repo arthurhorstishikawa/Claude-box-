@@ -155,7 +155,7 @@
     $('#pb-loc').textContent = Math.abs(lat).toFixed(1) + '°' + (lat >= 0 ? 'N' : 'S') + '  ' + Math.abs(lon).toFixed(1) + '°' + (lon >= 0 ? 'E' : 'W') + '  ·  cell ' + i.toLocaleString();
     const rows = [
       ['Elevation', land ? Math.round(elev) + ' m' : Math.round(-elev) + ' m deep'],
-      ['Air temperature', tC(A[0])], ['Ground', tC(Sg[0])], ['Upper air (~400 hPa)', tC(A[1])],
+      ['Air temperature', tC(0.4 * Sg[0] + 0.6 * (A[0] + 14))], ['Ground / sea surface', tC(Sg[0])], ['Air at ~2 km', tC(A[0])], ['Upper air (~8 km)', tC(A[1])],
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0].toFixed(1) + ' mm/day'], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],

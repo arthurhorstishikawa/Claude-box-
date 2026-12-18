@@ -50,12 +50,13 @@ float insolQ(float sphi, float cphi, float sD, float cD){
 }
 float qcap(float q){ return min(q,0.97) + 0.12*max(q-0.97, 0.0); }
 float tgBase(float qabs){ return 242.0 + 68.0*qcap(qabs); }           // surface radiative-equilibrium temperature
-float teq1f(float qn){ return 0.93*tgBase(qn) - 4.0; }                        // lower-layer target
+float teq1f(float qn){ return 0.93*tgBase(qn) - 4.0 + 12.0*qcap(qn); }                        // lower-layer target
 float teq3f(float qn){ return 213.0 + 24.0*pow(qcap(qn), 1.3); }        // upper-layer target
 // idealised zonal-mean sea-level pressure anomaly (ln units) for the balanced start
 float xProfile(float lat){
   return (-3.0*exp(-pow(lat/10.0,2.0)) + 8.0*exp(-pow((lat-30.0)/12.0,2.0)) - 11.0*exp(-pow((lat-62.0)/12.0,2.0)) + 4.0*exp(-pow((lat-90.0)/14.0,2.0)))/1013.25;
 }
+float tAir(float Tg, float T1){ return 0.4*Tg + 0.6*(T1 + 14.0); }   // ~2 m air temperature from ground and the lower model layer
 float sst(float a, float b, float x){ float t = clamp((x-a)/(b-a), 0.0, 1.0); return t*t*(3.0-2.0*t); }
 `;
 
@@ -394,7 +395,7 @@ void main(){
   float elev = texelFetch(tPos, fc, 0).w;
   vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), R = texelFetch(tR, fc, 0), E = texelFetch(tE, fc, 0);
   float a = clamp(uDtc/uTau, 0.0, 1.0);
-  float Ts = 0.5*(S.x + A.x);
+  float Ts = tAir(S.x, A.x);
   float Tm = mix(E.x, Ts, a);
   float Pm = mix(E.y, R.x*365.0, a);
   float TmC = Tm - 273.15;
