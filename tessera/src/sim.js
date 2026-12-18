@@ -9,7 +9,7 @@ class Sim {
     this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
     const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
     this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
-    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1 };
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 7, upw: 0.06 };
     this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
     this._upload();
     this._programs();
@@ -32,6 +32,7 @@ class Sim {
     const T = () => mkTex(gl, W, H, 'f32');
     this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
+    this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];   // ocean: O[0] is current; O[1] is scratch
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
     this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
     this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
@@ -49,7 +50,7 @@ class Sim {
     const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
     this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
     this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD0 = mk('diag0', GLSL_DIAG0); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
-    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat');
+    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat'); this.pOU = mk('ocnU', GLSL_OCN_U); this.pOH = mk('ocnH', GLSL_OCN_H);
   }
   massFix() {
     const gl = this.gl, c = this.cur; let first = true;
@@ -68,6 +69,11 @@ class Sim {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST);
     this.pZ.use().set({ tA: this.A[c], tB: this.B[c], tC: this.C[c], tG0: this.tG0, tPos: this.tPos, uMask: this.mask, uShift: this.shift, uN: this.mesh.N, uNB: this.NB });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.POINTS, 0, this.mesh.N); gl.disable(gl.BLEND);
+  }
+  ocean(n) {
+    const P = this.par, u = { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tB: this.B[n], uDt: this.dt, uGH: P.oGH, uHo: P.oH, uRo: P.oR / 86400, uKo: P.oK, uTau: P.oTau };
+    this.pass(this.pOU, this.fO[1], Object.assign({ tO: this.O[0] }, u));
+    this.pass(this.pOH, this.fO[0], Object.assign({ tO: this.O[1] }, u));
   }
   strat() {
     const gl = this.gl, P = this.par, n = 1 - this.cs, dt = this.simSec - (this.stT || 0); this.stT = this.simSec;
@@ -111,16 +117,18 @@ class Sim {
     const [sD, cD] = this.decl();
     this.pass(this.pInit, this.fInit, { tPos: this.tPos, uSD: sD, uCD: cD, uWaves: new Float32Array(waves) });
     this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });
+    for (const f of this.fO) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); }
     this.initStrat();
     this.diag();
   }
   step() {
     const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
     if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) { this.zonal(); this.strat(); } }
-    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.O[0], uUpw: P.upw, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
+    this.ocean(n);
     this.pk = null; this.cur = n; this.steps++; this.simSec += this.dt; this.climAccum += this.dt;
     if (this.climAccum >= this.dt * 8) this.climate();
   }

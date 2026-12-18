@@ -38,7 +38,7 @@
   async function load() {
     S.ready = false; cancelAnimationFrame(S.raf);
     if (S.sim) { S.sim.dispose(); freeRes(gl, mark); S.sim = null; if (S.rend.wallBuf) { gl.deleteBuffer(S.rend.wallBuf); } }
-    $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null;
+    $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null; if (S.sim) clearStations();
     $('#skip').style.display = 'none';
     bootShow('Raising continents…', 0.02);
     const labels = { mesh: 'Tiling the sphere…', terrain: 'Raising continents…', index: 'Indexing cells…', done: 'Uploading…' };
@@ -159,11 +159,113 @@
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
+      ...(land ? [] : [(() => { const O = sim.readCell(sim.O[0], i), w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })()]),
       land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
       ['Climate mean', tC(E[0]) + ' · ' + Math.round(E[1]) + ' mm/yr'],
     ];
     $('#pb-rows').innerHTML = rows.map(r => '<div><span>' + r[0] + '</span><b>' + r[1] + '</b></div>').join('');
+    $('#pb-st').textContent = stationAt(i) ? '📈 Show ' + stationAt(i).name + '’s graphs' : '📍 Make this a weather station';
     $('#probe').hidden = false;
+  }
+  $('#pb-st').onclick = () => { if (S.probe) addStation(S.probe.cell); };
+
+  /* ── weather stations: log a cell's weather over time and draw it as graphs ── */
+  const ST = { list: [], next: 1, lastT: -1e9, v: 'T' };
+  const SVARS = [['T', 'Air temp', '°C', '#ff9b54'], ['P', 'Pressure', 'hPa', '#8fb7ff'], ['W', 'Wind', 'm/s', '#5ee0c4'], ['R', 'Rain', 'mm/day', '#4aa8ff'],
+    ['H', 'Humidity', '%', '#b28dff'], ['G', 'Ground / sea', '°C', '#ffd166'], ['C', 'Current', 'm/s', '#34d1ff'], ['I', 'Snow / ice', '', '#e6eefc']];
+  function stationAt(cell) { return ST.list.find(s => s.cell === cell); }
+  function addStation(cell) {
+    const ex = stationAt(cell); if (ex) { openStations(); return; }
+    if (ST.list.length >= 16) { toast('That’s 16 stations — remove one first.'); return; }
+    const m = S.sim.mesh, x = m.pos[cell*3], y = m.pos[cell*3+1], z = m.pos[cell*3+2], id = ST.next++;
+    const pin = document.createElement('div'); pin.className = 'pin'; pin.textContent = id; pin.onclick = () => openStations(id); $('#hud').appendChild(pin);
+    const st = { id, name: 'Station ' + id, cell, lat: Math.asin(z), lon: Math.atan2(y, x), land: S.sim.terr.elev[cell] > 0, t: [], d: {}, pin };
+    for (const [k] of SVARS) st.d[k] = [];
+    ST.list.push(st); logStations(true); syncStBtn();
+    $('#pb-st').textContent = '📈 Show ' + st.name + '’s graphs';
+    toast(st.name + ' is logging. Let time run, then tap 📍 (bottom bar) or the pin to see its graphs.', 6000);
+  }
+  function removeStation(id) {
+    const i = ST.list.findIndex(s => s.id === id); if (i < 0) return;
+    ST.list[i].pin.remove(); ST.list.splice(i, 1); syncStBtn(); drawStations(true);
+  }
+  function clearStations() { ST.list.forEach(s => s.pin.remove()); ST.list = []; ST.next = 1; ST.lastT = -1e9; syncStBtn(); }
+  function syncStBtn() { const b = $('#stbtn'); b.hidden = !ST.list.length; b.textContent = '📍' + (ST.list.length || ''); if (!ST.list.length) $('#stations').classList.remove('open'); }
+  function logStations(force) {
+    if (!ST.list.length || !S.sim) return;
+    const d = S.sim.days, every = Math.max(0.1, (S.speed || 0) / 15);
+    if (!force && d - ST.lastT < every) return; ST.lastT = d;
+    const v = rend.stations(ST.list.map(s => s.cell));
+    ST.list.forEach((s, i) => {
+      if (s.t.length && d <= s.t[s.t.length - 1]) return;
+      s.t.push(d); for (const [k] of SVARS) s.d[k].push(v[i][k]);
+      if (s.t.length > 5000) { s.t.splice(0, 1000); for (const [k] of SVARS) s.d[k].splice(0, 1000); }
+    });
+  }
+  function openStations(id) {
+    closeSheets('#stations'); $('#stations').classList.add('open'); drawStations(true);
+    if (id) { const el = document.querySelector('#st-list [data-id="' + id + '"]'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+  }
+  $('#stbtn').onclick = () => $('#stations').classList.contains('open') ? closeSheets() : openStations();
+  $('#st-var').innerHTML = SVARS.map(v => '<button data-k="' + v[0] + '"' + (v[0] === ST.v ? ' class="on"' : '') + '>' + v[1] + '</button>').join('');
+  $('#st-var').onclick = e => { const b = e.target.closest('button'); if (!b) return; ST.v = b.dataset.k; $('#st-var').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawStations(); };
+  $('#st-list').onclick = e => {
+    const rm = e.target.closest('.st-rm'); if (rm) { removeStation(+rm.dataset.id); return; }
+    const go = e.target.closest('.st-go'); if (go) { const s = ST.list.find(x => x.id === +go.dataset.id); if (s) { closeSheets(); goTo(s.lat, s.lon, 2.4); S.focus = { p: unit(s.lat, s.lon), t: performance.now() }; } }
+  };
+  function drawStations(rebuild) {
+    const L = $('#st-list'); if (!$('#stations').classList.contains('open')) return;
+    if (!ST.list.length) { L.innerHTML = '<p class="empty">Tap any cell, then “Make this a weather station”.</p>'; return; }
+    if (rebuild || L.children.length !== ST.list.length) {
+      L.innerHTML = ST.list.map(s => '<div class="st" data-id="' + s.id + '"><div class="st-h"><button class="st-go" data-id="' + s.id + '"><b>📍' + s.id + ' ' + s.name + '</b><span>' + where(s.lat, s.lon, s.land) + '</span></button><button class="st-rm" data-id="' + s.id + '" title="Remove">×</button></div><div class="st-now"></div><canvas></canvas></div>').join('');
+    }
+    const V = SVARS.find(v => v[0] === ST.v);
+    ST.list.forEach((s, i) => { const card = L.children[i]; card.querySelector('.st-now').textContent = nowLine(s); chart(card.querySelector('canvas'), s, V); });
+  }
+  function nowLine(s) {
+    const n = s.t.length - 1; if (n < 0) return '';
+    const g = k => s.d[k][n];
+    return g('T').toFixed(1) + ' °C · ' + g('P').toFixed(0) + ' hPa · ' + g('W').toFixed(1) + ' m/s · ' + g('R').toFixed(1) + ' mm/d' + (s.land ? '' : ' · current ' + g('C').toFixed(2) + ' m/s') + '  — ' + (s.t[n] - s.t[0]).toFixed(1) + ' days logged';
+  }
+  function chart(cv, s, V) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr; if (!W) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const c = cv.getContext('2d'); c.clearRect(0, 0, W, H);
+    const t = s.t, y = s.d[V[0]], n = t.length;
+    c.font = (10 * dpr) + 'px system-ui,sans-serif'; c.fillStyle = 'rgba(220,230,255,.55)';
+    if (n < 2) { c.fillText('Collecting data… let time run.', 8 * dpr, H / 2); return; }
+    const pl = 34 * dpr, pr = 6 * dpr, pt = 8 * dpr, pb = 16 * dpr, cw = W - pl - pr, ch = H - pt - pb;
+    let lo = Infinity, hi = -Infinity; for (const v of y) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (V[0] === 'R' || V[0] === 'W' || V[0] === 'C' || V[0] === 'I') lo = 0;
+    if (hi - lo < 1e-6) { hi += 1; lo -= V[0] === 'R' ? 0 : 1; } const pad = (hi - lo) * 0.08; hi += pad; if (lo !== 0) lo -= pad;
+    const t0 = t[0], t1 = t[n - 1], X = v => pl + (v - t0) / Math.max(t1 - t0, 1e-6) * cw, Y = v => pt + (1 - (v - lo) / (hi - lo)) * ch;
+    // winter shading for this station's hemisphere
+    const yd = S.yearDays, ph0 = S.sim.opt.startPhase, hs = s.lat >= 0 ? 1 : -1;
+    c.fillStyle = 'rgba(120,160,255,.07)';
+    for (let x = 0; x < cw; x += 2 * dpr) { const td = t0 + x / cw * (t1 - t0), dec = Math.sin(((td / yd + ph0) % 1) * 2 * Math.PI); if (dec * hs < -0.5) c.fillRect(pl + x, pt, 2 * dpr, ch); }
+    // grid
+    c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 1; c.fillStyle = 'rgba(220,230,255,.6)'; c.textAlign = 'right';
+    for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3, yy = Y(v); c.beginPath(); c.moveTo(pl, yy); c.lineTo(W - pr, yy); c.stroke(); c.fillText(v.toFixed(Math.abs(hi - lo) < 5 ? 1 : 0), pl - 4 * dpr, yy + 3 * dpr); }
+    c.textAlign = 'left'; c.fillText('day ' + t0.toFixed(0), pl, H - 3 * dpr); c.textAlign = 'right'; c.fillText('day ' + t1.toFixed(0) + (V[2] ? '  ·  ' + V[2] : ''), W - pr, H - 3 * dpr);
+    if (lo < 0 && hi > 0 && V[2] === '°C') { c.strokeStyle = 'rgba(160,200,255,.35)'; c.setLineDash([4 * dpr, 4 * dpr]); c.beginPath(); c.moveTo(pl, Y(0)); c.lineTo(W - pr, Y(0)); c.stroke(); c.setLineDash([]); }
+    const step = Math.max(1, Math.floor(n / (cw / dpr)));
+    if (V[0] === 'R') {      // rain as bars
+      c.fillStyle = V[3]; const bw = Math.max(1, cw / n * step);
+      for (let i = 0; i < n; i += step) { let m = 0; for (let j = i; j < Math.min(n, i + step); j++) m = Math.max(m, y[j]); if (m > 0.05) c.fillRect(X(t[i]), Y(m), bw, Y(0) - Y(m)); }
+    } else {
+      const grd = c.createLinearGradient(0, pt, 0, pt + ch); grd.addColorStop(0, V[3] + '55'); grd.addColorStop(1, V[3] + '00');
+      c.beginPath(); c.moveTo(X(t[0]), Y(y[0])); for (let i = step; i < n; i += step) c.lineTo(X(t[i]), Y(y[i])); c.lineTo(X(t[n - 1]), Y(y[n - 1]));
+      c.strokeStyle = V[3]; c.lineWidth = 1.6 * dpr; c.lineJoin = 'round'; c.stroke();
+      c.lineTo(X(t[n - 1]), pt + ch); c.lineTo(X(t[0]), pt + ch); c.closePath(); c.fillStyle = grd; c.fill();
+    }
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(X(t[n - 1]), Y(y[n - 1]), 2.6 * dpr, 0, 7); c.fill();
+  }
+  function placePins() {
+    for (const s of ST.list) {
+      const q = project(unit(s.lat, s.lon), 1.02);
+      if (!q.vis) { s.pin.style.display = 'none'; continue; }
+      s.pin.style.display = 'block'; s.pin.style.left = q.x + '%'; s.pin.style.top = q.y + '%';
+    }
   }
   $('#pb-close').onclick = () => { $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null; };
 
@@ -176,6 +278,7 @@
     { m: 5, name: 'Rain',         on: ['fronts', 'winds', ] },
     { m: 6, name: 'Jet stream',   on: ['jet', 'winds', ] },
     { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
+    { m: 8, name: 'Ocean',        on: ['winds'] },
   ];
   const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
   const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate. Grey ice is new; white ice is thick; blue ice is melting.',
@@ -184,6 +287,7 @@
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
     5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
     6: 'Wind speed ~8 km up. The bright ribbons are the jet streams, meandering around the planet.',
+    8: 'Sea-surface temperature and ocean currents (streaks, sped up). Winds spin the oceans into great gyres; warm currents race along the western edges of oceans, and cold deep water wells up along the equator and some coasts.',
     7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex. When it collapses, the cap breaks into lobes and Arctic air spills toward the mid-latitudes.' };
   const modeBox = $('#modes'), layBox = $('#layers');
   VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
@@ -265,7 +369,7 @@
   }
 
   /* ── settings ── */
-  const closeSheets = except => { ['#panel', '#tour', '#news'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
+  const closeSheets = except => { ['#panel', '#tour', '#news', '#stations'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
   const toggleSheet = id => { closeSheets(id); $(id).classList.toggle('open'); };
   $('#gear').onclick = () => toggleSheet('#panel');
   const seg = (id, cb) => { const el = $(id); el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); }); };
@@ -275,7 +379,7 @@
   S.setSpeed = setSpeed; $('#speedbar').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s)); setSpeed(2);
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
   $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
-  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); closeSheets(); } };
+  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); } };
   $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-p button[data-v="' + S.partDensity + '"]')?.classList.add('on');
   $('#exag').dispatchEvent(new Event('input'));
   $('#fs').onclick = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else { try { const r = (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); if (r && r.catch) r.catch(() => {}); } catch (e) {} } };
@@ -478,7 +582,8 @@
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
-    placeHL();
+    placeHL(); placePins();
+    if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); }
     // dynamic render resolution: keep the frame rate up on slow GPUs
     if (now - (S.rsT || 0) > 1500) { S.rsT = now; if (fpsAvg > 30 && S.maxSteps <= 1 && S.rscale > 0.55) S.rscale = Math.max(0.55, S.rscale - 0.1); else if (fpsAvg < 18 && S.rscale < 1) S.rscale = Math.min(1, S.rscale + 0.05); }
     // marker

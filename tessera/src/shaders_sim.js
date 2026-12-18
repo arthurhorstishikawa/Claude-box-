@@ -125,10 +125,63 @@ void main(){
   oE = vec4(Tm, Pm, veg, 0.0);
 }`;
 
+/* ── ocean: one wind-driven reduced-gravity layer. O = (current xyz [m/s], eta: thickness anomaly [m]).
+   Wind stress pushes the water, Earth's rotation turns it, the sloping layer pushes back (geostrophy), friction stops it.
+   That is enough for basin gyres with fast western boundary currents, equatorial currents and upwelling. ── */
+const GLSL_OCN_HEAD = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tG0, tG1, tO, tB; uniform isampler2D tNbr;
+uniform float uDt, uGH, uHo, uRo, uKo, uTau;
+layout(location=0) out vec4 oO;
+`;
+const GLSL_OCN_U = GLSL_OCN_HEAD + `
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  vec4 P = texelFetch(tPos, fc, 0);
+  if(idx >= uN || P.w > 0.0){ oO = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0); ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  vec4 P0 = texelFetch(tPos, u0, 0), P1 = texelFetch(tPos, u1, 0), P2 = texelFetch(tPos, u2, 0);
+  vec3 p = P.xyz, g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec4 O = texelFetch(tO, fc, 0), O0 = texelFetch(tO, u0, 0), O1 = texelFetch(tO, u1, 0), O2 = texelFetch(tO, u2, 0);
+  bool l0 = P0.w > 0.0, l1 = P1.w > 0.0, l2 = P2.w > 0.0;
+  float h0 = l0 ? O.w : O0.w, h1 = l1 ? O.w : O1.w, h2 = l2 ? O.w : O2.w;     // no slope across a coast
+  vec3 gEta = (h0*g0 + h1*g1 + h2*g2)/RE;
+  vec3 V1 = texelFetch(tB, fc, 0).xyz;
+  vec3 tau = 1.6e-6*uTau*length(V1)*V1/uHo;                 // wind stress / (rho_w * mixed depth)
+  vec3 U = O.xyz + uDt*proj(tau - uGH/uHo*gEta, p);
+  U /= 1.0 + uDt*uRo;
+  float th = 2.0*OM*p.z*uDt; U = U*cos(th) - cross(p, U)*sin(th);
+  // lateral friction (land neighbours count as still water: no-slip coasts)
+  U += uKo*(((l0 ? vec3(0) : O0.xyz) + (l1 ? vec3(0) : O1.xyz) + (l2 ? vec3(0) : O2.xyz))/3.0 - U);
+  // no flow into the coast
+  if(l0){ vec3 n = normalize(proj(P0.xyz-p, p)); U -= n*max(dot(U, n), 0.0); }
+  if(l1){ vec3 n = normalize(proj(P1.xyz-p, p)); U -= n*max(dot(U, n), 0.0); }
+  if(l2){ vec3 n = normalize(proj(P2.xyz-p, p)); U -= n*max(dot(U, n), 0.0); }
+  float sp = length(U); if(sp > 2.0) U *= 2.0/sp;
+  oO = vec4(proj(U, p), O.w);
+}`;
+const GLSL_OCN_H = GLSL_OCN_HEAD + `
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  vec4 P = texelFetch(tPos, fc, 0);
+  if(idx >= uN || P.w > 0.0){ oO = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0); ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  bool l0 = texelFetch(tPos, u0, 0).w > 0.0, l1 = texelFetch(tPos, u1, 0).w > 0.0, l2 = texelFetch(tPos, u2, 0).w > 0.0;
+  vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec4 O = texelFetch(tO, fc, 0), O0 = texelFetch(tO, u0, 0), O1 = texelFetch(tO, u1, 0), O2 = texelFetch(tO, u2, 0);
+  // flux-form divergence through ocean faces only (coasts are walls)
+  float D = ((l0 ? 0.0 : dot(0.5*(O.xyz+O0.xyz), g0)) + (l1 ? 0.0 : dot(0.5*(O.xyz+O1.xyz), g1)) + (l2 ? 0.0 : dot(0.5*(O.xyz+O2.xyz), g2)))/RE;
+  float eta = O.w - uDt*uHo*D;
+  float nm = 0.0, ns = 0.0; if(!l0){ ns += O0.w; nm += 1.0; } if(!l1){ ns += O1.w; nm += 1.0; } if(!l2){ ns += O2.w; nm += 1.0; }
+  if(nm > 0.0) eta += 0.5*uKo*(ns/nm - O.w);
+  eta /= 1.0 + uDt/(300.0*86400.0);
+  oO = vec4(O.xyz, clamp(eta, -400.0, 400.0));
+}`;
+
 /* ── pass 1: advection + thermodynamics + moisture + surface ── */
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO;
 uniform isampler2D tNbr;
+uniform float uUpw;
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
@@ -199,6 +252,19 @@ void main(){
   float sphi = p.z, cphi = sqrt(max(1.0-sphi*sphi,1e-6));
   float qn = insolQ(sphi, cphi, uSD, uCD);
   float Tg = S.x, soil = S.z, snow = S.w;
+  float upw = 0.0;
+  if(!land){
+    // ocean currents carry heat and sea ice; coasts are walls (a land neighbour contributes this cell's own value)
+    vec4 Oc = texelFetch(tO, fc, 0), Oa = texelFetch(tO, u0, 0), Ob = texelFetch(tO, u1, 0), Ocn = texelFetch(tO, u2, 0);
+    vec4 Sa = texelFetch(tS, u0, 0), Sb = texelFetch(tS, u1, 0), Sc = texelFetch(tS, u2, 0);
+    bool la = P0.w > 0.0, lb = P1.w > 0.0, lc = P2.w > 0.0;
+    vec4 wo = slw(-Oc.xyz*k, p, e0, e1, e2);
+    Tg = ad(S.x, la ? S.x : Sa.x, lb ? S.x : Sb.x, lc ? S.x : Sc.x, wo);
+    snow = max(ad(S.w, la ? S.w : Sa.w, lb ? S.w : Sb.w, lc ? S.w : Sc.w, wo), 0.0);
+    // divergent surface water is replaced from below by cold deep water (equatorial and coastal upwelling)
+    float D = ((la ? 0.0 : dot(0.5*(Oc.xyz+Oa.xyz), g0)) + (lb ? 0.0 : dot(0.5*(Oc.xyz+Ob.xyz), g1)) + (lc ? 0.0 : dot(0.5*(Oc.xyz+Ocn.xyz), g2)))/RE;
+    upw = uUpw*max(D, 0.0)*max(Tg - 276.0, 0.0);
+  }
   float glac = (land && (abs(p.z) > 0.966 || (abs(p.z) > 0.9 && elev > 150.0))) ? 1.0 : 0.0;   // permanent ice sheet: all land poleward of 75°, high ground poleward of 64°   // permanent polar ice sheet
   float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;
   float hI = land ? 0.0 : snow*0.01;                          // sea-ice thickness [m]
@@ -222,6 +288,7 @@ void main(){
   float ratio = land ? 0.75 : mix(0.05, 0.75, ice);
   float tauSH = land ? 1.1*86400.0 : 1.6*86400.0;
   float Tgn = Tg + uDt*((Tgeq-Tg)/tauG + ratio*(T1+14.0-Tg)/tauSH);
+  Tgn -= uDt*upw;
   Tgn = clamp(Tgn, 180.0, 330.0);
 
   // ── radiative relaxation + surface sensible heat ──

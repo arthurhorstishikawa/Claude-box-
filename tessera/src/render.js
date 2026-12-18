@@ -33,6 +33,7 @@ const MODES = [
   { id: 5, name: 'Rain',        fld: 5, ci: 2,   unit: 'mm/d', lo: 0, hi: 16, stops: ['#12171f', '#194d94', '#1ab8d1', '#edf261', '#ff59d9'] },
   { id: 6, name: 'Jet stream',   fld: 6, ci: 10,  unit: 'm/s', lo: 0, hi: 75, stops: ['#0a0f33', '#264dbf', '#33ccd1', '#ffe659', '#ff59a6'] },
   { id: 7, name: 'Polar vortex',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
+  { id: 8, name: 'Ocean',       fld: 8, ci: 2,   unit: '°C', lo: -2, hi: 30, stops: ['#30123b', '#4686fb', '#1be5b5', '#a4fc3c', '#fbb938', '#e4460a'] },
 ];
 
 class Renderer {
@@ -41,7 +42,7 @@ class Renderer {
     this.progs = {};
     const mk = (n, vs, fs) => (this.progs[n] = new Prog(gl, vs, fs, n));
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
-    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE);
+    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE); mk('stn', GLSL_FS_VERT, GLSL_STATION);
     this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray();
     this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true };
     this.frame = 0;
@@ -51,6 +52,7 @@ class Renderer {
     const { W, H } = sim;
     this.tCol = mkTex(gl, W, H, 'u8'); this.tOv = mkTex(gl, W, H, 'u8'); this.fCol = mkFBO(gl, [this.tCol, this.tOv]);
     this.tIdx = mkTex(gl, IW, IH, 'f32', idxMap);
+    this.tStA = mkTex(gl, 16, 1, 'f32'); this.tStB = mkTex(gl, 16, 1, 'f32'); this.fStn = mkFBO(gl, [this.tStA, this.tStB]);
     this.GW = 120; this.GH = 60; this.tSa = mkTex(gl, this.GW, this.GH, 'f32'); this.tSb = mkTex(gl, this.GW, this.GH, 'f32'); this.fSamp = mkFBO(gl, [this.tSa, this.tSb]);
     // walls
     this.nWalls = walls.length >> 1;
@@ -89,15 +91,30 @@ class Renderer {
     gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return { a, b, GW: this.GW, GH: this.GH };
   }
+  // read every station in one go: returns [{T, P, W, R, H, G, C, I}] in the order of cells
+  stations(cells) {
+    const gl = this.gl, s = this.sim, c = s.cur, n = Math.min(16, cells.length); if (!n) return [];
+    const u = new Float32Array(16); for (let i = 0; i < n; i++) u[i] = cells[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fStn.f); gl.viewport(0, 0, 16, 1); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.O[0], uC: u });
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const a = new Float32Array(64), b = new Float32Array(64);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, a);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, b);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const out = []; for (let i = 0; i < n; i++) out.push({ T: a[i*4], P: a[i*4+1], W: a[i*4+2], R: a[i*4+3], H: b[i*4], G: b[i*4+1], C: b[i*4+2], I: b[i*4+3] });
+    return out;
+  }
   updateParticles(dtVis) {
     const gl = this.gl, s = this.sim, c = s.cur; this.frame++;
-    const run = (set, tex, minSp, jet, life) => {
+    const run = (set, tex, minSp, jet, life, vs) => {
       const n = 1 - set.c;
       gl.bindFramebuffer(gl.FRAMEBUFFER, set.f[n].f); gl.viewport(0, 0, this.PW, this.PH); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-      this.progs.pupd.use().set(s.common()).set({ tP: set.P[set.c], tIdx: this.tIdx, tPos: s.tPos, tW: tex, uIdxSize: [this.IW, this.IH], uVis: dtVis, uFrame: this.frame % 997, uMinSp: minSp, uLife: life, uJet: jet });
+      this.progs.pupd.use().set(s.common()).set({ tP: set.P[set.c], tIdx: this.tIdx, tPos: s.tPos, tW: tex, uIdxSize: [this.IW, this.IH], uVis: dtVis, uFrame: this.frame % 997, uMinSp: minSp, uLife: life, uJet: jet, uVScale: vs || 1 });
       gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); set.c = n;
     };
-    run(this.parts[0], s.B[c], 0.0, 0, 200);
+    if (this.opt.mode === 8) run(this.parts[0], s.O[0], 0.5, 2, 260, 40);     // ocean view: streaks follow the currents (sped up ×30)
+    else run(this.parts[0], s.B[c], 0.0, 0, 200);
     if (this.opt.jet) run(this.parts[1], s.C[c], 26.0, 1, 170);
   }
   setCamera(cam, w, h) {
@@ -139,9 +156,10 @@ class Renderer {
       const pxScale = 2 * Math.tan(this.fov / 2) / this.vh;
       const drawSet = (set, R, trail, px, jet) => {
         P.pdraw.use().set({ uVP: this.VP, uCam: this.eye, tP: set.P[set.c], tV: set.V[set.c], uR: R, uTrail: trail, uPx: px, uPxScale: pxScale, uJet: jet });
-        gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, jet ? Math.floor(this.nPart / 5) : this.nPart);
+        gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, jet === 1 ? Math.floor(this.nPart / 5) : this.nPart);
       };
-      drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
+      if (o.mode === 8) drawSet(this.parts[0], 1.012, 16000, 1.2 * (this.dpr || 1), 2);
+      else drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
       if (o.jet) drawSet(this.parts[1], 1.0445, 9000, 1.1 * (this.dpr || 1), 1);
     }
     // atmosphere rim

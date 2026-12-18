@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>TESSERA — a planet of weather</title>
-<meta name="claude:search" content="An interactive planet-scale weather and biome simulation on a globe tiled with triangular voxel-style cells, each holding temperature, humidity, wind and pressure. Drag to spin, pinch to zoom, tap a cell to read it; switch between biome, temperature, pressure, humidity, wind, rain and vorticity views and watch fronts, jet streams, a polar vortex, clouds and wind flow evolve through the seasons. Dark space look with a glowing atmosphere; a geodesic-grid climate model, weather globe or Earth simulator.">
+<meta name="claude:search" content="An interactive planet-scale weather and biome simulation on a globe tiled with triangular voxel-style cells, each holding temperature, humidity, wind and pressure. Drag to spin, pinch to zoom, tap a cell to read it; switch between biome, temperature, pressure, humidity, wind, rain, vorticity and ocean-current views, set weather stations that log data into graphs, and watch fronts, jet streams, a polar vortex, clouds and wind flow evolve through the seasons. Dark space look with a glowing atmosphere; a geodesic-grid climate model, weather globe or Earth simulator.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#04060d">
 <style>/*CSS*/</style>
@@ -19,7 +19,8 @@
   <div id="tour" class="g sheet"><h4>Explore</h4><div id="tour-list"></div></div>
   <div id="news" class="g sheet"><h4>Planet news</h4><div id="news-list"></div></div>
   <div id="marker"></div>
-  <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div></div>
+  <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div><button id="pb-st" class="btn">📍 Make this a weather station</button></div>
+  <div id="stations" class="g sheet"><h4>Weather stations</h4><div class="seg" id="st-var"></div><div id="st-list"></div></div>
   <div id="panel" class="g sheet">
     <h4>Layers</h4>
     <div class="chips wrap" id="layers"></div>
@@ -35,7 +36,7 @@
     <button class="btn" id="restart">Restart the climate</button>
   </div>
   <div id="dock" class="g">
-    <div id="ticker"><span id="tk-icon"></span><span id="tk-text">Waiting for weather…</span><span id="tk-day"></span><button id="newsbtn" title="All news">0</button></div>
+    <div id="ticker"><span id="tk-icon"></span><span id="tk-text">Waiting for weather…</span><span id="tk-day"></span><button id="stbtn" title="Weather stations" hidden>📍</button><button id="newsbtn" title="All news">0</button></div>
     <div id="legend"></div>
     <div class="chips" id="tools" hidden></div>
     <div class="chips" id="modes"></div>

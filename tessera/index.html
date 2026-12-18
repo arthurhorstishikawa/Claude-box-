@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>TESSERA — a planet of weather</title>
-<meta name="claude:search" content="An interactive planet-scale weather and biome simulation on a globe tiled with triangular voxel-style cells, each holding temperature, humidity, wind and pressure. Drag to spin, pinch to zoom, tap a cell to read it; switch between biome, temperature, pressure, humidity, wind, rain and vorticity views and watch fronts, jet streams, a polar vortex, clouds and wind flow evolve through the seasons. Dark space look with a glowing atmosphere; a geodesic-grid climate model, weather globe or Earth simulator.">
+<meta name="claude:search" content="An interactive planet-scale weather and biome simulation on a globe tiled with triangular voxel-style cells, each holding temperature, humidity, wind and pressure. Drag to spin, pinch to zoom, tap a cell to read it; switch between biome, temperature, pressure, humidity, wind, rain, vorticity and ocean-current views, set weather stations that log data into graphs, and watch fronts, jet streams, a polar vortex, clouds and wind flow evolve through the seasons. Dark space look with a glowing atmosphere; a geodesic-grid climate model, weather globe or Earth simulator.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#04060d">
 <style>:root{--bg:#04060d;--glass:rgba(11,16,28,.66);--line:rgba(160,190,255,.15);--ink:#e8eefc;--dim:#93a3c4;--acc:#6fd0ff;--top:calc(10px + env(safe-area-inset-top))}
@@ -110,6 +110,19 @@ button{font:inherit;color:inherit;cursor:pointer}
 #legend .vx-b{display:flex;gap:6px}
 #legend .vx-b button{flex:1;font:inherit;font-size:12px;padding:7px 8px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink)}
 #legend .vx-b button:active{background:rgba(255,255,255,.14)}
+#stbtn{border:1px solid rgba(255,190,90,.45);background:rgba(255,170,60,.12);border-radius:999px;height:24px;font-size:11px;font-weight:650;padding:0 8px;margin-right:4px}
+#stbtn[hidden]{display:none}
+#pb-st{margin-top:10px;font-size:12.5px}
+.pin{position:absolute;transform:translate(-50%,-100%);min-width:18px;height:18px;padding:0 4px;border-radius:9px 9px 9px 2px;background:#ffb347;color:#1a1206;font-size:11px;font-weight:800;text-align:center;line-height:18px;box-shadow:0 0 0 2px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.5);cursor:pointer;z-index:1}
+#stations .seg{margin-bottom:8px}#stations .seg button{flex:0 0 auto;padding:6px 9px;font-size:11.5px}
+#st-list .st{border-top:1px solid var(--line);padding:9px 0 4px}
+#st-list .st-h{display:flex;align-items:flex-start;gap:6px}
+#st-list .st-go{flex:1;text-align:left;background:none;border:0;padding:0;color:var(--ink)}
+#st-list .st-go b{display:block;font-size:13px}#st-list .st-go span{font-size:11px;color:var(--dim)}
+#st-list .st-rm{background:none;border:1px solid var(--line);border-radius:8px;width:26px;height:24px;color:var(--dim)}
+#st-list .st-now{font-size:11px;color:var(--dim);margin:4px 0}
+#st-list canvas{display:block;width:100%;height:120px;border-radius:10px;background:rgba(0,0,0,.22)}
+#st-list .empty{font-size:12px;color:var(--dim)}
 </style>
 </head>
 <body>
@@ -123,7 +136,8 @@ button{font:inherit;color:inherit;cursor:pointer}
   <div id="tour" class="g sheet"><h4>Explore</h4><div id="tour-list"></div></div>
   <div id="news" class="g sheet"><h4>Planet news</h4><div id="news-list"></div></div>
   <div id="marker"></div>
-  <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div></div>
+  <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div><button id="pb-st" class="btn">📍 Make this a weather station</button></div>
+  <div id="stations" class="g sheet"><h4>Weather stations</h4><div class="seg" id="st-var"></div><div id="st-list"></div></div>
   <div id="panel" class="g sheet">
     <h4>Layers</h4>
     <div class="chips wrap" id="layers"></div>
@@ -139,7 +153,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <button class="btn" id="restart">Restart the climate</button>
   </div>
   <div id="dock" class="g">
-    <div id="ticker"><span id="tk-icon"></span><span id="tk-text">Waiting for weather…</span><span id="tk-day"></span><button id="newsbtn" title="All news">0</button></div>
+    <div id="ticker"><span id="tk-icon"></span><span id="tk-text">Waiting for weather…</span><span id="tk-day"></span><button id="stbtn" title="Weather stations" hidden>📍</button><button id="newsbtn" title="All news">0</button></div>
     <div id="legend"></div>
     <div class="chips" id="tools" hidden></div>
     <div class="chips" id="modes"></div>
@@ -496,10 +510,63 @@ void main(){
   oE = vec4(Tm, Pm, veg, 0.0);
 }`;
 
+/* ── ocean: one wind-driven reduced-gravity layer. O = (current xyz [m/s], eta: thickness anomaly [m]).
+   Wind stress pushes the water, Earth's rotation turns it, the sloping layer pushes back (geostrophy), friction stops it.
+   That is enough for basin gyres with fast western boundary currents, equatorial currents and upwelling. ── */
+const GLSL_OCN_HEAD = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tPos, tG0, tG1, tO, tB; uniform isampler2D tNbr;
+uniform float uDt, uGH, uHo, uRo, uKo, uTau;
+layout(location=0) out vec4 oO;
+`;
+const GLSL_OCN_U = GLSL_OCN_HEAD + `
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  vec4 P = texelFetch(tPos, fc, 0);
+  if(idx >= uN || P.w > 0.0){ oO = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0); ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  vec4 P0 = texelFetch(tPos, u0, 0), P1 = texelFetch(tPos, u1, 0), P2 = texelFetch(tPos, u2, 0);
+  vec3 p = P.xyz, g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec4 O = texelFetch(tO, fc, 0), O0 = texelFetch(tO, u0, 0), O1 = texelFetch(tO, u1, 0), O2 = texelFetch(tO, u2, 0);
+  bool l0 = P0.w > 0.0, l1 = P1.w > 0.0, l2 = P2.w > 0.0;
+  float h0 = l0 ? O.w : O0.w, h1 = l1 ? O.w : O1.w, h2 = l2 ? O.w : O2.w;     // no slope across a coast
+  vec3 gEta = (h0*g0 + h1*g1 + h2*g2)/RE;
+  vec3 V1 = texelFetch(tB, fc, 0).xyz;
+  vec3 tau = 1.6e-6*uTau*length(V1)*V1/uHo;                 // wind stress / (rho_w * mixed depth)
+  vec3 U = O.xyz + uDt*proj(tau - uGH/uHo*gEta, p);
+  U /= 1.0 + uDt*uRo;
+  float th = 2.0*OM*p.z*uDt; U = U*cos(th) - cross(p, U)*sin(th);
+  // lateral friction (land neighbours count as still water: no-slip coasts)
+  U += uKo*(((l0 ? vec3(0) : O0.xyz) + (l1 ? vec3(0) : O1.xyz) + (l2 ? vec3(0) : O2.xyz))/3.0 - U);
+  // no flow into the coast
+  if(l0){ vec3 n = normalize(proj(P0.xyz-p, p)); U -= n*max(dot(U, n), 0.0); }
+  if(l1){ vec3 n = normalize(proj(P1.xyz-p, p)); U -= n*max(dot(U, n), 0.0); }
+  if(l2){ vec3 n = normalize(proj(P2.xyz-p, p)); U -= n*max(dot(U, n), 0.0); }
+  float sp = length(U); if(sp > 2.0) U *= 2.0/sp;
+  oO = vec4(proj(U, p), O.w);
+}`;
+const GLSL_OCN_H = GLSL_OCN_HEAD + `
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  vec4 P = texelFetch(tPos, fc, 0);
+  if(idx >= uN || P.w > 0.0){ oO = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0); ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  bool l0 = texelFetch(tPos, u0, 0).w > 0.0, l1 = texelFetch(tPos, u1, 0).w > 0.0, l2 = texelFetch(tPos, u2, 0).w > 0.0;
+  vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec4 O = texelFetch(tO, fc, 0), O0 = texelFetch(tO, u0, 0), O1 = texelFetch(tO, u1, 0), O2 = texelFetch(tO, u2, 0);
+  // flux-form divergence through ocean faces only (coasts are walls)
+  float D = ((l0 ? 0.0 : dot(0.5*(O.xyz+O0.xyz), g0)) + (l1 ? 0.0 : dot(0.5*(O.xyz+O1.xyz), g1)) + (l2 ? 0.0 : dot(0.5*(O.xyz+O2.xyz), g2)))/RE;
+  float eta = O.w - uDt*uHo*D;
+  float nm = 0.0, ns = 0.0; if(!l0){ ns += O0.w; nm += 1.0; } if(!l1){ ns += O1.w; nm += 1.0; } if(!l2){ ns += O2.w; nm += 1.0; }
+  if(nm > 0.0) eta += 0.5*uKo*(ns/nm - O.w);
+  eta /= 1.0 + uDt/(300.0*86400.0);
+  oO = vec4(O.xyz, clamp(eta, -400.0, 400.0));
+}`;
+
 /* ── pass 1: advection + thermodynamics + moisture + surface ── */
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO;
 uniform isampler2D tNbr;
+uniform float uUpw;
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
@@ -570,6 +637,19 @@ void main(){
   float sphi = p.z, cphi = sqrt(max(1.0-sphi*sphi,1e-6));
   float qn = insolQ(sphi, cphi, uSD, uCD);
   float Tg = S.x, soil = S.z, snow = S.w;
+  float upw = 0.0;
+  if(!land){
+    // ocean currents carry heat and sea ice; coasts are walls (a land neighbour contributes this cell's own value)
+    vec4 Oc = texelFetch(tO, fc, 0), Oa = texelFetch(tO, u0, 0), Ob = texelFetch(tO, u1, 0), Ocn = texelFetch(tO, u2, 0);
+    vec4 Sa = texelFetch(tS, u0, 0), Sb = texelFetch(tS, u1, 0), Sc = texelFetch(tS, u2, 0);
+    bool la = P0.w > 0.0, lb = P1.w > 0.0, lc = P2.w > 0.0;
+    vec4 wo = slw(-Oc.xyz*k, p, e0, e1, e2);
+    Tg = ad(S.x, la ? S.x : Sa.x, lb ? S.x : Sb.x, lc ? S.x : Sc.x, wo);
+    snow = max(ad(S.w, la ? S.w : Sa.w, lb ? S.w : Sb.w, lc ? S.w : Sc.w, wo), 0.0);
+    // divergent surface water is replaced from below by cold deep water (equatorial and coastal upwelling)
+    float D = ((la ? 0.0 : dot(0.5*(Oc.xyz+Oa.xyz), g0)) + (lb ? 0.0 : dot(0.5*(Oc.xyz+Ob.xyz), g1)) + (lc ? 0.0 : dot(0.5*(Oc.xyz+Ocn.xyz), g2)))/RE;
+    upw = uUpw*max(D, 0.0)*max(Tg - 276.0, 0.0);
+  }
   float glac = (land && (abs(p.z) > 0.966 || (abs(p.z) > 0.9 && elev > 150.0))) ? 1.0 : 0.0;   // permanent ice sheet: all land poleward of 75°, high ground poleward of 64°   // permanent polar ice sheet
   float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;
   float hI = land ? 0.0 : snow*0.01;                          // sea-ice thickness [m]
@@ -593,6 +673,7 @@ void main(){
   float ratio = land ? 0.75 : mix(0.05, 0.75, ice);
   float tauSH = land ? 1.1*86400.0 : 1.6*86400.0;
   float Tgn = Tg + uDt*((Tgeq-Tg)/tauG + ratio*(T1+14.0-Tg)/tauSH);
+  Tgn -= uDt*upw;
   Tgn = clamp(Tgn, 180.0, 330.0);
 
   // ── radiative relaxation + surface sensible heat ──
@@ -1029,10 +1110,12 @@ float field(ivec2 c, int m){
   if(m == 4){ return length(texelFetch(tB, c, 0).xyz); }
   if(m == 5){ return texelFetch(tR, c, 0).x; }
   if(m == 6){ return length(texelFetch(tC, c, 0).xyz); }
+  if(m == 8){ return texelFetch(tS, c, 0).x - 273.15; }
   if(m == 7){ float z = texelFetch(tPos, c, 0).z, sg = sign(z)*smoothstep(0.0, 0.26, abs(z));  /* cyclonic positive in both hemispheres, fading to zero across the equator: no hard seam */ return texelFetch(tD1, c, 0).y*sg*1.0e5; }
   return 0.0;
 }
 vec3 colorize(float f, int m){
+  if(m == 8) return turbo(0.06 + 0.9*(f+2.0)/32.0);
   if(m == 1) return turbo(0.04 + 0.92*(f+40.0)/80.0);
   if(m == 2) return pal5(vec3(0.16,0.28,0.80), vec3(0.45,0.70,0.92), vec3(0.93,0.94,0.90), vec3(0.95,0.62,0.30), vec3(0.78,0.14,0.16), (f-982.0)/56.0);
   if(m == 3) return pal5(vec3(0.50,0.36,0.20), vec3(0.80,0.72,0.50), vec3(0.78,0.90,0.88), vec3(0.20,0.58,0.80), vec3(0.06,0.14,0.55), f/1.05);
@@ -1077,6 +1160,11 @@ void main(){
   float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.966 || (abs(P.z) > 0.9 && elev > 150.0)) ? 1.0 : 0.0) : 0.0;
   vec3 col;
   if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, S.w);
+  else if(uMode == 8){
+    // ocean view: sea-surface temperature, ice on top; land muted so the currents stand out
+    if(land) col = mix(landCol(E.x, E.y, E.z, elev, snowc), vec3(0.32), 0.55)*0.62;
+    else col = mix(colorize(S.x - 273.15, 8), vec3(0.80,0.85,0.90), sst(0.0, 35.0, S.w));
+  }
   else { col = colorize(field(fc, uMode), uMode); if(!land) col *= 0.93; }
   // contour flags: draw the line on the higher side of every bin change
   float flags = 0.0;
@@ -1233,7 +1321,7 @@ void main(){ o = vec4(vCol*vAlpha, vAlpha); }`;
 
 /* ── wind particles ── */
 const GLSL_PART_UPD = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tP, tIdx, tPos, tW, tOv; uniform vec2 uIdxSize; uniform float uVis, uFrame, uMinSp, uLife, uJet;
+uniform sampler2D tP, tIdx, tPos, tW, tOv; uniform vec2 uIdxSize; uniform float uVis, uFrame, uMinSp, uLife, uJet, uVScale;
 layout(location=0) out vec4 oP; layout(location=1) out vec4 oV;
 vec3 rndSph(vec2 s){ float z = hash13(vec3(s, uFrame*0.37))*2.0-1.0; float a = hash13(vec3(s.yx+7.3, uFrame*0.61))*6.2831853; float r = sqrt(max(1.0-z*z,0.0)); return vec3(r*cos(a), r*sin(a), z); }
 void main(){
@@ -1246,7 +1334,7 @@ void main(){
     ivec2 ic = ivec2(clamp(int((lon/6.2831853 + 0.5)*uIdxSize.x), 0, int(uIdxSize.x)-1), clamp(int((lat/3.14159265 + 0.5)*uIdxSize.y), 0, int(uIdxSize.y)-1));
     int cell = int(texelFetch(tIdx, ic, 0).x + 0.5);
     ivec2 c = ivec2(cell & uMask, cell >> uShift);
-    v = texelFetch(tW, c, 0).xyz;
+    v = texelFetch(tW, c, 0).xyz*uVScale;
     p = normalize(p + v*(uVis/RE));
     age += (1.0/uLife)*(0.7 + 0.6*hash13(vec3(sd, 3.1)));
     if(uJet > 0.5 && length(v) < uMinSp*0.7) age = 1.0;
@@ -1256,13 +1344,13 @@ void main(){
     ivec2 ic = ivec2(clamp(int((lon/6.2831853 + 0.5)*uIdxSize.x), 0, int(uIdxSize.x)-1), clamp(int((lat/3.14159265 + 0.5)*uIdxSize.y), 0, int(uIdxSize.y)-1));
     int cell = int(texelFetch(tIdx, ic, 0).x + 0.5);
     ivec2 c = ivec2(cell & uMask, cell >> uShift);
-    vec3 vv = texelFetch(tW, c, 0).xyz;
+    vec3 vv = texelFetch(tW, c, 0).xyz*uVScale;
     if(length(vv) >= uMinSp){ p = q; age = hash13(vec3(sd, uFrame))*0.25; v = vv; } else { p = q; age = 1.0; v = vec3(0.0); }
   }
   oP = vec4(p, age); oV = vec4(v, length(v));
 }`;
 const GLSL_PART_VS = GLSL_HEAD + `
-uniform mat4 uVP; uniform sampler2D tP, tV; uniform vec3 uCam; uniform float uR, uTrail, uPx, uPxScale, uPartW;
+uniform mat4 uVP; uniform sampler2D tP, tV; uniform vec3 uCam; uniform float uR, uTrail, uPx, uPxScale, uPartW, uJet;
 out float vA; out float vT;
 void main(){
   int inst = gl_InstanceID; ivec2 sz = textureSize(tP, 0); ivec2 fc = ivec2(inst % sz.x, inst / sz.x);
@@ -1279,13 +1367,13 @@ void main(){
   w += sdv*side*uPx*dist*uPxScale*(0.35 + 0.65*head);
   gl_Position = uVP*vec4(w, 1.0);
   float fade = sin(3.14159265*clamp(P.w, 0.0, 1.0));
-  vA = fade*clamp((dcam-1.0)/1.6, 0.4, 1.0)*smoothstep(0.4, 4.0, sp)*(P.w < 1.0 ? 1.0 : 0.0)*(0.1 + 0.9*head); vT = sp;
+  vA = fade*clamp((dcam-1.0)/1.6, 0.4, 1.0)*(uJet > 1.5 ? 0.35 + 0.65*smoothstep(0.3, 3.0, sp) : smoothstep(0.4, 4.0, sp))*(P.w < 1.0 ? 1.0 : 0.0)*(0.1 + 0.9*head); vT = sp;
 }`;
 const GLSL_PART_FS = GLSL_HEAD + `
 uniform float uJet; in float vA; in float vT; out vec4 o;
 void main(){
-  vec3 c = uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.50,0.78,0.95), vec3(0.82,0.96,1.0), smoothstep(5.0, 20.0, vT));
-  o = vec4(c, vA*(uJet > 0.5 ? 0.55 : 0.5));
+  vec3 c = uJet > 1.5 ? mix(vec3(0.55,0.85,1.0), vec3(1.0,1.0,1.0), smoothstep(2.0, 12.0, vT)) : uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.50,0.78,0.95), vec3(0.82,0.96,1.0), smoothstep(5.0, 20.0, vT));
+  o = vec4(c, vA*(uJet > 1.5 ? 0.62 : uJet > 0.5 ? 0.55 : 0.5));
 }`;
 
 /* ── sky: stars, nebula glow, atmosphere rim ── */
@@ -1358,6 +1446,17 @@ void main(){
   vec4 A = texelFetch(tA, c, 0), S = texelFetch(tS, c, 0);
   o0 = vec4(1013.25*exp(A.z), tAir(S.x, A.x) - 273.15, length(texelFetch(tB, c, 0).xyz), texelFetch(tR, c, 0).x);
   o1 = vec4(length(texelFetch(tC, c, 0).xyz), texelFetch(tPos, c, 0).w, S.w, float(cell));
+}`;
+
+/* ── weather stations: gather up to 16 cells into one tiny texture so all stations are read back at once ── */
+const GLSL_STATION = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tA, tB, tS, tR, tO; uniform vec4 uC[4];
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main(){
+  int k = int(gl_FragCoord.x); int cell = int(uC[k/4][k - (k/4)*4] + 0.5); ivec2 c = cuv(cell);
+  vec4 A = texelFetch(tA, c, 0), S = texelFetch(tS, c, 0);
+  o0 = vec4(tAir(S.x, A.x) - 273.15, 1013.25*exp(A.z), length(texelFetch(tB, c, 0).xyz), texelFetch(tR, c, 0).x);
+  o1 = vec4(100.0*clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2), S.x - 273.15, length(texelFetch(tO, c, 0).xyz), S.w);
 }`;
 
 /* ───────────── Icosahedral geodesic mesh: every triangle is a cell ───────────── */
@@ -1665,7 +1764,7 @@ class Sim {
     this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
     const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
     this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
-    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1 };
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 7, upw: 0.06 };
     this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
     this._upload();
     this._programs();
@@ -1688,6 +1787,7 @@ class Sim {
     const T = () => mkTex(gl, W, H, 'f32');
     this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
+    this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];   // ocean: O[0] is current; O[1] is scratch
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
     this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
     this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
@@ -1705,7 +1805,7 @@ class Sim {
     const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
     this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
     this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD0 = mk('diag0', GLSL_DIAG0); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
-    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat');
+    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat'); this.pOU = mk('ocnU', GLSL_OCN_U); this.pOH = mk('ocnH', GLSL_OCN_H);
   }
   massFix() {
     const gl = this.gl, c = this.cur; let first = true;
@@ -1724,6 +1824,11 @@ class Sim {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST);
     this.pZ.use().set({ tA: this.A[c], tB: this.B[c], tC: this.C[c], tG0: this.tG0, tPos: this.tPos, uMask: this.mask, uShift: this.shift, uN: this.mesh.N, uNB: this.NB });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.POINTS, 0, this.mesh.N); gl.disable(gl.BLEND);
+  }
+  ocean(n) {
+    const P = this.par, u = { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tB: this.B[n], uDt: this.dt, uGH: P.oGH, uHo: P.oH, uRo: P.oR / 86400, uKo: P.oK, uTau: P.oTau };
+    this.pass(this.pOU, this.fO[1], Object.assign({ tO: this.O[0] }, u));
+    this.pass(this.pOH, this.fO[0], Object.assign({ tO: this.O[1] }, u));
   }
   strat() {
     const gl = this.gl, P = this.par, n = 1 - this.cs, dt = this.simSec - (this.stT || 0); this.stT = this.simSec;
@@ -1767,16 +1872,18 @@ class Sim {
     const [sD, cD] = this.decl();
     this.pass(this.pInit, this.fInit, { tPos: this.tPos, uSD: sD, uCD: cD, uWaves: new Float32Array(waves) });
     this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });
+    for (const f of this.fO) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); }
     this.initStrat();
     this.diag();
   }
   step() {
     const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
     if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) { this.zonal(); this.strat(); } }
-    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.O[0], uUpw: P.upw, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
+    this.ocean(n);
     this.pk = null; this.cur = n; this.steps++; this.simSec += this.dt; this.climAccum += this.dt;
     if (this.climAccum >= this.dt * 8) this.climate();
   }
@@ -1842,6 +1949,7 @@ const MODES = [
   { id: 5, name: 'Rain',        fld: 5, ci: 2,   unit: 'mm/d', lo: 0, hi: 16, stops: ['#12171f', '#194d94', '#1ab8d1', '#edf261', '#ff59d9'] },
   { id: 6, name: 'Jet stream',   fld: 6, ci: 10,  unit: 'm/s', lo: 0, hi: 75, stops: ['#0a0f33', '#264dbf', '#33ccd1', '#ffe659', '#ff59a6'] },
   { id: 7, name: 'Polar vortex',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
+  { id: 8, name: 'Ocean',       fld: 8, ci: 2,   unit: '°C', lo: -2, hi: 30, stops: ['#30123b', '#4686fb', '#1be5b5', '#a4fc3c', '#fbb938', '#e4460a'] },
 ];
 
 class Renderer {
@@ -1850,7 +1958,7 @@ class Renderer {
     this.progs = {};
     const mk = (n, vs, fs) => (this.progs[n] = new Prog(gl, vs, fs, n));
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
-    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE);
+    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE); mk('stn', GLSL_FS_VERT, GLSL_STATION);
     this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray();
     this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true };
     this.frame = 0;
@@ -1860,6 +1968,7 @@ class Renderer {
     const { W, H } = sim;
     this.tCol = mkTex(gl, W, H, 'u8'); this.tOv = mkTex(gl, W, H, 'u8'); this.fCol = mkFBO(gl, [this.tCol, this.tOv]);
     this.tIdx = mkTex(gl, IW, IH, 'f32', idxMap);
+    this.tStA = mkTex(gl, 16, 1, 'f32'); this.tStB = mkTex(gl, 16, 1, 'f32'); this.fStn = mkFBO(gl, [this.tStA, this.tStB]);
     this.GW = 120; this.GH = 60; this.tSa = mkTex(gl, this.GW, this.GH, 'f32'); this.tSb = mkTex(gl, this.GW, this.GH, 'f32'); this.fSamp = mkFBO(gl, [this.tSa, this.tSb]);
     // walls
     this.nWalls = walls.length >> 1;
@@ -1898,15 +2007,30 @@ class Renderer {
     gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return { a, b, GW: this.GW, GH: this.GH };
   }
+  // read every station in one go: returns [{T, P, W, R, H, G, C, I}] in the order of cells
+  stations(cells) {
+    const gl = this.gl, s = this.sim, c = s.cur, n = Math.min(16, cells.length); if (!n) return [];
+    const u = new Float32Array(16); for (let i = 0; i < n; i++) u[i] = cells[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fStn.f); gl.viewport(0, 0, 16, 1); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.O[0], uC: u });
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const a = new Float32Array(64), b = new Float32Array(64);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, a);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, b);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const out = []; for (let i = 0; i < n; i++) out.push({ T: a[i*4], P: a[i*4+1], W: a[i*4+2], R: a[i*4+3], H: b[i*4], G: b[i*4+1], C: b[i*4+2], I: b[i*4+3] });
+    return out;
+  }
   updateParticles(dtVis) {
     const gl = this.gl, s = this.sim, c = s.cur; this.frame++;
-    const run = (set, tex, minSp, jet, life) => {
+    const run = (set, tex, minSp, jet, life, vs) => {
       const n = 1 - set.c;
       gl.bindFramebuffer(gl.FRAMEBUFFER, set.f[n].f); gl.viewport(0, 0, this.PW, this.PH); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-      this.progs.pupd.use().set(s.common()).set({ tP: set.P[set.c], tIdx: this.tIdx, tPos: s.tPos, tW: tex, uIdxSize: [this.IW, this.IH], uVis: dtVis, uFrame: this.frame % 997, uMinSp: minSp, uLife: life, uJet: jet });
+      this.progs.pupd.use().set(s.common()).set({ tP: set.P[set.c], tIdx: this.tIdx, tPos: s.tPos, tW: tex, uIdxSize: [this.IW, this.IH], uVis: dtVis, uFrame: this.frame % 997, uMinSp: minSp, uLife: life, uJet: jet, uVScale: vs || 1 });
       gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); set.c = n;
     };
-    run(this.parts[0], s.B[c], 0.0, 0, 200);
+    if (this.opt.mode === 8) run(this.parts[0], s.O[0], 0.5, 2, 260, 40);     // ocean view: streaks follow the currents (sped up ×30)
+    else run(this.parts[0], s.B[c], 0.0, 0, 200);
     if (this.opt.jet) run(this.parts[1], s.C[c], 26.0, 1, 170);
   }
   setCamera(cam, w, h) {
@@ -1948,9 +2072,10 @@ class Renderer {
       const pxScale = 2 * Math.tan(this.fov / 2) / this.vh;
       const drawSet = (set, R, trail, px, jet) => {
         P.pdraw.use().set({ uVP: this.VP, uCam: this.eye, tP: set.P[set.c], tV: set.V[set.c], uR: R, uTrail: trail, uPx: px, uPxScale: pxScale, uJet: jet });
-        gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, jet ? Math.floor(this.nPart / 5) : this.nPart);
+        gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, jet === 1 ? Math.floor(this.nPart / 5) : this.nPart);
       };
-      drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
+      if (o.mode === 8) drawSet(this.parts[0], 1.012, 16000, 1.2 * (this.dpr || 1), 2);
+      else drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
       if (o.jet) drawSet(this.parts[1], 1.0445, 9000, 1.1 * (this.dpr || 1), 1);
     }
     // atmosphere rim
@@ -2000,7 +2125,7 @@ class Renderer {
   async function load() {
     S.ready = false; cancelAnimationFrame(S.raf);
     if (S.sim) { S.sim.dispose(); freeRes(gl, mark); S.sim = null; if (S.rend.wallBuf) { gl.deleteBuffer(S.rend.wallBuf); } }
-    $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null;
+    $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null; if (S.sim) clearStations();
     $('#skip').style.display = 'none';
     bootShow('Raising continents…', 0.02);
     const labels = { mesh: 'Tiling the sphere…', terrain: 'Raising continents…', index: 'Indexing cells…', done: 'Uploading…' };
@@ -2121,11 +2246,113 @@ class Renderer {
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
+      ...(land ? [] : [(() => { const O = sim.readCell(sim.O[0], i), w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })()]),
       land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
       ['Climate mean', tC(E[0]) + ' · ' + Math.round(E[1]) + ' mm/yr'],
     ];
     $('#pb-rows').innerHTML = rows.map(r => '<div><span>' + r[0] + '</span><b>' + r[1] + '</b></div>').join('');
+    $('#pb-st').textContent = stationAt(i) ? '📈 Show ' + stationAt(i).name + '’s graphs' : '📍 Make this a weather station';
     $('#probe').hidden = false;
+  }
+  $('#pb-st').onclick = () => { if (S.probe) addStation(S.probe.cell); };
+
+  /* ── weather stations: log a cell's weather over time and draw it as graphs ── */
+  const ST = { list: [], next: 1, lastT: -1e9, v: 'T' };
+  const SVARS = [['T', 'Air temp', '°C', '#ff9b54'], ['P', 'Pressure', 'hPa', '#8fb7ff'], ['W', 'Wind', 'm/s', '#5ee0c4'], ['R', 'Rain', 'mm/day', '#4aa8ff'],
+    ['H', 'Humidity', '%', '#b28dff'], ['G', 'Ground / sea', '°C', '#ffd166'], ['C', 'Current', 'm/s', '#34d1ff'], ['I', 'Snow / ice', '', '#e6eefc']];
+  function stationAt(cell) { return ST.list.find(s => s.cell === cell); }
+  function addStation(cell) {
+    const ex = stationAt(cell); if (ex) { openStations(); return; }
+    if (ST.list.length >= 16) { toast('That’s 16 stations — remove one first.'); return; }
+    const m = S.sim.mesh, x = m.pos[cell*3], y = m.pos[cell*3+1], z = m.pos[cell*3+2], id = ST.next++;
+    const pin = document.createElement('div'); pin.className = 'pin'; pin.textContent = id; pin.onclick = () => openStations(id); $('#hud').appendChild(pin);
+    const st = { id, name: 'Station ' + id, cell, lat: Math.asin(z), lon: Math.atan2(y, x), land: S.sim.terr.elev[cell] > 0, t: [], d: {}, pin };
+    for (const [k] of SVARS) st.d[k] = [];
+    ST.list.push(st); logStations(true); syncStBtn();
+    $('#pb-st').textContent = '📈 Show ' + st.name + '’s graphs';
+    toast(st.name + ' is logging. Let time run, then tap 📍 (bottom bar) or the pin to see its graphs.', 6000);
+  }
+  function removeStation(id) {
+    const i = ST.list.findIndex(s => s.id === id); if (i < 0) return;
+    ST.list[i].pin.remove(); ST.list.splice(i, 1); syncStBtn(); drawStations(true);
+  }
+  function clearStations() { ST.list.forEach(s => s.pin.remove()); ST.list = []; ST.next = 1; ST.lastT = -1e9; syncStBtn(); }
+  function syncStBtn() { const b = $('#stbtn'); b.hidden = !ST.list.length; b.textContent = '📍' + (ST.list.length || ''); if (!ST.list.length) $('#stations').classList.remove('open'); }
+  function logStations(force) {
+    if (!ST.list.length || !S.sim) return;
+    const d = S.sim.days, every = Math.max(0.1, (S.speed || 0) / 15);
+    if (!force && d - ST.lastT < every) return; ST.lastT = d;
+    const v = rend.stations(ST.list.map(s => s.cell));
+    ST.list.forEach((s, i) => {
+      if (s.t.length && d <= s.t[s.t.length - 1]) return;
+      s.t.push(d); for (const [k] of SVARS) s.d[k].push(v[i][k]);
+      if (s.t.length > 5000) { s.t.splice(0, 1000); for (const [k] of SVARS) s.d[k].splice(0, 1000); }
+    });
+  }
+  function openStations(id) {
+    closeSheets('#stations'); $('#stations').classList.add('open'); drawStations(true);
+    if (id) { const el = document.querySelector('#st-list [data-id="' + id + '"]'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+  }
+  $('#stbtn').onclick = () => $('#stations').classList.contains('open') ? closeSheets() : openStations();
+  $('#st-var').innerHTML = SVARS.map(v => '<button data-k="' + v[0] + '"' + (v[0] === ST.v ? ' class="on"' : '') + '>' + v[1] + '</button>').join('');
+  $('#st-var').onclick = e => { const b = e.target.closest('button'); if (!b) return; ST.v = b.dataset.k; $('#st-var').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawStations(); };
+  $('#st-list').onclick = e => {
+    const rm = e.target.closest('.st-rm'); if (rm) { removeStation(+rm.dataset.id); return; }
+    const go = e.target.closest('.st-go'); if (go) { const s = ST.list.find(x => x.id === +go.dataset.id); if (s) { closeSheets(); goTo(s.lat, s.lon, 2.4); S.focus = { p: unit(s.lat, s.lon), t: performance.now() }; } }
+  };
+  function drawStations(rebuild) {
+    const L = $('#st-list'); if (!$('#stations').classList.contains('open')) return;
+    if (!ST.list.length) { L.innerHTML = '<p class="empty">Tap any cell, then “Make this a weather station”.</p>'; return; }
+    if (rebuild || L.children.length !== ST.list.length) {
+      L.innerHTML = ST.list.map(s => '<div class="st" data-id="' + s.id + '"><div class="st-h"><button class="st-go" data-id="' + s.id + '"><b>📍' + s.id + ' ' + s.name + '</b><span>' + where(s.lat, s.lon, s.land) + '</span></button><button class="st-rm" data-id="' + s.id + '" title="Remove">×</button></div><div class="st-now"></div><canvas></canvas></div>').join('');
+    }
+    const V = SVARS.find(v => v[0] === ST.v);
+    ST.list.forEach((s, i) => { const card = L.children[i]; card.querySelector('.st-now').textContent = nowLine(s); chart(card.querySelector('canvas'), s, V); });
+  }
+  function nowLine(s) {
+    const n = s.t.length - 1; if (n < 0) return '';
+    const g = k => s.d[k][n];
+    return g('T').toFixed(1) + ' °C · ' + g('P').toFixed(0) + ' hPa · ' + g('W').toFixed(1) + ' m/s · ' + g('R').toFixed(1) + ' mm/d' + (s.land ? '' : ' · current ' + g('C').toFixed(2) + ' m/s') + '  — ' + (s.t[n] - s.t[0]).toFixed(1) + ' days logged';
+  }
+  function chart(cv, s, V) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr; if (!W) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const c = cv.getContext('2d'); c.clearRect(0, 0, W, H);
+    const t = s.t, y = s.d[V[0]], n = t.length;
+    c.font = (10 * dpr) + 'px system-ui,sans-serif'; c.fillStyle = 'rgba(220,230,255,.55)';
+    if (n < 2) { c.fillText('Collecting data… let time run.', 8 * dpr, H / 2); return; }
+    const pl = 34 * dpr, pr = 6 * dpr, pt = 8 * dpr, pb = 16 * dpr, cw = W - pl - pr, ch = H - pt - pb;
+    let lo = Infinity, hi = -Infinity; for (const v of y) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (V[0] === 'R' || V[0] === 'W' || V[0] === 'C' || V[0] === 'I') lo = 0;
+    if (hi - lo < 1e-6) { hi += 1; lo -= V[0] === 'R' ? 0 : 1; } const pad = (hi - lo) * 0.08; hi += pad; if (lo !== 0) lo -= pad;
+    const t0 = t[0], t1 = t[n - 1], X = v => pl + (v - t0) / Math.max(t1 - t0, 1e-6) * cw, Y = v => pt + (1 - (v - lo) / (hi - lo)) * ch;
+    // winter shading for this station's hemisphere
+    const yd = S.yearDays, ph0 = S.sim.opt.startPhase, hs = s.lat >= 0 ? 1 : -1;
+    c.fillStyle = 'rgba(120,160,255,.07)';
+    for (let x = 0; x < cw; x += 2 * dpr) { const td = t0 + x / cw * (t1 - t0), dec = Math.sin(((td / yd + ph0) % 1) * 2 * Math.PI); if (dec * hs < -0.5) c.fillRect(pl + x, pt, 2 * dpr, ch); }
+    // grid
+    c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 1; c.fillStyle = 'rgba(220,230,255,.6)'; c.textAlign = 'right';
+    for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3, yy = Y(v); c.beginPath(); c.moveTo(pl, yy); c.lineTo(W - pr, yy); c.stroke(); c.fillText(v.toFixed(Math.abs(hi - lo) < 5 ? 1 : 0), pl - 4 * dpr, yy + 3 * dpr); }
+    c.textAlign = 'left'; c.fillText('day ' + t0.toFixed(0), pl, H - 3 * dpr); c.textAlign = 'right'; c.fillText('day ' + t1.toFixed(0) + (V[2] ? '  ·  ' + V[2] : ''), W - pr, H - 3 * dpr);
+    if (lo < 0 && hi > 0 && V[2] === '°C') { c.strokeStyle = 'rgba(160,200,255,.35)'; c.setLineDash([4 * dpr, 4 * dpr]); c.beginPath(); c.moveTo(pl, Y(0)); c.lineTo(W - pr, Y(0)); c.stroke(); c.setLineDash([]); }
+    const step = Math.max(1, Math.floor(n / (cw / dpr)));
+    if (V[0] === 'R') {      // rain as bars
+      c.fillStyle = V[3]; const bw = Math.max(1, cw / n * step);
+      for (let i = 0; i < n; i += step) { let m = 0; for (let j = i; j < Math.min(n, i + step); j++) m = Math.max(m, y[j]); if (m > 0.05) c.fillRect(X(t[i]), Y(m), bw, Y(0) - Y(m)); }
+    } else {
+      const grd = c.createLinearGradient(0, pt, 0, pt + ch); grd.addColorStop(0, V[3] + '55'); grd.addColorStop(1, V[3] + '00');
+      c.beginPath(); c.moveTo(X(t[0]), Y(y[0])); for (let i = step; i < n; i += step) c.lineTo(X(t[i]), Y(y[i])); c.lineTo(X(t[n - 1]), Y(y[n - 1]));
+      c.strokeStyle = V[3]; c.lineWidth = 1.6 * dpr; c.lineJoin = 'round'; c.stroke();
+      c.lineTo(X(t[n - 1]), pt + ch); c.lineTo(X(t[0]), pt + ch); c.closePath(); c.fillStyle = grd; c.fill();
+    }
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(X(t[n - 1]), Y(y[n - 1]), 2.6 * dpr, 0, 7); c.fill();
+  }
+  function placePins() {
+    for (const s of ST.list) {
+      const q = project(unit(s.lat, s.lon), 1.02);
+      if (!q.vis) { s.pin.style.display = 'none'; continue; }
+      s.pin.style.display = 'block'; s.pin.style.left = q.x + '%'; s.pin.style.top = q.y + '%';
+    }
   }
   $('#pb-close').onclick = () => { $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null; };
 
@@ -2138,6 +2365,7 @@ class Renderer {
     { m: 5, name: 'Rain',         on: ['fronts', 'winds', ] },
     { m: 6, name: 'Jet stream',   on: ['jet', 'winds', ] },
     { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
+    { m: 8, name: 'Ocean',        on: ['winds'] },
   ];
   const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
   const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate. Grey ice is new; white ice is thick; blue ice is melting.',
@@ -2146,6 +2374,7 @@ class Renderer {
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
     5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
     6: 'Wind speed ~8 km up. The bright ribbons are the jet streams, meandering around the planet.',
+    8: 'Sea-surface temperature and ocean currents (streaks, sped up). Winds spin the oceans into great gyres; warm currents race along the western edges of oceans, and cold deep water wells up along the equator and some coasts.',
     7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex. When it collapses, the cap breaks into lobes and Arctic air spills toward the mid-latitudes.' };
   const modeBox = $('#modes'), layBox = $('#layers');
   VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
@@ -2227,7 +2456,7 @@ class Renderer {
   }
 
   /* ── settings ── */
-  const closeSheets = except => { ['#panel', '#tour', '#news'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
+  const closeSheets = except => { ['#panel', '#tour', '#news', '#stations'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
   const toggleSheet = id => { closeSheets(id); $(id).classList.toggle('open'); };
   $('#gear').onclick = () => toggleSheet('#panel');
   const seg = (id, cb) => { const el = $(id); el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); }); };
@@ -2237,7 +2466,7 @@ class Renderer {
   S.setSpeed = setSpeed; $('#speedbar').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s)); setSpeed(2);
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
   $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
-  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); closeSheets(); } };
+  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); } };
   $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-p button[data-v="' + S.partDensity + '"]')?.classList.add('on');
   $('#exag').dispatchEvent(new Event('input'));
   $('#fs').onclick = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else { try { const r = (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); if (r && r.catch) r.catch(() => {}); } catch (e) {} } };
@@ -2440,7 +2669,8 @@ class Renderer {
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
-    placeHL();
+    placeHL(); placePins();
+    if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); }
     // dynamic render resolution: keep the frame rate up on slow GPUs
     if (now - (S.rsT || 0) > 1500) { S.rsT = now; if (fpsAvg > 30 && S.maxSteps <= 1 && S.rscale > 0.55) S.rscale = Math.max(0.55, S.rscale - 0.1); else if (fpsAvg < 18 && S.rscale < 1) S.rscale = Math.min(1, S.rscale + 0.05); }
     // marker
