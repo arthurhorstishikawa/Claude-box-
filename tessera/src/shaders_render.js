@@ -71,7 +71,7 @@ void main(){
   vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0);
   float RH = clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2);
   float cf = max(1.0-exp(-S.y/0.03), 0.65*sst(0.72, 1.0, RH));
-  float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.91 && elev > 600.0) ? 1.0 : 0.0) : 0.0;
+  float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.9 && elev > 150.0) ? 1.0 : 0.0) : 0.0;
   float ice = land ? 0.0 : clamp((271.4-S.x)/1.2, 0.0, 1.0);
   vec3 col;
   if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, ice);

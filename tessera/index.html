@@ -412,9 +412,9 @@ float insolQ(float sphi, float cphi, float sD, float cD){
   return h0*sphi*sD + cphi*cD*sin(h0);
 }
 float qcap(float q){ return min(q,0.97) + 0.12*max(q-0.97, 0.0); }
-float tgBase(float qabs){ return 236.0 + 74.0*qcap(qabs); }           // surface radiative-equilibrium temperature
+float tgBase(float qabs){ return 242.0 + 68.0*qcap(qabs); }           // surface radiative-equilibrium temperature
 float teq1f(float qn){ return 0.93*tgBase(qn) - 4.0; }                        // lower-layer target
-float teq3f(float qn){ return 196.0 + 30.0*pow(qcap(qn), 1.3); }        // upper-layer target
+float teq3f(float qn){ return 213.0 + 24.0*pow(qcap(qn), 1.3); }        // upper-layer target
 // idealised zonal-mean sea-level pressure anomaly (ln units) for the balanced start
 float xProfile(float lat){
   return (-3.0*exp(-pow(lat/10.0,2.0)) + 8.0*exp(-pow((lat-30.0)/12.0,2.0)) - 11.0*exp(-pow((lat-62.0)/12.0,2.0)) + 4.0*exp(-pow((lat-90.0)/14.0,2.0)))/1013.25;
@@ -548,7 +548,7 @@ void main(){
   float sphi = p.z, cphi = sqrt(max(1.0-sphi*sphi,1e-6));
   float qn = insolQ(sphi, cphi, uSD, uCD);
   float Tg = S.x, soil = S.z, snow = S.w;
-  float glac = (land && abs(p.z) > 0.91 && elev > 600.0) ? 1.0 : 0.0;   // permanent polar ice sheet
+  float glac = (land && abs(p.z) > 0.9 && elev > 150.0) ? 1.0 : 0.0;   // permanent polar ice sheet
   float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;
   float ice = land ? 0.0 : clamp((271.4-Tg)/1.2, 0.0, 1.0);
   float alb = land ? mix(0.22 + 0.06*(1.0-E.z), 0.64, snowc) : mix(0.07, 0.62, ice);
@@ -559,7 +559,7 @@ void main(){
   float qabs = qn*(1.0-alb)*(1.0-0.50*cfr)/0.76;
   float Tgeq = tgBase(qabs);
   if(land){
-    Tgeq -= 6.5e-3*elev; Tgeq += uWarm*(1.0-soil)*(1.0-snowc)*sst(0.2,0.9,qn);
+    Tgeq -= 6.5e-3*elev + 14.0*glac; Tgeq += uWarm*(1.0-soil)*(1.0-snowc)*sst(0.2,0.9,qn);
     if(Tgeq > 306.0) Tgeq = 306.0 + (Tgeq-306.0)*0.55;
   } else {
     if(Tgeq > 299.0) Tgeq = 299.0 + (Tgeq-299.0)*0.35;
@@ -572,7 +572,7 @@ void main(){
   Tgn = clamp(Tgn, 180.0, 330.0);
 
   // ── radiative relaxation + surface sensible heat ──
-  float Teq1 = teq1f(qn);
+  float Teq1 = teq1f(qn*(1.0 - 0.6*max(snowc, ice)));   // snow and ice reflect sunlight and keep the air above them cold
   float Teq3 = teq3f(qn);
   T1 += uDt*((Teq1-T1)/(uTauR*86400.0) + (Tg - 14.0*(1.0-0.5*snowc) - T1)/tauSH*(land ? 0.55 : 0.45));
   T3 += uDt*(Teq3-T3)/(uTauR*86400.0);
@@ -945,7 +945,7 @@ void main(){
   vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0);
   float RH = clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2);
   float cf = max(1.0-exp(-S.y/0.03), 0.65*sst(0.72, 1.0, RH));
-  float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.91 && elev > 600.0) ? 1.0 : 0.0) : 0.0;
+  float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.9 && elev > 150.0) ? 1.0 : 0.0) : 0.0;
   float ice = land ? 0.0 : clamp((271.4-S.x)/1.2, 0.0, 1.0);
   vec3 col;
   if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, ice);
