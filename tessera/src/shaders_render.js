@@ -127,12 +127,16 @@ void main(){
 
 /* ── planet: top faces ── */
 const GLSL_PLANET_VS = GLSL_HEAD + `
-uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv; uniform isampler2D tCV;
+// horizon culling: skip geometry hidden behind the planet (a point at radius r is visible up to
+// acos(1/d) + acos(1/r) from the sub-camera point), plus a cell's width of margin
+bool behind(vec3 p, vec3 e, float r){ float d = length(e); return acos(clamp(dot(p, e)/d, -1.0, 1.0)) > acos(min(1.0/d, 1.0)) + acos(1.0/r) + 0.035; }
+uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv; uniform isampler2D tCV; uniform vec3 uCam;
 uniform int uMask, uShift, uVMask, uVShift; uniform float uStepR;
 out vec3 vB; out vec3 vW; flat out vec4 vCol; flat out float vFlags; flat out float vLand; flat out float vLvl; flat out float vCld;
 void main(){
   int cell = gl_VertexID/3, k = gl_VertexID - cell*3;
   ivec2 c = ivec2(cell & uMask, cell >> uShift);
+  if(behind(texelFetch(tPos, c, 0).xyz, uCam, 1.02)){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   ivec4 cv = texelFetch(tCV, c, 0);
   int vid = k == 0 ? cv.x : (k == 1 ? cv.y : cv.z);
   vec3 u = texelFetch(tVP, ivec2(vid & uVMask, vid >> uVShift), 0).xyz;
@@ -182,13 +186,18 @@ void main(){
 /* ── cliffs (instanced, one quad per (cell, edge) where the neighbour is lower) ── */
 const GLSL_WALL_VS = GLSL_HEAD + `
 uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol; uniform isampler2D tCV, tNbr;
-uniform int uMask, uShift, uVMask, uVShift; uniform float uStepR; uniform vec3 uL;
+uniform int uMask, uShift, uVMask, uVShift; uniform float uStepR; uniform vec3 uL, uCam;
+// horizon culling: skip geometry hidden behind the planet (a point at radius r is visible up to
+// acos(1/d) + acos(1/r) from the sub-camera point), plus a cell's width of margin
+bool behind(vec3 p, vec3 e, float r){ float d = length(e); return acos(clamp(dot(p, e)/d, -1.0, 1.0)) > acos(min(1.0/d, 1.0)) + acos(1.0/r) + 0.035; }
+
 in ivec2 aW;
 out vec3 vW; flat out vec3 vCol;
 float lv(float e){ return e <= 0.0 ? 0.0 : 1.0 + floor(e/450.0); }
 void main(){
   int cell = aW.x, k = aW.y;
   ivec2 c = ivec2(cell & uMask, cell >> uShift);
+  if(behind(texelFetch(tPos, c, 0).xyz, uCam, 1.02)){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   ivec4 cv = texelFetch(tCV, c, 0), nb = texelFetch(tNbr, c, 0);
   int ni = k == 0 ? nb.x : (k == 1 ? nb.y : nb.z);
   ivec2 nc = ivec2(ni & uMask, ni >> uShift);
@@ -212,11 +221,16 @@ void main(){ o = vec4(vCol, 1.0); }`;
 /* ── translucent shells: kind 0 clouds, 1 jet stream, 2 fronts ── */
 const GLSL_SHELL_VS = GLSL_HEAD + `
 uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv, tC, tR, tAe; uniform isampler2D tCV;
-uniform int uMask, uShift, uVMask, uVShift, uKind; uniform vec3 uL; uniform float uAlpha;
+uniform int uMask, uShift, uVMask, uVShift, uKind; uniform vec3 uL, uCam; uniform float uAlpha;
+// horizon culling: skip geometry hidden behind the planet (a point at radius r is visible up to
+// acos(1/d) + acos(1/r) from the sub-camera point), plus a cell's width of margin
+bool behind(vec3 p, vec3 e, float r){ float d = length(e); return acos(clamp(dot(p, e)/d, -1.0, 1.0)) > acos(min(1.0/d, 1.0)) + acos(1.0/r) + 0.035; }
+
 out vec3 vW; out float vAlpha; flat out vec3 vCol;
 void main(){
   int cell = gl_VertexID/3, k = gl_VertexID - cell*3;
   ivec2 c = ivec2(cell & uMask, cell >> uShift);
+  if(behind(texelFetch(tPos, c, 0).xyz, uCam, 1.05)){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec4 oo = texelFetch(tOv, c, 0), cc = texelFetch(tCol, c, 0);
   vec3 pc = texelFetch(tPos, c, 0).xyz;
   float a = 0.0, r = 1.0; vec3 col = vec3(1.0);
@@ -282,10 +296,17 @@ void main(){
 }`;
 const GLSL_PART_VS = GLSL_HEAD + `
 uniform mat4 uVP; uniform sampler2D tP, tV; uniform vec3 uCam; uniform float uR, uTrail, uPx, uPxScale, uPartW, uJet;
+// horizon culling: skip geometry hidden behind the planet (a point at radius r is visible up to
+// acos(1/d) + acos(1/r) from the sub-camera point), plus a cell's width of margin
+bool behind(vec3 p, vec3 e, float r){ float d = length(e); return acos(clamp(dot(p, e)/d, -1.0, 1.0)) > acos(min(1.0/d, 1.0)) + acos(1.0/r) + 0.035; }
+
 out float vA; out float vT;
 void main(){
   int inst = gl_InstanceID; ivec2 sz = textureSize(tP, 0); ivec2 fc = ivec2(inst % sz.x, inst / sz.x);
-  vec4 P = texelFetch(tP, fc, 0), V = texelFetch(tV, fc, 0);
+  vec4 P = texelFetch(tP, fc, 0);
+  // skip streaks behind the planet, and dead / respawning ones
+  if(P.w >= 1.0 || behind(P.xyz, uCam, uR + 0.002)){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = 0.0; vT = 0.0; return; }
+  vec4 V = texelFetch(tV, fc, 0);
   float sp = V.w; vec3 p = P.xyz;
   int id = gl_VertexID; float side = (id & 1) == 0 ? -1.0 : 1.0; float head = id >= 2 ? 1.0 : 0.0;
   vec3 dir = sp > 1e-3 ? V.xyz/sp : vec3(0.0, 0.0, 1.0);

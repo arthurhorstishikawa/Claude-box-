@@ -34,6 +34,7 @@ class Sim {
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
     this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];
     this.Om = [T(), T()]; this.fOm = [mkFBO(gl, [this.Om[0]]), mkFBO(gl, [this.Om[1]])]; this.om = 0;
+    this.tPick = mkTex(gl, 8, 1, 'f32'); this.fPick = mkFBO(gl, [this.tPick]); this.pickBuf = new Float32Array(32);
     this.Ae = [T(), T()]; this.fAe = [mkFBO(gl, [this.Ae[0]]), mkFBO(gl, [this.Ae[1]])]; this.ae = 0; this.volc = null;   // volcanic aerosol optical depth   // smoothed current   // ocean: O[0] is current; O[1] is scratch
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
     this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
@@ -52,7 +53,7 @@ class Sim {
     const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
     this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
     this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD0 = mk('diag0', GLSL_DIAG0); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
-    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat'); this.pOU = mk('ocnU', GLSL_OCN_U); this.pOH = mk('ocnH', GLSL_OCN_H); this.pOM = mk('ocnM', GLSL_OCN_M); this.pAe = mk('aero', GLSL_AERO);
+    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat'); this.pOU = mk('ocnU', GLSL_OCN_U); this.pOH = mk('ocnH', GLSL_OCN_H); this.pOM = mk('ocnM', GLSL_OCN_M); this.pAe = mk('aero', GLSL_AERO); this.pPick = mk('pick', GLSL_PICK);
   }
   massFix() {
     const gl = this.gl, c = this.cur; let first = true;
@@ -82,7 +83,7 @@ class Sim {
   // (cheap) ocean passes, 15-min steps (30-min steps overshoot ~7x). Returns iterations done.
   spinOcean(iters) { for (let i = 0; i < iters; i++) this.ocean(this.cur, 900); return iters; }
   // a big eruption: ~2 days of injection at the vent, enough sulfate for a global-mean optical depth of ~0.3 once it has spread
-  erupt(p, rate = 10) { this.volc = [p[0], p[1], p[2], rate, this.simSec + 2 * 86400]; }
+  erupt(p, rate = 10) { this.volc = [p[0], p[1], p[2], rate, this.simSec + 2 * 86400]; this.aeLive = this.simSec + (2 + 10 * this.par.aeDays) * 86400; }
   get Aer() { return this.Ae[this.ae]; }
   get Ocur() { return this.Om[this.om]; }
   strat() {
@@ -127,15 +128,18 @@ class Sim {
     const [sD, cD] = this.decl();
     this.pass(this.pInit, this.fInit, { tPos: this.tPos, uSD: sD, uCD: cD, uWaves: new Float32Array(waves) });
     this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });
+    this.aeLive = 0; this.volc = null;
     for (const f of this.fO.concat(this.fOm, this.fAe)) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); }
     this.initStrat();
     this.diag();
   }
   step() {
     const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
-    if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) { this.zonal(); this.strat(); } }
+    if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK && (this.steps % 8 === 0 || this.steps === 1)) { this.zonal(); this.strat(); } }   // zonal means feed slow (days) relaxations: every 2 h is plenty
     if (this.volc && this.simSec > this.volc[4]) this.volc = null;
-    { const v = this.volc, m = 1 - this.ae;     // volcanic veil (P.aeDays e-folding: a third of this 120-day year ≈ Pinatubo's ~1 yr)
+    // the aerosol pass only runs while a veil can exist (≈10 settling times after the last eruption)
+    if (this.aeLive && !this.volc && this.simSec > this.aeLive) { this.aeLive = 0; for (const f of this.fAe) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); } }
+    if (this.aeLive) { const v = this.volc, m = 1 - this.ae;     // volcanic veil (P.aeDays e-folding: a third of this 120-day year ≈ Pinatubo's ~1 yr)
       this.pass(this.pAe, this.fAe[m], { tAe: this.Ae[this.ae], tPos: this.tPos, tC: this.C[c], tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, uDt: this.dt, uDecay: 1 / (P.aeDays * 86400), uVolc: v ? [v[0], v[1], v[2], v[3] * this.dt / 3600] : [0, 0, 1, 0] }); this.ae = m; }
     this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
@@ -163,6 +167,16 @@ class Sim {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     const out = new Float32Array(this.W * this.H * 4); gl.readPixels(0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, out);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); return out;
+  }
+  // every field of one cell in a single GPU→CPU readback (each readback stalls the GPU, so batch them)
+  cellSnap(i) {
+    const gl = this.gl, c = this.cur, t = [this.A[c], this.B[c], this.C[c], this.S[c], this.R, this.E[this.ce], this.Ocur, this.Aer];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fPick.f); gl.viewport(0, 0, 8, 1); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    this.pPick.use().set({ t0: t[0], t1: t[1], t2: t[2], t3: t[3], t4: t[4], t5: t[5], t6: t[6], t7: t[7], uCell: [i & this.mask, i >> this.shift] });
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const b = this.pickBuf; gl.readPixels(0, 0, 8, 1, gl.RGBA, gl.FLOAT, b); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const g = k => b.slice(k * 4, k * 4 + 4);
+    return { A: g(0), B: g(1), C: g(2), S: g(3), R: g(4), E: g(5), O: g(6), Ae: g(7) };
   }
   readCell(tex, i) {
     const gl = this.gl, f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);

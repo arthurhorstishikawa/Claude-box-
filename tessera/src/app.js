@@ -145,7 +145,7 @@
     return P < 800 ? 'Scrubland' : (P < 1700 ? 'Savanna' : 'Rainforest');
   }
   function showProbe() {
-    const sim = S.sim, i = S.probe.cell, c = sim.cur, A = sim.readCell(sim.A[c], i), B = sim.readCell(sim.B[c], i), C = sim.readCell(sim.C[c], i), Sg = sim.readCell(sim.S[c], i), R = sim.readCell(sim.R, i), E = sim.readCell(sim.E[sim.ce], i);
+    const sim = S.sim, i = S.probe.cell, snap = sim.cellSnap(i), { A, B, C, R, E } = snap, Sg = snap.S;
     const m = sim.mesh, px = m.pos[i*3], py = m.pos[i*3+1], pz = m.pos[i*3+2], elev = sim.terr.elev[i], land = elev > 0;
     const lat = Math.asin(pz) * 180 / Math.PI, lon = Math.atan2(py, px) * 180 / Math.PI;
     let ex = -py, ey = px, el = Math.hypot(ex, ey) || 1; ex /= el; ey /= el;
@@ -166,8 +166,8 @@
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
-      ...((() => { const ae = sim.readCell(sim.Aer, i)[0]; return ae > 0.02 ? [['Volcanic haze', 'blocks ' + Math.round(100 * (1 - Math.exp(-0.8 * ae))) + '% of the sunlight']] : []; })()),
-      ...(land ? [] : [(() => { const O = sim.readCell(sim.Ocur, i), w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = sim.readCell(sim.Ocur, i)[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
+      ...((() => { const ae = snap.Ae[0]; return ae > 0.02 ? [['Volcanic haze', 'blocks ' + Math.round(100 * (1 - Math.exp(-0.8 * ae))) + '% of the sunlight']] : []; })()),
+      ...(land ? [] : [(() => { const O = snap.O, w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = snap.O[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
       land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
       ['Climate mean', tC(E[0]) + ' · ' + Math.round(E[1]) + ' mm/yr'],
     ];
@@ -500,7 +500,7 @@
     return best;
   }
   function cineTagText(sh) {
-    const sim = S.sim, i = sh.cell, c = sim.cur, A = sim.readCell(sim.A[c], i), Sg = sim.readCell(sim.S[c], i), E = sim.readCell(sim.E[sim.ce], i);
+    const sim = S.sim, i = sh.cell, snap = sim.cellSnap(i), { A, E } = snap, Sg = snap.S;
     const m = sim.mesh, elev = sim.terr.elev[i], land = elev > 0, la = Math.asin(m.pos[i*3+2]), lo = Math.atan2(m.pos[i*3+1], m.pos[i*3]);
     const air = 0.4 * Sg[0] + 0.6 * (A[0] + 14) - 273.15, snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35));
     const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice), t = v => (v >= 0 ? '' : '−') + Math.abs(v).toFixed(1) + ' °C';
@@ -753,7 +753,9 @@
     // camera inertia
     if (cam.auto) cam.lon += dtR * 0.05; else if (!pointers.size) { cam.lon += cam.vlon; cam.lat += cam.vlat; cam.vlon *= 0.93; cam.vlat *= 0.93; clampCam(); }
     if (CINE.on) cineUpdate(now);
-    if (stepped > 0 || (S.fcount = (S.fcount || 0) + 1) % 4 === 0) { sim.diag(); rend.colorPass(); }
+    // recolour the planet at most ~22×/s while time runs (and now and then when paused, for brushes / view changes)
+    S.fcount = (S.fcount || 0) + 1;
+    if ((stepped > 0 && now - (S.colT || 0) > 45) || S.fcount % 4 === 0) { S.colT = now; if (rend.opt.fronts || rend.opt.mode === 7) sim.diag(); rend.colorPass(); }   // diagnostics only feed fronts and the vortex view
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
@@ -761,7 +763,11 @@
     placeHL(); placePins();
     if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); }
     // dynamic render resolution: keep the frame rate up on slow GPUs
-    if (now - (S.rsT || 0) > 1500) { S.rsT = now; if (fpsAvg > 30 && S.maxSteps <= 1 && S.rscale > 0.55) S.rscale = Math.max(0.55, S.rscale - 0.1); else if (fpsAvg < 18 && S.rscale < 1) S.rscale = Math.min(1, S.rscale + 0.05); }
+    if (now - (S.rsT || 0) > 1500) {          // (fpsAvg is the mean frame time in ms)
+      S.rsT = now; const pf = rend.pFrac || 1;
+      if (fpsAvg > 30 && S.maxSteps <= 1) { if (pf > 0.5) rend.pFrac = Math.max(0.5, pf - 0.125); else if (S.rscale > 0.55) S.rscale = Math.max(0.55, S.rscale - 0.1); }   // slow: thin the streaks first, then lower the resolution
+      else if (fpsAvg < 18) { if (S.rscale < 1) S.rscale = Math.min(1, S.rscale + 0.05); else if (pf < 1) rend.pFrac = Math.min(1, pf + 0.125); }
+    }
     // marker
     if (!S.probe && S.focus) { const q = project(S.focus.p, 1.003), m = $('#marker'), age = now - S.focus.t; if (age > 5000) { S.focus = null; m.style.display = 'none'; } else { m.style.display = q.vis ? 'block' : 'none'; m.style.left = q.x + '%'; m.style.top = q.y + '%'; m.classList.add('pulse'); } }
     if (S.probe) {

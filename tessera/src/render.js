@@ -105,11 +105,28 @@ class Renderer {
     const out = []; for (let i = 0; i < n; i++) out.push({ T: a[i*4], P: a[i*4+1], W: a[i*4+2], R: a[i*4+3], H: b[i*4], G: b[i*4+1], C: b[i*4+2], I: b[i*4+3] });
     return out;
   }
+  // screen rectangle (pixels) around a sphere of radius R at the origin, or null when it fills the view anyway
+  limbBox(R) {
+    const e = this.eye, d = Math.hypot(...e); if (d < R * 1.15) return null;
+    const n = e.map(x => x / d), a = Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let u = [n[1]*a[2] - n[2]*a[1], n[2]*a[0] - n[0]*a[2], n[0]*a[1] - n[1]*a[0]]; const ul = Math.hypot(...u); u = u.map(x => x / ul);
+    const v = [n[1]*u[2] - n[2]*u[1], n[2]*u[0] - n[0]*u[2], n[0]*u[1] - n[1]*u[0]], cz = R * R / d, rl = R * Math.sqrt(1 - (R * R) / (d * d)), V = this.VP;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let k = 0; k < 24; k++) {
+      const t = k / 24 * 6.2832, cs = Math.cos(t) * rl, sn = Math.sin(t) * rl, p = [0, 1, 2].map(j => n[j] * cz + u[j] * cs + v[j] * sn);
+      const w = V[3]*p[0] + V[7]*p[1] + V[11]*p[2] + V[15]; if (w <= 0) return null;
+      const x = (V[0]*p[0] + V[4]*p[1] + V[8]*p[2] + V[12]) / w, y = (V[1]*p[0] + V[5]*p[1] + V[9]*p[2] + V[13]) / w;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const W = this.vw, H = this.vh, px = v => Math.round((v * 0.5 + 0.5) * W), py = v => Math.round((v * 0.5 + 0.5) * H);
+    const X0 = Math.max(0, px(x0) - 6), Y0 = Math.max(0, py(y0) - 6), X1 = Math.min(W, px(x1) + 6), Y1 = Math.min(H, py(y1) + 6);
+    return X1 > X0 && Y1 > Y0 ? [X0, Y0, X1 - X0, Y1 - Y0] : [0, 0, 0, 0];
+  }
   updateParticles(dtVis) {
     const gl = this.gl, s = this.sim, c = s.cur; this.frame++;
     const run = (set, tex, minSp, jet, life, vs) => {
       const n = 1 - set.c;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, set.f[n].f); gl.viewport(0, 0, this.PW, this.PH); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, set.f[n].f); gl.viewport(0, 0, this.PW, Math.min(this.PH, Math.ceil(this.PH * (this.pFrac || 1)) + 1));   // only the streaks being drawn gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
       this.progs.pupd.use().set(s.common()).set({ tP: set.P[set.c], tIdx: this.tIdx, tPos: s.tPos, tW: tex, uIdxSize: [this.IW, this.IH], uVis: dtVis, uFrame: this.frame % 997, uMinSp: minSp, uLife: life, uJet: jet, uVScale: vs || 1 });
       gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); set.c = n;
     };
@@ -132,8 +149,7 @@ class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.vw, this.vh);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const sky = { uInvVP: this.invVP, uCam: this.eye, uL: this.L };
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-    P.sky.use().set(sky).set({ uPass: 0 }); gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     const geo = { uVP: this.VP, uMask: s.mask, uShift: s.shift, uVMask: this.vmask, uVShift: this.vshift, uStepR: stepR, uL: this.L, uCam: this.eye };
     P.planet.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tCol: this.tCol, tOv: this.tOv, uEdge: o.edges ? 1 : 0, uLines: o.lines ? 1 : 0, uShadow: o.clouds ? 1 : 0 });
@@ -142,6 +158,8 @@ class Renderer {
       P.wall.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tNbr: s.tNbr, tCol: this.tCol });
       gl.bindVertexArray(this.wallVao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.nWalls);
     }
+    // starfield after the planet, at the far plane: the depth test skips every pixel the globe already covers
+    gl.depthMask(false); P.sky.use().set(sky).set({ uPass: 0 }); gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     // translucent layers
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     const shell = (kind, alpha) => {
@@ -157,7 +175,7 @@ class Renderer {
       const pxScale = 2 * Math.tan(this.fov / 2) / this.vh;
       const drawSet = (set, R, trail, px, jet) => {
         P.pdraw.use().set({ uVP: this.VP, uCam: this.eye, tP: set.P[set.c], tV: set.V[set.c], uR: R, uTrail: trail, uPx: px, uPxScale: pxScale, uJet: jet });
-        gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, jet === 1 ? Math.floor(this.nPart / 5) : this.nPart);
+        gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.floor((jet === 1 ? this.nPart / 5 : this.nPart) * (this.pFrac || 1)));
       };
       if (o.mode === 8) drawSet(this.parts[0], 1.012, 3200, 1.2 * (this.dpr || 1), 2);
       else drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
@@ -165,7 +183,8 @@ class Renderer {
     }
     // atmosphere rim
     gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST);
+    const sc = this.limbBox(1.08); if (sc) { gl.enable(gl.SCISSOR_TEST); gl.scissor(sc[0], sc[1], sc[2], sc[3]); }   // only shade pixels near the planet
     P.sky.use().set(sky).set({ uPass: 1 }); gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.BLEND); gl.depthMask(true);
+    gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
   }
 }

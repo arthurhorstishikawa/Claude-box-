@@ -226,6 +226,16 @@ void main(){
   oAe = vec4(max(v*(1.0 - uDt*uDecay), 0.0), 0.0, 0.0, 0.0);
 }`;
 
+/* ── one cell, every field, one readback: texel x of an 8×1 target holds field x ── */
+const GLSL_PICK = GLSL_HEAD + `
+uniform sampler2D t0, t1, t2, t3, t4, t5, t6, t7; uniform ivec2 uCell;
+layout(location=0) out vec4 o;
+void main(){
+  int k = int(gl_FragCoord.x);
+  o = k == 0 ? texelFetch(t0, uCell, 0) : k == 1 ? texelFetch(t1, uCell, 0) : k == 2 ? texelFetch(t2, uCell, 0) : k == 3 ? texelFetch(t3, uCell, 0)
+    : k == 4 ? texelFetch(t4, uCell, 0) : k == 5 ? texelFetch(t5, uCell, 0) : k == 6 ? texelFetch(t6, uCell, 0) : texelFetch(t7, uCell, 0);
+}`;
+
 /* ── pass 1: advection + thermodynamics + moisture + surface ── */
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
