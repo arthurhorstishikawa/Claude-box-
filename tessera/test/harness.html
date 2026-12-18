@@ -26,7 +26,11 @@ window.stats = function(){
     mx.T1=Math.max(mx.T1,T1); mn.T1=Math.min(mn.T1,T1); mx.T3=Math.max(mx.T3,T3); mn.T3=Math.min(mn.T3,T3); mx.V1=Math.max(mx.V1,v1); mx.V3=Math.max(mx.V3,v3);
     mx.x=Math.max(mx.x,x); mn.x=Math.min(mn.x,x); mx.q=Math.max(mx.q,q);
   }
-  return {nan, mx, mn, lat: lat.map((L,i)=>({lat:((i+0.5)/nb*180-90).toFixed(0), slp:(1013.25*Math.exp(L.xs/L.n)).toFixed(0)+'['+(1013.25*Math.exp(L.xn)).toFixed(0)+','+(1013.25*Math.exp(L.xx)).toFixed(0)+']', T1:(L.T1/L.n).toFixed(1), T3:(L.T3/L.n).toFixed(1), Tg:(L.Tg/L.n).toFixed(1), u1:(L.u1/L.n).toFixed(1), u3:(L.u3/L.n).toFixed(1), q:(L.q/L.n).toFixed(2), pr:(L.pr/L.n).toFixed(2), cl:(L.cl/L.n).toFixed(3)}))};
+  const pol={}; for(let i=0;i<N;i++){ const pz=s.mesh.pos[i*3+2], la=Math.asin(pz)*57.3; if(Math.abs(la)<55) continue; const el=s.mesh.elev?s.mesh.elev[i]:0;
+    const land=s.terr.elev[i]>0; const key=(la>0?'N':'S')+(Math.floor(Math.abs(la)/10)*10)+(land?'L':'O'); const o=pol[key]||(pol[key]={n:0,Tg:0,T1:0,Ta:0,w:0,mx:-1e9});
+    const Tg=S[i*4],T1=A[i*4],Ta=0.4*Tg+0.6*(T1+14); o.n++; o.Tg+=Tg; o.T1+=T1; o.Ta+=Ta; o.w+=S[i*4+3]; o.ic=(o.ic||0)+(S[i*4+3]>20?1:0); o.mx=Math.max(o.mx,Ta); }
+  const polar=Object.keys(pol).sort().map(k=>{const o=pol[k]; return k.padEnd(6)+' n'+String(o.n).padStart(5)+' Tg'+(o.Tg/o.n-273.15).toFixed(1).padStart(7)+' T1'+(o.T1/o.n-273.15).toFixed(1).padStart(7)+' Ta'+(o.Ta/o.n-273.15).toFixed(1).padStart(7)+' TaMax'+(o.mx-273.15).toFixed(1).padStart(6)+' w'+(o.w/o.n).toFixed(1).padStart(7)+' cov'+((o.ic||0)/o.n).toFixed(2);});
+  return {polar, nan, mx, mn, lat: lat.map((L,i)=>({lat:((i+0.5)/nb*180-90).toFixed(0), slp:(1013.25*Math.exp(L.xs/L.n)).toFixed(0)+'['+(1013.25*Math.exp(L.xn)).toFixed(0)+','+(1013.25*Math.exp(L.xx)).toFixed(0)+']', T1:(L.T1/L.n).toFixed(1), T3:(L.T3/L.n).toFixed(1), Tg:(L.Tg/L.n).toFixed(1), u1:(L.u1/L.n).toFixed(1), u3:(L.u3/L.n).toFixed(1), q:(L.q/L.n).toFixed(2), pr:(L.pr/L.n).toFixed(2), cl:(L.cl/L.n).toFixed(3)}))};
 };
 
 window.dumpMap = function(name, lo, hi, W, H){

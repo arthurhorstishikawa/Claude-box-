@@ -3,7 +3,7 @@
      A = (T1, T3, x, q)        lower/upper layer temperature [K], x = ln(SLP/1013.25), lower humidity [g/kg]
      B = (V1.xyz, -)           lower-layer wind (3D tangent vector, m/s)
      C = (V3.xyz, -)           upper-layer wind
-     S = (Tg, cloud, soil, snow)  ground temperature, cloud water [g/kg], soil wetness 0-1, snow [mm w.e.]
+     S = (Tg, cloud, soil, snow|ice)  ground/ice-top temperature, cloud water [g/kg], soil wetness 0-1, land: snow [mm w.e.] / ocean: sea-ice thickness [cm]
      R = (precip mm/day, sigma-dot, convection, evaporation)  diagnostics
      E = (Tclim, Pclim mm/yr, vegetation, -)  slow climate
    Dynamics: two-level sigma-coordinate primitive equations (σ=.75 / .25) on the sphere, semi-Lagrangian
@@ -103,6 +103,7 @@ float qs = qsat(T1, 800.0);
   float snow = (elev > 0.0 && (abs(phi) > 1.13 || elev > 2800.0 || Tg < 262.0)) ? 300.0 : 0.0;
   oA = vec4(T1, T3, X, q);
   oB = vec4(V1, 0.0); oC = vec4(V3, 0.0);
+  if(elev <= 0.0 && Tg < 271.4) snow = 120.0 + 60.0*clamp((271.4-Tg)/15.0, 0.0, 1.0);   // sea ice [cm]
   oS = vec4(Tg, 0.0, 0.5, snow);
 }`;
 
@@ -186,10 +187,12 @@ void main(){
   float sphi = p.z, cphi = sqrt(max(1.0-sphi*sphi,1e-6));
   float qn = insolQ(sphi, cphi, uSD, uCD);
   float Tg = S.x, soil = S.z, snow = S.w;
-  float glac = (land && abs(p.z) > 0.9 && elev > 150.0) ? 1.0 : 0.0;   // permanent polar ice sheet
+  float glac = (land && (abs(p.z) > 0.966 || (abs(p.z) > 0.9 && elev > 150.0))) ? 1.0 : 0.0;   // permanent ice sheet: all land poleward of 75°, high ground poleward of 64°   // permanent polar ice sheet
   float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;
-  float ice = land ? 0.0 : clamp((271.4-Tg)/1.2, 0.0, 1.0);
-  float alb = land ? mix(0.22 + 0.06*(1.0-E.z), 0.64, snowc) : mix(0.07, 0.62, ice);
+  float hI = land ? 0.0 : snow*0.01;                          // sea-ice thickness [m]
+  float ice = land ? 0.0 : sst(0.0, 0.35, hI);                // thin ice is patchy, ~35 cm closes the pack
+  float alb = land ? mix(0.22 + 0.06*(1.0-E.z), mix(0.68, 0.82, glac), snowc)
+                   : mix(0.07, Tg > 272.9 ? 0.55 : 0.65, ice);   // melt ponds darken summer ice
   float ps1 = 800.0*exp(X);
   float qs1 = qsat(T1, ps1);
   float RH = clamp(q/qs1, 0.0, 1.2);
@@ -201,16 +204,16 @@ void main(){
     if(Tgeq > 306.0) Tgeq = 306.0 + (Tgeq-306.0)*0.55;
   } else {
     if(Tgeq > 299.0) Tgeq = 299.0 + (Tgeq-299.0)*0.35;
-    Tgeq = mix(Tgeq, 272.0 + uSeaSST*cphi*cphi, 0.42);
+    Tgeq = mix(Tgeq, 272.0 + uSeaSST*cphi*cphi, (0.42 + 0.33*sst(0.6, 0.95, abs(sphi)))*(1.0-ice));   // polar seas mix deep: summer sun barely warms them   // ice insulates the sea from ocean heat
   }
-  float tauG = land ? 3.5*86400.0 : 40.0*86400.0;
-  float ratio = land ? 0.75 : 0.05;
+  float tauG = land ? 3.5*86400.0 : mix(40.0, 2.5, ice)*86400.0;   // ice has a thin, fast-responding surface
+  float ratio = land ? 0.75 : mix(0.05, 0.75, ice);
   float tauSH = land ? 1.1*86400.0 : 1.6*86400.0;
   float Tgn = Tg + uDt*((Tgeq-Tg)/tauG + ratio*(T1+14.0-Tg)/tauSH);
   Tgn = clamp(Tgn, 180.0, 330.0);
 
   // ── radiative relaxation + surface sensible heat ──
-  float Teq1 = teq1f(qn*(1.0 - 0.6*max(snowc, ice)));   // snow and ice reflect sunlight and keep the air above them cold
+  float Teq1 = teq1f(qn*(1.0 - mix(0.6, 0.78, glac)*max(snowc, ice)));   // snow and ice reflect sunlight and keep the air above them cold
   float Teq3 = teq3f(qn);
   T1 += uDt*((Teq1-T1)/(uTauR*86400.0) + (Tg - 14.0*(1.0-0.5*snowc) - T1)/tauSH*(land ? 0.55 : 0.45));
   T3 += uDt*(Teq3-T3)/(uTauR*86400.0);
@@ -273,25 +276,58 @@ void main(){
   float evc = cl * (1.0-min(RH2,1.0)) * min(1.0, uDt/(5.0*3600.0));
   cl -= evc; q += evc;
   cl = max(cl, 0.0);
+  // ── rain and snow cooling ──
+  float Ta = tAir(Tgn, T1);
+  // part of the falling rain evaporates in the dry air below the cloud and chills it (downdraft cold pools)
+  float RHb = clamp(q/qsat(T1, ps1), 0.0, 1.0);
+  float evp = precip*0.45*(1.0-RHb)*(1.0-0.6*sst(263.0, 253.0, T1));
+  q += evp; precip -= evp; T1 -= uLat*2.49*evp;
+  // snow that melts on its way down takes its melting heat out of the air: the snow line drags itself down
+  float fallmelt = precip*sst(272.0, 274.5, Ta)*(1.0-sst(276.0, 279.0, Ta));
+  T1 -= 0.33*fallmelt;
+  bool snowing = Ta < 274.0;
   // precipitation bookkeeping: g/kg removed → mm (×5.1)
   float pmm = precip*5.1;                        // mm this step
   float prate = pmm*86400.0/uDt;                 // mm/day
 
   // ── land surface: soil bucket, snow ──
   float soiln = soil, snown = snow;
+  // rain soaks the ground at roughly the wet-bulb temperature of the air: showers cool hot land
+  if(land && !snowing){
+    float Twb = T1 + 14.0 - 6.0*(1.0-RHb);
+    Tgn += clamp(prate*0.045, 0.0, 2.5)*uDt/86400.0*min(Twb - Tgn, 0.0);
+  }
   if(land){
     float evmm = dEv*5.1;
-    soiln = soil + (pmm*(Tg > 273.15 ? 1.0 : 0.0) - evmm*1.0)/260.0;
+    soiln = soil + (pmm*(snowing ? 0.0 : 1.0) - evmm*1.0)/260.0;
     // melt is driven by the energy the bare ground would receive (sun + warm air), not by the 0 °C snow surface itself
     float Tbare = tgBase(qn*0.78*(1.0-0.5*cfr)/0.76) - 6.5e-3*elev;
     float meltPot = max(Tbare - 271.0, 0.0)*4.0 + max(T1 - 14.0 - 271.0, 0.0)*3.0;     // mm/day
     float melt = min(snow, meltPot*uDt/86400.0);
     soiln += melt/260.0;
-    snown = snow - melt + (Tg <= 273.15 ? pmm : 0.0);
+    snown = snow - melt + (snowing ? pmm : 0.0);
     // evaporation/sublimation off snow-free soil only; slow runoff when saturated
     soiln = clamp(soiln, 0.0, 1.0); snown = clamp(max(snown, glac*60.0), 0.0, 800.0);
-    // snow melt cools the ground (latent buffer)
-    if(snow > 1.0 && Tgn > 273.15) Tgn = mix(Tgn, 273.15, 0.5*clamp(snow/20.0,0.0,1.0));
+    // a snow surface cannot rise above 0 °C: extra heat goes into melting it
+    Tgn = min(Tgn, mix(Tgn, 273.15, snowc));
+  } else {
+    // ── sea ice: freezes from the sea, thickens slowly under cold air, melts from the top and from ocean heat ──
+    const float TF = 271.35;
+    float h = hI;
+    if(Tgn < TF && h < 0.1){ h += (TF - Tgn)*0.06; Tgn = TF; }        // open water at freezing → new ice
+    if(h > 0.0){
+      float dd = uDt/86400.0;
+      float grow = 4.5e-4*max(TF - Tgn, 0.0)/(h + 0.12);                 // conduction through the ice (Stefan): thick ice grows slowly
+      float Tie = tgBase(qn*(1.0-0.55)*(1.0-0.5*cfr)/0.76);               // what a ponded ice top would warm to
+      float top = max(Tie - 273.15, 0.0)*0.0021 + max(Ta - 273.15, 0.0)*0.003;   // m/day
+      float Tocn = 272.0 + uSeaSST*cphi*cphi;
+      float bot = max(Tocn - TF, 0.0)*0.0006 + 0.0003;                    // ocean heat from below
+      h += (grow - top - bot)*dd;
+      if(h > 0.0) Tgn = min(Tgn, 273.15);                                 // a melting ice top holds 0 °C
+      else Tgn = max(Tgn, TF + 0.2);                                      // just-opened water starts near freezing
+      h += snowing ? pmm*0.0015 : 0.0;                                    // snow on the pack
+    }
+    snown = clamp(h, 0.0, 6.0)*100.0;
   }
   T1 = clamp(T1, 170.0, 325.0); T3 = clamp(T3, 170.0, 270.0);
   q = clamp(q, 0.0, 45.0); X = clamp(X, -0.35, 0.35);

@@ -148,7 +148,7 @@
     const cd = a => comp[Math.round(a / 45) % 8];
     const slp = 1013.25 * Math.exp(A[2]), ps1 = 800 * Math.exp(A[2]);
     const es = 6.112 * Math.exp(17.67 * (A[0] - 273.15) / (A[0] - 29.65)), qs = 622 * es / Math.max(ps1 - 0.378 * es, 1), rh = Math.min(120, 100 * A[3] / qs);
-    const snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, (271.4 - Sg[0]) / 1.2));
+    const snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35)), iceM = land ? 0 : Sg[3] / 100;
     const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice);
     const tC = k => (k - 273.15).toFixed(1) + '°C';
     $('#pb-title').textContent = name;
@@ -158,8 +158,8 @@
       ['Air temperature', tC(0.4 * Sg[0] + 0.6 * (A[0] + 14))], ['Ground / sea surface', tC(Sg[0])], ['Air at ~2 km', tC(A[0])], ['Upper air (~8 km)', tC(A[1])],
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
-      ['Precipitation', R[0].toFixed(1) + ' mm/day'], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
-      land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', (ice * 100).toFixed(0) + '%'],
+      ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
+      land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
       ['Climate mean', tC(E[0]) + ' · ' + Math.round(E[1]) + ' mm/yr'],
     ];
     $('#pb-rows').innerHTML = rows.map(r => '<div><span>' + r[0] + '</span><b>' + r[1] + '</b></div>').join('');
@@ -178,8 +178,8 @@
     { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
   ];
   const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
-  const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate.',
-    1: 'Air temperature near the ground. Fronts mark where warm and cold air collide.',
+  const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate. Grey ice is new; white ice is thick; blue ice is melting.',
+    1: 'Air temperature near the ground. Rain showers leave cool pools behind, and snow and sea ice keep the poles cold.',
     4: 'Wind speed near the ground. The streaks show where the air is going.',
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
     5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
@@ -328,8 +328,8 @@
       for (let i = 0; i < GW; i++) {
         const k = (j * GW + i) * 4, land = b[k + 1] > 0, T = a[k + 1], pr = a[k + 3], lon = lonOf(i);
         if (land && lat > 0.35) { landN += cw; if (b[k + 2] > 10) snowN += cw; }
-        if (!land && lat > 0.6) { ocN += cw; if (T < -6) iceN += cw; }
-        if (!land && lat < -0.6) { ocS += cw; if (T < -6) iceS += cw; }
+        if (!land && lat > 0.6) { ocN += cw; if (b[k + 2] > 20) iceN += cw; }
+        if (!land && lat < -0.6) { ocS += cw; if (b[k + 2] > 20) iceS += cw; }
         if (Math.abs(lat) < 0.45) { rainW += pr * cw; rainLat += pr * cw * lat; }
         if (lat > 0.96 && lat < 1.22) { vxN += b[k] * cw; vnN += cw; } if (lat < -0.96 && lat > -1.22) { vxS += b[k] * cw; vnS += cw; }
         if (land && T > hot.v) hot = { v: T, lat, lon }; if (land && T < cold.v) cold = { v: T, lat, lon };

@@ -43,11 +43,15 @@ vec3 colorize(float f, int m){
   if(m == 7) return pal5(vec3(0.10,0.30,0.85), vec3(0.45,0.72,0.95), vec3(0.12,0.12,0.16), vec3(0.98,0.65,0.25), vec3(0.95,0.20,0.25), (f+4.5)/9.0);
   return vec3(0.5);
 }
-vec3 oceanCol(float elev, float Tg, float ice){
+vec3 oceanCol(float elev, float Tg, float hcm){
   float d = clamp(-elev/5200.0, 0.0, 1.0);
   vec3 c = mix(vec3(0.12,0.56,0.68), vec3(0.015,0.09,0.29), pow(d, 0.5));
   c = mix(c, vec3(0.10,0.66,0.66), 0.30*clamp((Tg-294.0)/8.0, 0.0, 1.0)*(1.0-d));
-  return mix(c, vec3(0.86,0.92,0.98), ice);
+  float ice = sst(0.0, 35.0, hcm);
+  // new ice is grey and glassy, thick pack is white; melting ice turns blue with ponds
+  vec3 ic = mix(vec3(0.52,0.62,0.70), vec3(0.90,0.94,0.99), sst(15.0, 160.0, hcm));
+  ic = mix(ic, vec3(0.55,0.74,0.88), 0.55*sst(272.6, 273.1, Tg));
+  return mix(c, ic, ice);
 }
 vec3 landCol(float Tm, float Pm, float veg, float elev, float snowc){
   float T = Tm - 273.15;
@@ -71,10 +75,9 @@ void main(){
   vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0);
   float RH = clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2);
   float cf = max(1.0-exp(-S.y/0.03), 0.65*sst(0.72, 1.0, RH));
-  float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.9 && elev > 150.0) ? 1.0 : 0.0) : 0.0;
-  float ice = land ? 0.0 : clamp((271.4-S.x)/1.2, 0.0, 1.0);
+  float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.966 || (abs(P.z) > 0.9 && elev > 150.0)) ? 1.0 : 0.0) : 0.0;
   vec3 col;
-  if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, ice);
+  if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, S.w);
   else { col = colorize(field(fc, uMode), uMode); if(!land) col *= 0.93; }
   // contour flags: draw the line on the higher side of every bin change
   float flags = 0.0;
