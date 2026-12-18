@@ -77,7 +77,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, m = MODES[o.mode];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fCol.f); gl.viewport(0, 0, s.W, s.H); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
-      tOm: s.Ocur, uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
+      tOm: s.Ocur, tAe: s.Aer, uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   sample() {
@@ -120,8 +120,9 @@ class Renderer {
   setCamera(cam, w, h) {
     this.cam = cam; this.vw = w; this.vh = h;
     const d = cam.dist, ce = Math.cos(cam.lat), eye = [d*ce*Math.cos(cam.lon), d*ce*Math.sin(cam.lon), d*Math.sin(cam.lat)];
-    const v = M4.look(eye, [0, 0, 0], [0, 0, 1]); const asp = w / h; this.fov = asp < 1 ? 2 * Math.atan(Math.tan(0.35) / Math.max(asp, 0.45)) : 0.7;
-    const P = M4.persp(this.fov, w / h, Math.max(0.01, d - 1.14), d + 1.4);
+    const v = M4.look(eye, cam.tgt || [0, 0, 0], cam.up || [0, 0, 1]); const asp = w / h;   // cinematic shots aim off-centre (cam.tgt/up)
+    this.fov = asp < 1 ? 2 * Math.atan(Math.tan(0.35) / Math.max(asp, 0.45)) : 0.7;
+    const P = M4.persp(this.fov, w / h, cam.tgt ? 0.01 : Math.max(0.01, d - 1.14), d + 1.4);
     this.VP = M4.mul(P, v.m); this.invVP = M4.inv(this.VP); this.eye = eye;
     const L = [eye[0]/d*0.55 - v.right[0]*0.62 + v.up[0]*0.55, eye[1]/d*0.55 - v.right[1]*0.62 + v.up[1]*0.55, eye[2]/d*0.55 - v.right[2]*0.62 + v.up[2]*0.55];
     const ll = Math.hypot(...L); this.L = L.map(x => x / ll);
@@ -144,7 +145,7 @@ class Renderer {
     // translucent layers
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     const shell = (kind, alpha) => {
-      P.shell.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tCol: this.tCol, tOv: this.tOv, tC: s.C[c], tR: s.R, uKind: kind, uAlpha: alpha });
+      P.shell.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tCol: this.tCol, tOv: this.tOv, tC: s.C[c], tR: s.R, tAe: s.Aer, uKind: kind, uAlpha: alpha });
       gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3 * s.mesh.N);
     };
     if (o.clouds) shell(0, 1);

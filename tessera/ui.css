@@ -116,3 +116,15 @@ button{font:inherit;color:inherit;cursor:pointer}
 #st-list canvas{display:block;width:100%;height:120px;border-radius:10px;background:rgba(0,0,0,.22)}
 #st-list .empty{font-size:12px;color:var(--dim)}
 #legend .vx-b button.on{background:rgba(111,208,255,.18);border-color:rgba(111,208,255,.55)}
+
+#cine{display:none}
+body.cine #hud{display:none}
+body.cine #cine{display:block;position:fixed;inset:0;pointer-events:none;z-index:20}
+#cine .lb{position:absolute;left:0;right:0;height:9vh;background:#000}
+#cine .lb.t{top:0}#cine .lb.b{bottom:0}
+#cine-cap{position:absolute;left:6vw;bottom:calc(9vh + 18px);color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.8);opacity:0;transition:opacity 1.2s}
+#cine-cap.show{opacity:1}
+#cine-cap b{display:block;font-size:13px;letter-spacing:.28em;text-transform:uppercase;font-weight:600;opacity:.9}
+#cine-cap span{display:block;font-size:12px;opacity:.65;margin-top:4px;letter-spacing:.06em}
+#cine-hint{position:absolute;top:calc(9vh + 14px);left:0;right:0;text-align:center;font-size:11px;color:rgba(255,255,255,.55);letter-spacing:.12em;transition:opacity 1.5s}
+#cine-fade{position:absolute;inset:0;background:#000;opacity:1;transition:opacity .9s}

@@ -183,27 +183,52 @@ void main(){
 //   wind-driven: divergent surface flow is replaced from below (upwelling), convergent flow is pushed down (downwelling)
 //   deep sinking: open polar water chilled by bitter winter air turns dense and sinks, drawing warmer deep water up around it
 const GLSL_OCN_M = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tO, tOm, tPos, tG0, tG1, tS, tA; uniform isampler2D tNbr; uniform float uA;
+uniform sampler2D tO, tOm, tPos, tG0, tG1, tS, tA, tB; uniform isampler2D tNbr; uniform float uA, uTau, uHe, uRe;
 layout(location=0) out vec4 oM;
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
   vec4 m = texelFetch(tOm, fc, 0), P = texelFetch(tPos, fc, 0);
   if(idx >= uN || P.w > 0.0){ oM = vec4(0); return; }
-  vec3 U = mix(m.xyz, texelFetch(tO, fc, 0).xyz, uA);
+  // surface current = surface-intensified gyre flow + Ekman drift of the thin wind-dragged top layer,
+  // which Earth's rotation turns to the right of the wind (left in the south): r U + f k×U = tau/(rho He)
+  vec3 p = P.xyz, V1 = texelFetch(tB, fc, 0).xyz, F = 1.6e-6*uTau*length(V1)*V1/uHe;
+  float f = 2.0*OM*p.z;
+  vec3 Uek = (uRe*F - f*cross(p, F))/(uRe*uRe + f*f);
+  vec3 U = mix(m.xyz, 2.5*texelFetch(tO, fc, 0).xyz + Uek, uA);
   ivec4 nb = texelFetch(tNbr, fc, 0); ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
   bool l0 = texelFetch(tPos, u0, 0).w > 0.0, l1 = texelFetch(tPos, u1, 0).w > 0.0, l2 = texelFetch(tPos, u2, 0).w > 0.0;
   vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
   vec3 m0 = texelFetch(tOm, u0, 0).xyz, m1 = texelFetch(tOm, u1, 0).xyz, m2 = texelFetch(tOm, u2, 0).xyz;
   float D = ((l0 ? 0.0 : dot(0.5*(m.xyz+m0), g0)) + (l1 ? 0.0 : dot(0.5*(m.xyz+m1), g1)) + (l2 ? 0.0 : dot(0.5*(m.xyz+m2), g2)))/RE;
-  float w = D*100.0*86400.0;                                  // through the base of a ~100 m wind-mixed layer
+  float w = D*uHe*86400.0;                                    // through the base of the wind-dragged surface layer
   vec4 S = texelFetch(tS, fc, 0); float Ta = tAir(S.x, texelFetch(tA, fc, 0).x);
   w -= 8.0*deepSink(S.x, Ta, S.w);
   oM = vec4(U, mix(m.w, clamp(w, -12.0, 12.0), uA*4.0));
 }`;
 
+/* ── volcanic aerosol: optical depth carried by the upper-level wind, slowly settling out ── */
+const GLSL_AERO = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tAe, tPos, tC, tG0, tG1; uniform isampler2D tNbr; uniform float uDt, uDecay; uniform vec4 uVolc;   // xyz site, w = optical depth added this step at the vent
+layout(location=0) out vec4 oAe;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  if(idx >= uN){ oAe = vec4(0); return; }
+  ivec4 nb = texelFetch(tNbr, fc, 0); ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  vec3 p = texelFetch(tPos, fc, 0).xyz, g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  float a = texelFetch(tAe, fc, 0).x, a0 = texelFetch(tAe, u0, 0).x, a1 = texelFetch(tAe, u1, 0).x, a2 = texelFetch(tAe, u2, 0).x;
+  // conservative upwind finite-volume transport by the upper wind (a bit slower than the jet core):
+  // what leaves one cell enters its neighbour, so the veil keeps its mass while it spreads
+  vec3 V = 0.7*texelFetch(tC, fc, 0).xyz, V0 = 0.7*texelFetch(tC, u0, 0).xyz, V1 = 0.7*texelFetch(tC, u1, 0).xyz, V2 = 0.7*texelFetch(tC, u2, 0).xyz;
+  float f0 = dot(0.5*(V+V0), g0), f1 = dot(0.5*(V+V1), g1), f2 = dot(0.5*(V+V2), g2);
+  float v = a - uDt/RE*((f0 > 0.0 ? a : a0)*f0 + (f1 > 0.0 ? a : a1)*f1 + (f2 > 0.0 ? a : a2)*f2);
+  float d = acos(clamp(dot(p, uVolc.xyz), -1.0, 1.0));
+  v += uVolc.w*exp(-d*d/(0.045*0.045));
+  oAe = vec4(max(v*(1.0 - uDt*uDecay), 0.0), 0.0, 0.0, 0.0);
+}`;
+
 /* ── pass 1: advection + thermodynamics + moisture + surface ── */
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
 uniform isampler2D tNbr;
 uniform float uUpw;
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
@@ -275,6 +300,7 @@ void main(){
   // ── insolation, albedo, surface energy ──
   float sphi = p.z, cphi = sqrt(max(1.0-sphi*sphi,1e-6));
   float qn = insolQ(sphi, cphi, uSD, uCD);
+  qn *= exp(-0.8*texelFetch(tAe, fc, 0).x);      // volcanic veil: sulfate droplets reflect sunlight back to space
   float Tg = S.x, soil = S.z, snow = S.w;
   float upw = 0.0;
   if(!land){
@@ -287,7 +313,7 @@ void main(){
     snow = max(ad(S.w, la ? S.w : Sa.w, lb ? S.w : Sb.w, lc ? S.w : Sc.w, wo), 0.0);
     // divergent surface water is replaced from below by cold deep water (equatorial and coastal upwelling)
     float wv = Oc.w;                                                       // m/day, + up
-    upw = uUpw*max(wv, 0.0)/(100.0*86400.0)*max(Tg - 276.0, 0.0);
+    upw = uUpw*max(wv, 0.0)/(25.0*86400.0)*max(Tg - 276.0, 0.0);
     // deep sinking: the sunk water is replaced by warmer (~3 °C) deep water, which keeps the spot open longer
     float ds = deepSink(Tg, T1 + 14.0, snow);
     upw -= ds*(276.5 - Tg)/(8.0*86400.0);

@@ -6,7 +6,7 @@
    5. SKY     : star field and the analytic atmosphere rim                                                          */
 
 const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm;
+uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe;
 uniform isampler2D tNbr;
 uniform int uMode, uFld; uniform float uCInt, uOV;
 layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
@@ -91,6 +91,10 @@ void main(){
     else col = mix(colorize(S.x - 273.15, 8), vec3(0.80,0.85,0.90), sst(0.0, 35.0, S.w));
   }
   else { col = colorize(field(fc, uMode), uMode); if(!land) col *= 0.93; }
+  if(uMode == 0){                // volcanic veil: a dusty ochre haze over the living planet
+    float ae = texelFetch(tAe, fc, 0).x;
+    col = mix(col, vec3(0.62,0.54,0.45), 0.8*(1.0 - exp(-4.0*ae)));
+  }
   // contour flags: draw the line on the higher side of every bin change
   float flags = 0.0;
   if(uCInt > 0.0){
@@ -207,7 +211,7 @@ void main(){ o = vec4(vCol, 1.0); }`;
 
 /* ── translucent shells: kind 0 clouds, 1 jet stream, 2 fronts ── */
 const GLSL_SHELL_VS = GLSL_HEAD + `
-uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv, tC, tR; uniform isampler2D tCV;
+uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv, tC, tR, tAe; uniform isampler2D tCV;
 uniform int uMask, uShift, uVMask, uVShift, uKind; uniform vec3 uL; uniform float uAlpha;
 out vec3 vW; out float vAlpha; flat out vec3 vCol;
 void main(){
@@ -221,6 +225,8 @@ void main(){
     r = 1.0185 + 0.0030*q;
     float pr = texelFetch(tR, c, 0).x;
     col = mix(vec3(0.97,0.98,1.0), vec3(0.50,0.54,0.64), 0.75*smoothstep(1.5, 10.0, pr));
+    float hz = 0.72*(1.0 - exp(-4.0*texelFetch(tAe, c, 0).x));          // volcanic veil sits on top of the weather
+    col = mix(col, vec3(0.70,0.60,0.48), hz*(1.0 - 0.4*a)); a = max(a, hz);
     float dl = 0.42 + 0.66*smoothstep(-0.3, 0.9, dot(pc, uL)); col *= dl; a *= 0.88;
   } else if(uKind == 1){
     float sp = length(texelFetch(tC, c, 0).xyz);

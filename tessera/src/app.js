@@ -67,7 +67,14 @@
       sim.readCell(sim.A[sim.cur], 0);                  // sync with the GPU
       const dt = performance.now() - a;
       chunk = Math.max(2, Math.min(400, Math.round(chunk * (45 / Math.max(dt, 4)))));
-      bootShow('Spinning up the atmosphere… day ' + sim.days.toFixed(1) + ' / ' + targetDays, 0.45 + 0.55 * sim.days / targetDays);
+      bootShow('Spinning up the atmosphere… day ' + sim.days.toFixed(1) + ' / ' + targetDays, 0.45 + 0.45 * sim.days / targetDays);
+      await new Promise(r => setTimeout(r, 0));
+    }
+    // then spin the oceans up (45 days of ocean-only steps) so the gyres are already flowing when the planet appears
+    for (let done = 0, total = 4320, ch = 96; done < total && !(skip && !window.__TESSERA_TEST);) {
+      const a = performance.now(); done += sim.spinOcean(Math.min(ch, total - done)); sim.readCell(sim.Ocur, 0);
+      ch = Math.max(8, Math.min(960, Math.round(ch * (45 / Math.max(performance.now() - a, 4)))));
+      bootShow('Spinning up the oceans… ' + Math.round(done / 96) + ' / 45 days', 0.9 + 0.1 * done / total);
       await new Promise(r => setTimeout(r, 0));
     }
     $('#boot').style.display = 'none';
@@ -159,6 +166,7 @@
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
+      ...((() => { const ae = sim.readCell(sim.Aer, i)[0]; return ae > 0.02 ? [['Volcanic haze', 'blocks ' + Math.round(100 * (1 - Math.exp(-0.8 * ae))) + '% of the sunlight']] : []; })()),
       ...(land ? [] : [(() => { const O = sim.readCell(sim.Ocur, i), w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = sim.readCell(sim.Ocur, i)[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
       land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
       ['Climate mean', tC(E[0]) + ' · ' + Math.round(E[1]) + ' mm/yr'],
@@ -399,7 +407,56 @@
   S.toast = toast;
 
   /* ── explore (guided scenes) ── */
+  /* ── cinematic mode: letterboxed camera tour, three looks only ── */
+  const CINE = { on: false, i: 0, k: 0 };
+  const CLOOKS = [{ m: 0, name: 'The living planet' }, { m: 1, name: 'Air temperature' }, { m: 8, name: 'Sea temperature' }];
+  const CSHOTS = ['orbit', 'glide', 'horizon', 'pole', 'glide', 'horizon'];
+  function cineStart() {
+    if (!S.ready) return;
+    CINE.on = true; CINE.prev = { opt: Object.assign({}, rend.opt), dist: cam.dist, lat: cam.lat, lon: cam.lon };
+    closeSheets(); $('#probe').hidden = true; S.probe = null; setTool('look'); S.hunt = null;
+    document.body.classList.add('cine'); if (S.paused || S.speed < 2) setSpeed(2);
+    cam.auto = false; cam.goto = null; $('#cine-hint').style.opacity = 1; setTimeout(() => { $('#cine-hint').style.opacity = 0; }, 3500);
+    cineShot(performance.now());
+  }
+  function cineStop() {
+    if (!CINE.on) return; CINE.on = false; document.body.classList.remove('cine');
+    cam.tgt = null; cam.up = null; Object.assign(rend.opt, CINE.prev.opt); cam.dist = CINE.prev.dist; cam.lat = Math.max(-1.45, Math.min(1.45, cam.lat)); cam.vlat = cam.vlon = 0;
+    $('#cine-fade').style.opacity = 0; syncChips();
+  }
+  function cineShot(now) {
+    const look = CLOOKS[CINE.k++ % CLOOKS.length], kind = CSHOTS[CINE.i++ % CSHOTS.length], rnd = Math.random;
+    rend.opt.mode = look.m; for (const [k] of LAYERS) rend.opt[k] = false; rend.opt.winds = true; rend.opt.ocnV = false; syncChips();
+    const lat0 = (rnd() * 2 - 1) * (kind === 'pole' ? 0 : 0.75), lon0 = rnd() * 6.283, dir = rnd() < 0.5 ? -1 : 1;
+    const sh = { kind, t0: now, dur: kind === 'horizon' ? 13000 : 11000, look, lat0, lon0, dir };
+    if (kind === 'orbit') Object.assign(sh, { d0: 2.9, d1: 2.25, dlat: 0.18 * dir, dlon: 0.55 * dir });
+    if (kind === 'glide') Object.assign(sh, { d0: 1.75, d1: 1.6, dlat: 0.35 * dir, dlon: 0.35, ahead: 0.22 });
+    if (kind === 'horizon') Object.assign(sh, { d0: 1.2, d1: 1.17, dlat: 0.05, dlon: 0.32 * dir, ahead: 0.36 });
+    if (kind === 'pole') { const ns = rnd() < 0.5 ? 1 : -1; Object.assign(sh, { lat0: 1.0 * ns, d0: 2.3, d1: 1.9, dlat: 0.25 * ns, dlon: 0.8 * dir }); }
+    CINE.shot = sh;
+    const cap = $('#cine-cap'); cap.classList.remove('show');
+    cap.querySelector('b').textContent = look.name; { const c = clockText(); cap.querySelector('span').textContent = c.date + ' · ' + c.sub; }
+    setTimeout(() => { if (CINE.on) cap.classList.add('show'); }, 900); setTimeout(() => cap.classList.remove('show'), sh.dur - 2600);
+    $('#cine-fade').style.opacity = 0;
+  }
+  function cineUpdate(now) {
+    const sh = CINE.shot; let u = (now - sh.t0) / sh.dur;
+    if (u >= 1) { cineShot(now); return cineUpdate(now); }
+    if (u > (sh.dur - 900) / sh.dur) $('#cine-fade').style.opacity = 1;
+    const e = u * u * (3 - 2 * u), lat = sh.lat0 + sh.dlat * e, lon = sh.lon0 + sh.dlon * u, d = sh.d0 + (sh.d1 - sh.d0) * e;
+    cam.lat = lat; cam.lon = lon; cam.dist = d;
+    if (sh.ahead) {
+      // look at a point ahead along the direction of travel: an oblique, horizon-revealing shot
+      const hd = Math.atan2(sh.dlat, sh.dlon * Math.cos(lat)), a = sh.ahead;
+      const tl = lat + a * Math.sin(hd), tn = lon + a * Math.cos(hd) / Math.max(Math.cos(lat), 0.2);
+      cam.tgt = [Math.cos(tl) * Math.cos(tn), Math.cos(tl) * Math.sin(tn), Math.sin(tl)];
+      cam.up = [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
+    } else { cam.tgt = null; cam.up = null; }
+  }
+  window.addEventListener('pointerdown', ev => { if (CINE.on) { ev.stopPropagation(); ev.preventDefault(); cineStop(); } }, true);
+  window.addEventListener('keydown', ev => { if (CINE.on && (ev.key === 'Escape' || ev.key === ' ')) cineStop(); });
   const SCENES = [
+    { t: '🎬 Cinematic mode', d: 'Sit back: slow letterboxed fly-bys of the living planet, its air temperature and its seas. Tap to leave.', run: () => cineStart() },
     { t: 'Trade winds & westerlies', d: 'The planet’s steady wind belts: easterly trades near the equator, westerlies further out.', run: () => { setView(1); goTo(0.35, cam.lon, 3.0); toast('Trade winds blow from the east toward the equator; the westerlies sweep the mid-latitudes, waving as weather systems pass.', 8000); } },
     { t: 'Polar vortex & jet stream', d: 'The cold, spinning cap over the winter pole and the jet circling it.', run: () => { setView(6); goTo(winterPole(), cam.lon, 2.7); toast(DESC[7], 7000); } },
     { t: 'Collapse the polar vortex', d: 'Trigger a sudden stratospheric warming over the winter pole and watch the cold air escape.', run: () => collapseVortex() },
@@ -407,6 +464,7 @@
     { t: 'Fronts and the storm track', d: 'Where warm and cold air collide: cold fronts blue, warm fronts red.', run: () => { setView(2); goTo(winterPole() * 0.62, cam.lon, 2.6); toast('Blue lines are cold fronts pushing into warm air; red are warm fronts. Weather systems ride along them.', 7000); } },
     { t: 'The tropical rain belt', d: 'Watch the rain band drift north and south with the seasons.', run: () => { setView(4); goTo(0.05, cam.lon, 3.0); setSpeed(8); toast('Rain follows the sun: the belt moves toward the summer hemisphere.', 7000); } },
     { t: 'A year in fast-forward', d: 'Snow, sea ice and vegetation breathing with the seasons.', run: () => { setView(0); goTo(0.5, cam.lon, 3.4); setSpeed(8); cam.auto = true; $('#lock').classList.add('on'); toast('Watch the snow line and sea ice advance and retreat as the year turns.', 7000); } },
+    { t: '🌋 Erupt a volcano', d: 'Tap anywhere to blow a volcano. Its sulfur veil drifts on the jet stream and dims the sun for weeks.', run: () => { setView(0); setTool('volcano'); toast('Tap a spot on the globe to erupt', 5000); } },
     { t: 'Paint your own weather', d: 'Drop a big low or high onto the map and watch the winds react.', run: () => { setView(3); setTool('storm'); toast('Drag to paint a low. Let go and watch the winds swing around it.', 7000); } },
   ];
   $('#tour-list').innerHTML = SCENES.map((c, i) => '<button class="tcard" data-i="' + i + '"><b>' + c.t + '</b><span>' + c.d + '</span></button>').join('');
@@ -414,7 +472,7 @@
   $('#tourbtn').onclick = () => toggleSheet('#tour');
 
   /* ── weather brush ── */
-  const TOOLS = [['look', '✕ Done'], ['storm', '🌀 Low'], ['high', '☀ High'], ['heat', '🔥 Heat'], ['cold', '❄ Cold'], ['wet', '💧 Moisture']];
+  const TOOLS = [['look', '✕ Done'], ['storm', '🌀 Low'], ['high', '☀ High'], ['heat', '🔥 Heat'], ['cold', '❄ Cold'], ['wet', '💧 Moisture'], ['volcano', '🌋 Volcano']];
   const TOOLVAL = { heat: [0.35, 0, 0], cold: [-0.35, 0, 0], wet: [0, 0.6, 0], storm: [0, 0, -0.0022], high: [0, 0, 0.0022] };
   const toolBox = $('#tools');
   TOOLS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.k = k; b.onclick = () => setTool(k); toolBox.appendChild(b); });
@@ -436,9 +494,33 @@
   function paint(cx, cy) {
     if (!S.ready) return; showRing(cx, cy);
     const { e, d } = rayDir(cx, cy), b = e[0]*d[0] + e[1]*d[1] + e[2]*d[2], c = e[0]**2 + e[1]**2 + e[2]**2 - 1.0, disc = b*b - c; if (disc < 0) return;
-    const t = -b - Math.sqrt(disc), h = [e[0] + d[0]*t, e[1] + d[1]*t, e[2] + d[2]*t], l = Math.hypot(...h), v = TOOLVAL[S.tool]; if (!v) return;
+    const t = -b - Math.sqrt(disc), h = [e[0] + d[0]*t, e[1] + d[1]*t, e[2] + d[2]*t], l = Math.hypot(...h), v = TOOLVAL[S.tool];
+    if (S.tool === 'volcano') return erupt(h.map(x => x / l));
+    if (!v) return;
     S.sim.pk = [h[0] / l, h[1] / l, h[2] / l, brushRad() * 0.7, v[0], v[1], v[2], 0];
     if (S.paused) { S.sim.step(); S.sim.diag(); rend.colorPass(); }
+  }
+
+  /* ── volcano: one big eruption per tap; the sulfate veil is a GPU tracer that dims sunlight ── */
+  function erupt(p) {
+    if (S.sim.volc || performance.now() - (S.eruptT || 0) < 1200) return;
+    S.eruptT = performance.now(); S.sim.erupt(p); hideRing();
+    const lat = Math.asin(p[2]), lon = Math.atan2(p[1], p[0]);
+    EV.volc = { day: S.sim.days, lat, lon, peak: 0, said: {} };
+    post('🌋', 'Eruption at ' + where(lat, lon) + ': a column of ash and sulfur shoots into the upper air', lat, lon, true);
+    if (S.paused || S.speed < 2) setSpeed(2);
+    setTool('look'); if (rend.opt.mode !== 0) setView(0);
+    toast('The plume rides the upper winds. Over the next weeks the veil spreads and dims the sunlight — try the Temperature view.', 7000);
+  }
+  function volcWatch() {
+    const v = EV.volc; if (!v || S.sim.days - (v.scan || -9) < 2) return; v.scan = S.sim.days;
+    const sim = S.sim, A = sim.readTex(sim.Aer), m = sim.mesh; let tot = 0, cov = 0, mx = 0;
+    for (let i = 0; i < m.N; i++) { const a = A[i * 4]; tot += a * m.area[i]; if (a > 0.05) cov += m.area[i]; if (a > mx) mx = a; }
+    const area = 4 * Math.PI, pct = 100 * cov / area, mean = tot / area; v.peak = Math.max(v.peak, mean);
+    const days = (sim.days - v.day).toFixed(0), say = (k, icon, t) => { if (!v.said[k]) { v.said[k] = 1; post(icon, t, v.lat, v.lon); } };
+    if (pct > 8) say('a', '🌫️', 'The volcanic veil now shades ' + pct.toFixed(0) + '% of the planet, ' + days + ' days after the eruption');
+    if (pct > 25) say('b', '🌫️', 'Volcanic haze has spread over ' + pct.toFixed(0) + '% of the globe; under the thickest part sunlight is down ' + Math.round(100 * (1 - Math.exp(-0.8 * mx))) + '%');
+    if (v.peak > 0 && mean < 0.12 * v.peak && sim.days - v.day > 15) { say('c', '☀️', 'The volcanic veil has mostly settled out, ' + days + ' days on: the sun is back to full strength'); EV.volc = null; }
   }
 
   /* ── events: records, seasons, ice, snow, polar vortex ── */
@@ -464,6 +546,7 @@
   function cooled(k, days) { const t = EV.cool[k]; if (t !== undefined && S.sim.days - t < days) return false; EV.cool[k] = S.sim.days; return true; }
 
   function scanEvents() {
+    volcWatch();
     const sim = S.sim, day = sim.days, { a, b, GW, GH } = rend.sample();
     const latOf = j => ((j + .5) / GH - .5) * Math.PI, lonOf = i => ((i + .5) / GW - .5) * 2 * Math.PI;
     // big highs and lows (wide search window: only planetary-scale systems)
@@ -583,6 +666,7 @@
     if (cam.goto) { const g = cam.goto; let dl = g.lon === undefined ? 0 : ((g.lon - cam.lon + Math.PI * 3) % (2 * Math.PI)) - Math.PI; cam.lat += (g.lat - cam.lat) * 0.07; cam.lon += dl * 0.07; cam.dist += (g.dist - cam.dist) * 0.07; if (Math.abs(g.lat - cam.lat) < 0.004 && Math.abs(dl) < 0.01 && Math.abs(g.dist - cam.dist) < 0.01) cam.goto = null; }
     // camera inertia
     if (cam.auto) cam.lon += dtR * 0.05; else if (!pointers.size) { cam.lon += cam.vlon; cam.lat += cam.vlat; cam.vlon *= 0.93; cam.vlat *= 0.93; clampCam(); }
+    if (CINE.on) cineUpdate(now);
     if (stepped > 0 || (S.fcount = (S.fcount || 0) + 1) % 4 === 0) { sim.diag(); rend.colorPass(); }
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
