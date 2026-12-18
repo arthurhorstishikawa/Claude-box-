@@ -442,15 +442,55 @@
     if (kind === 'glide') Object.assign(sh, { d0: 1.75, d1: 1.6, dlat: 0.35 * dir, dlon: 0.35, ahead: 0.22 });
     if (kind === 'horizon') Object.assign(sh, { d0: 1.2, d1: 1.17, dlat: 0.05, dlon: 0.32 * dir, ahead: 0.36 });
     if (kind === 'pole') { const ns = rnd() < 0.5 ? 1 : -1; Object.assign(sh, { lat0: 1.0 * ns, d0: 2.3, d1: 1.9, dlat: 0.25 * ns, dlon: 0.8 * dir }); }
-    CINE.shot = sh;
+    CINE.shot = sh; tagEl().classList.remove('show');
     const cap = $('#cine-cap'); cap.classList.remove('show');
     cap.querySelector('b').textContent = look.name; { const c = clockText(); cap.querySelector('span').textContent = c.date + ' · ' + c.sub; }
     setTimeout(() => { if (CINE.on) cap.classList.add('show'); }, 900); setTimeout(() => cap.classList.remove('show'), sh.dur - 2600);
     $('#cine-fade').style.opacity = 0;
   }
+  /* data callout: one visible cell per shot, pinned on screen, its numbers live */
+  const tagEl = () => $('#cine-tag');
+  function cinePick(sh) {
+    const sim = S.sim, c = sim.cur, m = sim.mesh, Sx = sim.readTex(sim.S[c]), Ax = sim.readTex(sim.A[c]), look = sh.look.m;
+    const tAir = i => 0.4 * Sx[i*4] + 0.6 * (Ax[i*4] + 14) - 273.15;
+    let best = -1, bs = -1e9; const want = CINE.k % 2;          // alternate: the warmest / coldest spot in frame
+    for (let n = 0; n < 900; n++) {
+      const i = (Math.random() * m.N) | 0, p = [m.pos[i*3], m.pos[i*3+1], m.pos[i*3+2]], q = project(p, 1.02);
+      if (!q.vis || q.x < 24 || q.x > 76 || q.y < 26 || q.y > 66) continue;
+      const land = sim.terr.elev[i] > 0; let sc;
+      if (look === 1) sc = (want ? tAir(i) : -tAir(i));
+      else if (look === 8) { if (land) continue; sc = Sx[i*4+3] > 5 ? 5 + Math.random() : (want ? Sx[i*4] : -Sx[i*4]) / 10; }
+      else { if (!land) continue; const snow = Sx[i*4+3]; sc = (snow > 2 && snow < 200 ? 1.5 : 0) + Math.random() * 4; }   // land, snow edges are fun
+      sc -= Math.hypot(q.x - 50, q.y - 46) * 0.02;        // mild preference for the middle of the frame
+      if (sc > bs) { bs = sc; best = i; }
+    }
+    return best;
+  }
+  function cineTagText(sh) {
+    const sim = S.sim, i = sh.cell, c = sim.cur, A = sim.readCell(sim.A[c], i), Sg = sim.readCell(sim.S[c], i), E = sim.readCell(sim.E[sim.ce], i);
+    const m = sim.mesh, elev = sim.terr.elev[i], land = elev > 0, la = Math.asin(m.pos[i*3+2]), lo = Math.atan2(m.pos[i*3+1], m.pos[i*3]);
+    const air = 0.4 * Sg[0] + 0.6 * (A[0] + 14) - 273.15, snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35));
+    const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice), t = v => (v >= 0 ? '' : '−') + Math.abs(v).toFixed(1) + ' °C';
+    const where2 = Math.abs(la / D2R).toFixed(0) + '°' + (la >= 0 ? 'N' : 'S') + ' ' + Math.abs(lo / D2R).toFixed(0) + '°' + (lo >= 0 ? 'E' : 'W');
+    let big, rows;
+    if (sh.look.m === 1) { big = t(air); rows = [name + ' · ' + where2, 'air near the ground']; }
+    else if (sh.look.m === 8) { big = t(Sg[0] - 273.15); rows = ['sea surface · ' + where2, Sg[3] > 5 ? 'sea ice ' + (Sg[3] / 100).toFixed(2) + ' m thick' : (elev < -3500 ? 'deep ocean' : 'open water')]; }
+    else { big = name; rows = [t(air) + ' · ' + where2, land ? (Sg[3] < 1 ? 'no snow' : 'snow ' + Math.round(100 * snowc) + '% · ' + Math.round(Sg[3]) + ' mm deep') : (Sg[3] > 5 ? 'sea ice ' + (Sg[3] / 100).toFixed(2) + ' m' : 'open water')]; }
+    return '<b>' + big + '</b>' + rows.map(r => '<span>' + r + '</span>').join('');
+  }
+  function cineTag(now, sh, u) {
+    const el = tagEl();
+    if (!sh.cell && now - sh.t0 > 1400) { sh.cell = cinePick(sh); if (sh.cell < 0) sh.cell = null; sh.tagT = 0; }
+    if (!sh.cell) { el.classList.remove('show'); return; }
+    const m = S.sim.mesh, i = sh.cell, q = project([m.pos[i*3], m.pos[i*3+1], m.pos[i*3+2]], 1.02);
+    if (!q.vis || q.x < 6 || q.x > 94 || q.y < 20 || q.y > 72 || u > (sh.dur - 1600) / sh.dur) { el.classList.remove('show'); return; }
+    if (now - sh.tagT > 1000) { sh.tagT = now; el.querySelector('.tx').innerHTML = cineTagText(sh); }
+    el.style.left = q.x + '%'; el.style.top = q.y + '%'; el.classList.toggle('left', q.x > 58); el.classList.add('show');
+  }
   function cineUpdate(now) {
     const sh = CINE.shot; let u = (now - sh.t0) / sh.dur;
     if (u >= 1) { cineShot(now); return cineUpdate(now); }
+    try { cineTag(now, sh, u); } catch (e) { console.error(e); }
     if (u > (sh.dur - 900) / sh.dur) $('#cine-fade').style.opacity = 1;
     const e = u * u * (3 - 2 * u), lat = sh.lat0 + sh.dlat * e, lon = sh.lon0 + sh.dlon * u, d = sh.d0 + (sh.d1 - sh.d0) * e;
     cam.lat = lat; cam.lon = lon; cam.dist = d;

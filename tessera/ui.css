@@ -128,3 +128,12 @@ body.cine #cine{display:block;position:fixed;inset:0;pointer-events:none;z-index
 #cine-cap span{display:block;font-size:12px;opacity:.65;margin-top:4px;letter-spacing:.06em}
 #cine-hint{position:absolute;top:calc(9vh + 14px);left:0;right:0;text-align:center;font-size:11px;color:rgba(255,255,255,.55);letter-spacing:.12em;transition:opacity 1.5s}
 #cine-fade{position:absolute;inset:0;background:#000;opacity:1;transition:opacity .9s}
+#cine-tag{position:absolute;width:0;height:0;opacity:0;transition:opacity .8s}
+#cine-tag.show{opacity:1}
+#cine-tag i{position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.25),0 0 12px rgba(0,0,0,.6)}
+#cine-tag i::after{content:"";position:absolute;left:9px;top:4px;width:34px;height:1px;background:rgba(255,255,255,.7);transform-origin:0 0;transform:rotate(-30deg)}
+#cine-tag .tx{position:absolute;left:38px;top:-46px;white-space:nowrap;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.85);padding:6px 10px;border-left:2px solid rgba(255,255,255,.8);background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(0,0,0,0))}
+#cine-tag .tx b{display:block;font-size:20px;font-weight:650;letter-spacing:.02em}
+#cine-tag .tx span{display:block;font-size:11px;opacity:.78;letter-spacing:.05em;margin-top:1px}
+#cine-tag.left i::after{left:auto;right:9px;transform-origin:100% 0;transform:rotate(30deg)}
+#cine-tag.left .tx{left:auto;right:38px;border-left:0;border-right:2px solid rgba(255,255,255,.8);text-align:right;background:linear-gradient(270deg,rgba(0,0,0,.35),rgba(0,0,0,0))}
