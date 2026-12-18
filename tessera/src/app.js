@@ -169,7 +169,7 @@
 
   /* ── views (each picks its own layers) ── */
   const VIEWS = [
-    { m: 0, name: 'Earth',        on: ['clouds', 'winds'] },
+    { m: 0, name: 'Earth',        on: ['clouds'] },
     { m: 4, name: 'Wind',         on: ['winds'] },
     { m: 1, name: 'Temperature',  on: ['fronts', 'winds', ] },
     { m: 2, name: 'Pressure',     on: ['fronts', 'winds', 'hl', ] },
@@ -184,7 +184,7 @@
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
     5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
     6: 'Wind speed ~8 km up. The bright ribbons are the jet streams, meandering around the planet.',
-    7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex.' };
+    7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex. When it collapses, the cap breaks into lobes and Arctic air spills toward the mid-latitudes.' };
   const modeBox = $('#modes'), layBox = $('#layers');
   VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
   LAYERS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { rend.opt[k] = !rend.opt[k]; syncChips(); }; layBox.appendChild(b); });
@@ -202,13 +202,66 @@
   function drawLegend() {
     const m = MODES[rend.opt.mode], lg = $('#legend');
     if (m.id === 0) {
-      const sw = [['#f2f6fa', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
+      const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
       lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
     } else {
       const g = m.stops.map((c, i) => c + ' ' + Math.round(i / (m.stops.length - 1) * 100) + '%').join(',');
       lg.innerHTML = '<div class="lab"><span>' + m.lo + '</span><div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><span>' + m.hi + ' ' + m.unit + '</span></div>';
     }
     lg.innerHTML += '<div class="desc">' + (DESC[m.id] || '') + '</div>';
+    if (m.id === 7) {
+      lg.innerHTML += '<div class="vx"><div class="vx-m"><span id="vx-lab">Polar vortex</span><div class="vx-bar"><i id="vx-fill"></i></div><b id="vx-val">–</b></div>' +
+        '<div class="vx-b"><button id="vx-kill">💥 Collapse it</button><button id="vx-hunt">' + (S.hunt ? '■ Stop search' : '🔎 Find a natural collapse') + '</button></div></div>';
+      $('#vx-kill').onclick = collapseVortex; $('#vx-hunt').onclick = () => S.hunt ? stopHunt('Search stopped.') : startHunt();
+      vortexMeter();
+    }
+  }
+  /* ── polar vortex: meter, forced collapse, hunt for a natural one ── */
+  const HN = ['northern', 'southern'];
+  const winterH = () => winterPole() > 0 ? 0 : 1;
+  function vortexMeter() {
+    const el = $('#vx-val'); if (!el || !S.sim) return;
+    const st = S.sim.readStrat(), h = winterH(), v = st[h];
+    const lab = v.u < 0 ? 'collapsed' : v.u < 20 ? 'weak' : v.u < 40 ? 'moderate' : 'strong';
+    $('#vx-lab').textContent = (h ? 'Southern' : 'Northern') + ' vortex';
+    el.textContent = Math.round(v.u) + ' m/s · ' + lab;
+    const f = $('#vx-fill'); f.style.width = Math.max(3, Math.min(100, (v.u + 15) / 80 * 100)) + '%'; f.style.background = v.u < 0 ? '#ff5d6c' : v.u < 20 ? '#ffb347' : '#53d6ff';
+  }
+  function collapseVortex() {
+    if (!S.sim) return; const h = winterH();
+    S.sim.kick = h + 1; stopHunt();
+    setView(6); goTo(h ? -1.3 : 1.3, cam.lon, 2.7); if (S.paused) setSpeed(2);
+    post('💥', 'You collapsed the ' + HN[h] + ' polar vortex: the stratosphere over the pole warms by ~40 °C', h ? -1.3 : 1.3);
+    if (EV) { EV.vc[h] = true; EV.arm[h] = false; EV.ob[h] = false; EV.vcDay[h] = S.sim.days; }
+    const wv = S.sim.readStrat()[h].winter;
+    toast(wv < 0.35 ? 'It is close to the equinox, so the effect is weak — collapses do the most damage in midwinter. Try again when the clock says winter.' : 'The westerlies around the pole stall and the polar high stretches into lobes reaching the mid-latitudes. Frigid air pours south along them over the next days — switch to Temperature to watch it spill.', 10000);
+  }
+  function startHunt() {
+    if (!S.sim) return; closeSheets();
+    S.hunt = { from: S.sim.days }; setSpeed(8); drawLegend();
+    toast('Fast-forwarding until a polar vortex collapses on its own: weather waves from below have to brake it hard enough. This can take a few simulated winters.', 8000);
+  }
+  function stopHunt(msg) { if (!S.hunt) return; S.hunt = null; drawLegend(); if (msg) toast(msg, 4000); }
+  // a collapse counts only once the winter vortex has been established (not while it is still spinning up in autumn)
+  function vortexWatch(st) {
+    for (let h = 0; h < 2; h++) {
+      const v = st[h], lat = h ? -1.3 : 1.3;
+      if (v.winter < 0) EV.arm[h] = false; else if (v.u > 25 && v.winter > 0.2) EV.arm[h] = true;
+      if (EV.arm[h] && !EV.vc[h] && v.u < 0) {
+        EV.vc[h] = true; EV.arm[h] = false; EV.ob[h] = false; EV.vcDay[h] = S.sim.days;
+        if (S.hunt) {
+          const took = S.sim.days - S.hunt.from; S.hunt = null; setSpeed(0); setView(6); goTo(lat, cam.lon, 2.7);
+          post('💥', 'Found one! The ' + HN[h] + ' polar vortex collapsed on its own — a sudden stratospheric warming', lat);
+          toast('Found after ' + took.toFixed(0) + ' days: a burst of planetary waves braked the ' + HN[h] + ' vortex until it reversed. Paused here — press play to watch the cold air break out.', 12000);
+        } else post('💥', 'The ' + HN[h] + ' polar vortex has collapsed on its own — sudden stratospheric warming over the pole', lat);
+      } else if (EV.vc[h] && (v.u > 20 || v.winter < -0.2)) { EV.vc[h] = false; if (v.winter > -0.2) post('🌀', 'The ' + HN[h] + ' polar vortex has rebuilt: ' + Math.round(v.u) + ' m/s', lat); }
+    }
+  }
+  function huntCheck() {
+    const st = S.sim.readStrat(), yrs = (S.sim.days - S.hunt.from) / S.yearDays;
+    vortexWatch(st); if (!S.hunt) return;
+    const h = winterH(); $('#toast').classList.contains('show') || toast('Searching… ' + yrs.toFixed(1) + ' years in · ' + HN[h] + ' vortex ' + Math.round(st[h].u) + ' m/s', 1600);
+    if (yrs > 40) stopHunt('No natural collapse in 40 years this time — try 💥 Collapse it, or a new world.');
   }
 
   /* ── settings ── */
@@ -218,7 +271,7 @@
   const seg = (id, cb) => { const el = $(id); el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); }); };
   seg('#seg-y', v => { S.yearDays = +v; if (S.sim) { S.sim.opt.yearDays = S.yearDays; } });
   seg('#seg-p', v => { S.partDensity = +v; if (S.ready) { rend.initParticles(Math.round(256 * 128 * S.partDensity)); } });
-  const setSpeed = v => { S.speed = v; S.paused = v === 0; $('#speedbar').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === v)); };
+  const setSpeed = v => { S.speed = v; S.paused = v === 0; if (v !== 8 && S.hunt) { S.hunt = null; drawLegend(); } $('#speedbar').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === v)); };
   S.setSpeed = setSpeed; $('#speedbar').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s)); setSpeed(2);
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
   $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
@@ -239,6 +292,8 @@
   const SCENES = [
     { t: 'Trade winds & westerlies', d: 'The planet’s steady wind belts: easterly trades near the equator, westerlies further out.', run: () => { setView(1); goTo(0.35, cam.lon, 3.0); toast('Trade winds blow from the east toward the equator; the westerlies sweep the mid-latitudes, waving as weather systems pass.', 8000); } },
     { t: 'Polar vortex & jet stream', d: 'The cold, spinning cap over the winter pole and the jet circling it.', run: () => { setView(6); goTo(winterPole(), cam.lon, 2.7); toast(DESC[7], 7000); } },
+    { t: 'Collapse the polar vortex', d: 'Trigger a sudden stratospheric warming over the winter pole and watch the cold air escape.', run: () => collapseVortex() },
+    { t: 'Hunt for a natural collapse', d: 'Fast-forward until the polar vortex collapses on its own.', run: () => { setView(6); startHunt(); } },
     { t: 'Fronts and the storm track', d: 'Where warm and cold air collide: cold fronts blue, warm fronts red.', run: () => { setView(2); goTo(winterPole() * 0.62, cam.lon, 2.6); toast('Blue lines are cold fronts pushing into warm air; red are warm fronts. Weather systems ride along them.', 7000); } },
     { t: 'The tropical rain belt', d: 'Watch the rain band drift north and south with the seasons.', run: () => { setView(4); goTo(0.05, cam.lon, 3.0); setSpeed(8); toast('Rain follows the sun: the belt moves toward the summer hemisphere.', 7000); } },
     { t: 'A year in fast-forward', d: 'Snow, sea ice and vegetation breathing with the seasons.', run: () => { setView(0); goTo(0.5, cam.lon, 3.4); setSpeed(8); cam.auto = true; $('#lock').classList.add('on'); toast('Watch the snow line and sea ice advance and retreat as the year turns.', 7000); } },
@@ -280,7 +335,7 @@
   const D2R = Math.PI / 180, unit = (lat, lon) => [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
   let EV, hlList = [];
-  function resetEvents() { EV = { rec: { hot: 40, cold: -45, jet: 70 }, cool: {}, news: [], season: null, scanDay: -1, trend: {} }; hlList = []; renderNews(); $('#ticker').classList.remove('show'); }
+  function resetEvents() { EV = { rec: { hot: 40, cold: -45, jet: 70 }, cool: {}, news: [], season: null, scanDay: -1, trend: {}, vc: [false, false], arm: [false, false], ob: [false, false], vcDay: [0, 0] }; hlList = []; renderNews(); $('#ticker').classList.remove('show'); }
   const where = (lat, lon, land) => Math.abs(lat / D2R).toFixed(0) + '°' + (lat >= 0 ? 'N' : 'S') + ' ' + Math.abs(lon / D2R).toFixed(0) + '°' + (lon >= 0 ? 'E' : 'W') + (land === undefined ? '' : land ? ', inland' : ', at sea');
   function post(icon, text, lat, lon, big) {
     const ev = { icon, text, lat, lon, day: S.sim.days }; EV.news.unshift(ev); if (EV.news.length > 30) EV.news.pop();
@@ -322,7 +377,7 @@
     if (day < 2) { EV.season = null; }
     // planetary diagnostics
     let snowN = 0, landN = 0, iceN = 0, iceS = 0, ocN = 0, ocS = 0, rainW = 0, rainLat = 0, vxN = 0, vnN = 0, vxS = 0, vnS = 0;
-    let hot = { v: -99 }, cold = { v: 99 }, jet = { v: 0 };
+    let hot = { v: -99 }, cold = { v: 99 }, jet = { v: 0 }; const cm = [{ v: 99 }, { v: 99 }];
     for (let j = 0; j < GH; j++) {
       const lat = latOf(j), cw = Math.cos(lat);
       for (let i = 0; i < GW; i++) {
@@ -332,6 +387,7 @@
         if (!land && lat < -0.6) { ocS += cw; if (b[k + 2] > 20) iceS += cw; }
         if (Math.abs(lat) < 0.45) { rainW += pr * cw; rainLat += pr * cw * lat; }
         if (lat > 0.96 && lat < 1.22) { vxN += b[k] * cw; vnN += cw; } if (lat < -0.96 && lat > -1.22) { vxS += b[k] * cw; vnS += cw; }
+        if (land && Math.abs(lat) > 0.6 && Math.abs(lat) < 0.96) { const hh = lat > 0 ? 0 : 1; if (T < cm[hh].v) cm[hh] = { v: T, lat, lon }; }
         if (land && T > hot.v) hot = { v: T, lat, lon }; if (land && T < cold.v) cold = { v: T, lat, lon };
         if (b[k] > jet.v && Math.abs(lat) < 1.3) jet = { v: b[k], lat, lon };
       }
@@ -356,6 +412,11 @@
       turn('vS', M.vS, 4, ['🌀', v => 'Southern polar vortex at full strength: ' + Math.round(v) + ' m/s winds circle the pole'], null, -1.35);
       if (EV.itcz !== undefined && Math.sign(M.itcz) !== Math.sign(EV.itcz) && Math.abs(M.itcz) > 0.8 && cooled('itcz', 10)) post('🌧', 'The tropical rain belt crosses the equator, heading ' + (M.itcz > 0 ? 'north' : 'south'), 0.02);
       if (Math.abs(M.itcz) > 0.8) EV.itcz = M.itcz;
+    }
+    // stratospheric vortex collapse / recovery
+    vortexWatch(sim.readStrat()); vortexMeter();
+    for (let h = 0; h < 2; h++) if (EV.vc[h] && !EV.ob[h] && day - EV.vcDay[h] > 3 && cm[h].v < 99) {
+      EV.ob[h] = true; post('🥶', (h ? 'Antarctic' : 'Arctic') + ' air spills out of the broken vortex: ' + cm[h].v.toFixed(0) + ' °C at ' + where(cm[h].lat, cm[h].lon), cm[h].lat, cm[h].lon);
     }
     // seasons
     const ph = ((day / S.yearDays + sim.opt.startPhase) % 1 + 1) % 1, q = Math.floor(((ph - 0.75 + 1) % 1) * 4 + 1e-6);
@@ -416,6 +477,7 @@
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
+    if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
     placeHL();
     // dynamic render resolution: keep the frame rate up on slow GPUs
     if (now - (S.rsT || 0) > 1500) { S.rsT = now; if (fpsAvg > 30 && S.maxSteps <= 1 && S.rscale > 0.55) S.rscale = Math.max(0.55, S.rscale - 0.1); else if (fpsAvg < 18 && S.rscale < 1) S.rscale = Math.min(1, S.rscale + 0.05); }

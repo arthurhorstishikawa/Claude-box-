@@ -118,7 +118,7 @@ class Renderer {
     P.sky.use().set(sky).set({ uPass: 0 }); gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     const geo = { uVP: this.VP, uMask: s.mask, uShift: s.shift, uVMask: this.vmask, uVShift: this.vshift, uStepR: stepR, uL: this.L, uCam: this.eye };
-    P.planet.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tCol: this.tCol, tOv: this.tOv, uEdge: o.edges ? 1 : 0, uLines: o.lines ? 1 : 0 });
+    P.planet.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tCol: this.tCol, tOv: this.tOv, uEdge: o.edges ? 1 : 0, uLines: o.lines ? 1 : 0, uShadow: o.clouds ? 1 : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3 * s.mesh.N);
     if (this.nWalls) {
       P.wall.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tNbr: s.tNbr, tCol: this.tCol });

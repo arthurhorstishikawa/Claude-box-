@@ -49,8 +49,8 @@ vec3 oceanCol(float elev, float Tg, float hcm){
   c = mix(c, vec3(0.10,0.66,0.66), 0.30*clamp((Tg-294.0)/8.0, 0.0, 1.0)*(1.0-d));
   float ice = sst(0.0, 35.0, hcm);
   // new ice is grey and glassy, thick pack is white; melting ice turns blue with ponds
-  vec3 ic = mix(vec3(0.52,0.62,0.70), vec3(0.90,0.94,0.99), sst(15.0, 160.0, hcm));
-  ic = mix(ic, vec3(0.55,0.74,0.88), 0.55*sst(272.6, 273.1, Tg));
+  vec3 ic = mix(vec3(0.48,0.57,0.65), vec3(0.76,0.81,0.87), sst(15.0, 160.0, hcm));
+  ic = mix(ic, vec3(0.46,0.63,0.78), 0.55*sst(272.6, 273.1, Tg));
   return mix(c, ic, ice);
 }
 vec3 landCol(float Tm, float Pm, float veg, float elev, float snowc){
@@ -64,7 +64,7 @@ vec3 landCol(float Tm, float Pm, float veg, float elev, float snowc){
   g = mix(g, rain, sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));
   vec3 c = mix(bare, g, pow(clamp(veg,0.0,1.0), 0.75));
   c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*veg));
-  return mix(c, vec3(0.95,0.97,1.0), snowc);
+  return mix(c, vec3(0.80,0.84,0.89), snowc);   // snow: soft blue-grey so clouds stay the brightest thing
 }
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
@@ -113,7 +113,7 @@ void main(){
 const GLSL_PLANET_VS = GLSL_HEAD + `
 uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv; uniform isampler2D tCV;
 uniform int uMask, uShift, uVMask, uVShift; uniform float uStepR;
-out vec3 vB; out vec3 vW; flat out vec4 vCol; flat out float vFlags; flat out float vLand; flat out float vLvl;
+out vec3 vB; out vec3 vW; flat out vec4 vCol; flat out float vFlags; flat out float vLand; flat out float vLvl; flat out float vCld;
 void main(){
   int cell = gl_VertexID/3, k = gl_VertexID - cell*3;
   ivec2 c = ivec2(cell & uMask, cell >> uShift);
@@ -126,18 +126,19 @@ void main(){
   gl_Position = uVP*vec4(w, 1.0);
   vW = w; vB = vec3(float(k==0), float(k==1), float(k==2));
   vec4 cc = texelFetch(tCol, c, 0), oo = texelFetch(tOv, c, 0);
-  vCol = cc; vFlags = floor(oo.a*255.0+0.5); vLand = e > 0.0 ? 1.0 : 0.0; vLvl = lvl;
+  vCol = cc; vFlags = floor(oo.a*255.0+0.5); vLand = e > 0.0 ? 1.0 : 0.0; vLvl = lvl; vCld = oo.r;
 }`;
 const GLSL_PLANET_FS = GLSL_HEAD + `
 uniform vec3 uL, uCam; uniform float uEdge, uLines;
-in vec3 vB; in vec3 vW; flat in vec4 vCol; flat in float vFlags; flat in float vLand; flat in float vLvl;
+in vec3 vB; in vec3 vW; flat in vec4 vCol; flat in float vFlags; flat in float vLand; flat in float vLvl; flat in float vCld;
+uniform float uShadow;
 out vec4 o;
 void main(){
   vec3 n = normalize(vW);
   float ndl = dot(n, uL);
-  float diff = 0.34 + 0.86*smoothstep(-0.25, 0.9, ndl);
+  float diff = 0.30 + 0.74*smoothstep(-0.25, 0.9, ndl);
   vec3 col = vCol.rgb*(0.93 + 0.0085*vLvl);
-  col *= diff;
+  col *= diff*(1.0 - uShadow*0.32*vCld);          // cloud shadow: the ground under thick cloud dims, so cloud edges read even over snow
   if(vLand < 0.5){
     vec3 V = normalize(uCam - vW); vec3 H = normalize(uL + V);
     float sp = pow(max(dot(n, H), 0.0), 90.0)*0.55*step(0.0, ndl);
@@ -284,8 +285,8 @@ void main(){
 const GLSL_PART_FS = GLSL_HEAD + `
 uniform float uJet; in float vA; in float vT; out vec4 o;
 void main(){
-  vec3 c = uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.75,0.88,1.0), vec3(1.0,1.0,1.0), smoothstep(5.0, 20.0, vT));
-  o = vec4(c, vA*(uJet > 0.5 ? 0.55 : 0.62));
+  vec3 c = uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.50,0.78,0.95), vec3(0.82,0.96,1.0), smoothstep(5.0, 20.0, vT));
+  o = vec4(c, vA*(uJet > 0.5 ? 0.55 : 0.5));
 }`;
 
 /* ── sky: stars, nebula glow, atmosphere rim ── */

@@ -102,6 +102,14 @@ button{font:inherit;color:inherit;cursor:pointer}
   .sheet.open{transform:none}
   #probe{left:8px;width:calc(100% - 72px)}
 }
+#legend .vx{margin-top:7px;display:flex;flex-direction:column;gap:6px}
+#legend .vx-m{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim);white-space:nowrap}
+#legend .vx-m b{color:var(--ink);font-weight:600;min-width:118px;text-align:right}
+#legend .vx-bar{flex:1;height:7px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden}
+#legend .vx-bar i{display:block;height:100%;border-radius:5px;transition:width .6s,background .6s}
+#legend .vx-b{display:flex;gap:6px}
+#legend .vx-b button{flex:1;font:inherit;font-size:12px;padding:7px 8px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink)}
+#legend .vx-b button:active{background:rgba(255,255,255,.14)}
 </style>
 </head>
 <body>
@@ -492,7 +500,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass;
 uniform isampler2D tNbr;
-uniform sampler2D tZon; uniform float uNB; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
+uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
              mix(mix(hash13(i+vec3(0,0,1)), hash13(i+vec3(1,0,1)), f.x), mix(hash13(i+vec3(0,1,1)), hash13(i+vec3(1,1,1)), f.x), f.y), f.z); }
@@ -541,7 +549,19 @@ void main(){
     vec4 z0 = texelFetch(tZon, ivec2(int(b0),0), 0), z1 = texelFetch(tZon, ivec2(int(b1),0), 0);
     float xb = mix(z0.x/max(z0.y,1e-9), z1.x/max(z1.y,1e-9), fw);
     float xt = xProfile(abs(latd)*57.29578);
-    X += uDt*(uXr*(xt - X) + uXz*(xt - xb)); }
+    // a collapsed stratospheric vortex pushes pressure up over the pole (negative Arctic Oscillation)
+    xt += uCpl*0.00035*texelFetch(tSt, ivec2(p.z >= 0.0 ? 0 : 1, 0), 0).y*sst(0.72, 0.92, abs(p.z));
+    X += uDt*(uXr*(xt - X) + uXz*(xt - xb));
+    // broken vortex: the polar high stretches into 1–2 lobes reaching the mid-latitudes; winds around them pour polar air south
+    { int hh = p.z >= 0.0 ? 0 : 1; float dTs = texelFetch(tSt, ivec2(hh,0), 0).y, code = texelFetch(tSt, ivec2(hh,1), 0).w;
+      float wn = -(p.z >= 0.0 ? 1.0 : -1.0)*uSD/0.3978;
+      float c = uCpl*sst(4.0, 22.0, dTs)*sst(0.05, 0.4, wn);
+      if(c > 0.0){
+        float m = floor(code/10.0), ph = code - 10.0*m, lon = atan(p.y, p.x);
+        float band = sst(0.5, 0.72, abs(p.z))*(1.0 - 0.6*sst(0.9, 0.99, abs(p.z)));
+        float pat = 0.022*band*cos(m*(lon - ph)) + 0.006*sst(0.8, 0.97, abs(p.z));
+        X += uDt*c*(pat - (X - xb)*band)/(1.5*86400.0);
+      } } }
   T1 += uDt*uStab*sig; T3 += uDt*uStab*sig;
   { vec4 ms = texelFetch(tMass, ivec2(0), 0); float inv = 1.0/max(ms.y,1e-9); T1 -= uEfix*ms.z*inv; T3 -= uEfix*ms.w*inv; }
   float dyn1 = T1 - A.x, dyn3 = T3 - A.y;                    // purely dynamical increments (for the energy fixer)
@@ -578,8 +598,11 @@ void main(){
   // ── radiative relaxation + surface sensible heat ──
   float Teq1 = teq1f(qn*(1.0 - mix(0.6, 0.78, glac)*max(snowc, ice)));   // snow and ice reflect sunlight and keep the air above them cold
   float Teq3 = teq3f(qn);
+  // sudden stratospheric warming descends into the upper polar troposphere
+  float stw = 0.35*uCpl*texelFetch(tSt, ivec2(p.z >= 0.0 ? 0 : 1, 0), 0).y*sst(0.72, 0.92, abs(p.z));   // about a third of the stratospheric warming reaches ~8 km
+  Teq3 += stw; float tauR3 = mix(uTauR, 3.0, sst(1.0, 6.0, stw));
   T1 += uDt*((Teq1-T1)/(uTauR*86400.0) + (Tg - 14.0*(1.0-0.5*snowc) - T1)/tauSH*(land ? 0.55 : 0.45));
-  T3 += uDt*(Teq3-T3)/(uTauR*86400.0);
+  T3 += uDt*(Teq3-T3)/(tauR3*86400.0);
 
   // ── evaporation ──
   float spd1 = length(V1);
@@ -705,7 +728,7 @@ const GLSL_MOM = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tRD;
 uniform isampler2D tNbr;
 uniform float uDt, uKV, uOro, uFric, uFricU, uKD, uUz, uSD, uNB;
-uniform sampler2D tZon;
+uniform sampler2D tZon, tSt; uniform float uCpl;
 // climatological zonal-mean winds (m/s): trades, westerlies, polar easterlies; jet aloft. Shifts with the season.
 vec2 uTarget(float latd, float sD){
   float L = latd - 7.0*sD/0.398, aL = abs(L);
@@ -768,6 +791,21 @@ void main(){
     float taper = smoothstep(0.62, 0.42, abs(p.z));          // only equatorward of ~30°: trades stay steady, jets run free
     V1n += eh*(uDt*uUz*(ut.x - ub.x)*taper);
     V3n += eh*(uDt*uUz*0.25*(ut.y - ub.y)*taper);
+  }
+  // collapsed stratospheric vortex drags the polar-cap westerlies down with it (winter only)
+  if(uCpl > 0.0){
+    float sg = p.z >= 0.0 ? 1.0 : -1.0, wn = -sg*uSD/0.3978;
+    float wcap = sst(0.74, 0.90, abs(p.z))*sst(0.1, 0.5, wn);
+    if(wcap > 0.0){
+      float latd = asin(clamp(p.z,-1.0,1.0));
+      float fb = (latd/3.14159265+0.5)*uNB - 0.5; float b0 = clamp(floor(fb), 0.0, uNB-1.0), b1 = min(b0+1.0, uNB-1.0), fw = clamp(fb-b0, 0.0, 1.0);
+      vec4 z0 = texelFetch(tZon, ivec2(int(b0),0), 0), z1 = texelFetch(tZon, ivec2(int(b1),0), 0);
+      vec2 ub = mix(z0.zw/max(z0.y,1e-9), z1.zw/max(z1.y,1e-9), fw);
+      float Us = texelFetch(tSt, ivec2(sg > 0.0 ? 0 : 1, 0), 0).x;
+      vec3 eh = vec3(-p.y, p.x, 0.0)/max(length(p.xy), 1e-4);
+      float du = min(Us - ub.y, 0.0)*wcap*uCpl*uDt/(4.0*86400.0);
+      V3n += eh*du; V1n += eh*0.3*du;
+    }
   }
   // divergence damping: removes the spurious cellular (honeycomb) divergent circulations
   { float dm2 = pow((length(e0)+length(e1)+length(e2))*(RE/3.0), 2.0);
@@ -895,7 +933,7 @@ void main(){
 const GLSL_ZVS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D tA, tG0, tPos, tB, tC; uniform int uMask, uShift, uN; uniform float uNB;
-out vec4 vV;
+out vec4 vV; out vec4 vV2;
 void main(){
   int i = gl_VertexID; ivec2 c = ivec2(i & uMask, i >> uShift);
   float a = texelFetch(tG0, c, 0).w; float z = texelFetch(tPos, c, 0).z;
@@ -904,10 +942,60 @@ void main(){
   vec3 p = texelFetch(tPos, c, 0).xyz; vec2 eh = vec2(-p.y, p.x)/max(length(p.xy), 1e-4);
   float u1 = dot(texelFetch(tB, c, 0).xy, eh), u3 = dot(texelFetch(tC, c, 0).xy, eh);
   vV = vec4(x*a, a, u1*a, u3*a);
+  // lower-level poleward wind and temperature: the zonal eddy heat flux [v'T'] that drives waves up into the stratosphere
+  vec3 nr = vec3(-p.z*p.x, -p.z*p.y, 1.0-p.z*p.z); nr /= max(length(nr), 1e-4);
+  float vp = dot(texelFetch(tB, c, 0).xyz, nr)*(p.z >= 0.0 ? 1.0 : -1.0), T1 = texelFetch(tA, c, 0).x - 250.0;
+  vV2 = vec4(vp*a, T1*a, vp*T1*a, T1*T1*a);
   gl_Position = vec4((b+0.5)/uNB*2.0-1.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0;
 }`;
 const GLSL_ZFS = `#version 300 es
-precision highp float; in vec4 vV; layout(location=0) out vec4 o; void main(){ o = vV; }`;
+precision highp float; in vec4 vV; in vec4 vV2; layout(location=0) out vec4 o; layout(location=1) out vec4 o2; void main(){ o = vV; o2 = vV2; }`;
+
+/* ── stratospheric polar vortex, one texel per hemisphere: (Us vortex wind, dTp polar warming, Fs smoothed wave flux, U3 tropospheric 55–70° wind)
+   Radiation spins the vortex up in winter; upward-propagating planetary waves (measured as the eddy heat flux at 50–72°) brake it.
+   A weaker vortex lets more wave activity in (positive feedback), so a strong burst of waves can make it collapse suddenly:
+   a sudden stratospheric warming. Waves cannot enter easterlies, so the collapse ends and radiation slowly rebuilds the vortex. ── */
+const GLSL_STRAT = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D tZon, tZon2, tSt; uniform float uNB, uDt, uSD, uKick, uRamp, uDay; uniform vec4 uSP, uSP2;
+layout(location=0) out vec4 o;
+float h1(float x){ return fract(sin(x*12.9898 + 4.1414)*43758.5453); }
+void main(){
+  int h = int(gl_FragCoord.x), row = int(gl_FragCoord.y); float sg = h == 0 ? 1.0 : -1.0;
+  float F = 0.0, W = 0.0, U = 0.0, WU = 0.0;
+  for(int b = 0; b < 256; b++){
+    if(float(b) >= uNB) break;
+    float lat = ((float(b)+0.5)/uNB - 0.5)*180.0*sg;
+    vec4 z = texelFetch(tZon, ivec2(b,0), 0), z2 = texelFetch(tZon2, ivec2(b,0), 0);
+    if(z.y <= 0.0) continue;
+    if(lat > 50.0 && lat < 72.0){ float T = z2.y/z.y; F += max(z2.w/z.y - T*T, 0.0)*z.y; W += z.y; }   // planetary-wave amplitude: eddy temperature variance
+    if(lat > 55.0 && lat < 70.0){ U += z.w; WU += z.y; }
+  }
+  F = W > 0.0 ? sqrt(F/W) : 0.0; U = WU > 0.0 ? U/WU : 0.0;      // rms wave amplitude [K]
+  vec4 S = texelFetch(tSt, ivec2(h,0), 0), Cl = texelFetch(tSt, ivec2(h,1), 0);   // row 1: (winter wave climatology, its variance, internal noise, lobe phase)
+  float Us = S.x, dTp = S.y, Fs = S.z, dd = uDt/86400.0;
+  float wn = -sg*uSD/0.3978;                               // +1 midwinter, -1 midsummer
+  Fs += (F - Fs)*min(1.0, dd/2.0);
+  if(row == 1){
+    if(wn > 0.3 && uRamp > 0.0){ Cl.x += (Fs - Cl.x)*min(1.0, dd/40.0); Cl.y += ((Fs - Cl.x)*(Fs - Cl.x) - Cl.y)*min(1.0, dd/40.0); }
+    // internal stratospheric variability: red noise, ~4-day memory
+    float r1 = max(h1(uDay*3.17 + float(h)*91.7), 1e-6), r2 = h1(uDay*5.31 + float(h)*17.3 + 0.5);
+    float gn = sqrt(-2.0*log(r1))*cos(6.2831853*r2);
+    Cl.z += -Cl.z*dd/4.0 + sqrt(2.0*dd/4.0)*gn;
+    // where the broken vortex's lobes sit: re-picked while the vortex is intact, frozen (and slowly drifting) once it breaks
+    if(dTp < 3.0) Cl.w = floor(h1(uDay*0.71 + float(h)*3.3)*2.0 + 1.0)*10.0 + h1(uDay*1.93 + float(h))*6.2831853;
+    else Cl.w += dd*0.04;
+    o = Cl; return;
+  }
+  float Urad = 18.0 + 42.0*wn - 1.4*dTp;                  // a warm polar stratosphere cannot hold strong westerlies (thermal wind)
+  float G = (Fs - Cl.x)/max(sqrt(Cl.y), 0.15) + Cl.z;      // wave burst (relative to this planet's normal winter) + internal variability
+  float P = Us > 0.0 ? clamp(1.3 - Us/70.0, 0.3, 1.3) : 0.0;
+  float drag = uRamp*uSP.x*max(G - uSP.y, 0.0)*P*clamp(wn + 0.3, 0.0, 1.0);   // m/s per day
+  Us += dd*((Urad - Us)/uSP.z - drag);
+  dTp += dd*(uSP.w*drag - dTp/uSP2.x);
+  if((uKick > 0.5 && uKick < 1.5 && h == 0) || (uKick > 1.5 && h == 1)){ Us = min(Us, -12.0); dTp = max(dTp, 40.0); }
+  o = vec4(Us, max(dTp, 0.0), Fs, U);
+}`;
 
 /* ───────────── GLSL: rendering passes ─────────────
    1. COLOR   : per-cell colour + overlay data (clouds, jet, fronts, contour flags) into RGBA8 textures
@@ -960,8 +1048,8 @@ vec3 oceanCol(float elev, float Tg, float hcm){
   c = mix(c, vec3(0.10,0.66,0.66), 0.30*clamp((Tg-294.0)/8.0, 0.0, 1.0)*(1.0-d));
   float ice = sst(0.0, 35.0, hcm);
   // new ice is grey and glassy, thick pack is white; melting ice turns blue with ponds
-  vec3 ic = mix(vec3(0.52,0.62,0.70), vec3(0.90,0.94,0.99), sst(15.0, 160.0, hcm));
-  ic = mix(ic, vec3(0.55,0.74,0.88), 0.55*sst(272.6, 273.1, Tg));
+  vec3 ic = mix(vec3(0.48,0.57,0.65), vec3(0.76,0.81,0.87), sst(15.0, 160.0, hcm));
+  ic = mix(ic, vec3(0.46,0.63,0.78), 0.55*sst(272.6, 273.1, Tg));
   return mix(c, ic, ice);
 }
 vec3 landCol(float Tm, float Pm, float veg, float elev, float snowc){
@@ -975,7 +1063,7 @@ vec3 landCol(float Tm, float Pm, float veg, float elev, float snowc){
   g = mix(g, rain, sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));
   vec3 c = mix(bare, g, pow(clamp(veg,0.0,1.0), 0.75));
   c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*veg));
-  return mix(c, vec3(0.95,0.97,1.0), snowc);
+  return mix(c, vec3(0.80,0.84,0.89), snowc);   // snow: soft blue-grey so clouds stay the brightest thing
 }
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
@@ -1024,7 +1112,7 @@ void main(){
 const GLSL_PLANET_VS = GLSL_HEAD + `
 uniform mat4 uVP; uniform sampler2D tPos, tVP, tCol, tOv; uniform isampler2D tCV;
 uniform int uMask, uShift, uVMask, uVShift; uniform float uStepR;
-out vec3 vB; out vec3 vW; flat out vec4 vCol; flat out float vFlags; flat out float vLand; flat out float vLvl;
+out vec3 vB; out vec3 vW; flat out vec4 vCol; flat out float vFlags; flat out float vLand; flat out float vLvl; flat out float vCld;
 void main(){
   int cell = gl_VertexID/3, k = gl_VertexID - cell*3;
   ivec2 c = ivec2(cell & uMask, cell >> uShift);
@@ -1037,18 +1125,19 @@ void main(){
   gl_Position = uVP*vec4(w, 1.0);
   vW = w; vB = vec3(float(k==0), float(k==1), float(k==2));
   vec4 cc = texelFetch(tCol, c, 0), oo = texelFetch(tOv, c, 0);
-  vCol = cc; vFlags = floor(oo.a*255.0+0.5); vLand = e > 0.0 ? 1.0 : 0.0; vLvl = lvl;
+  vCol = cc; vFlags = floor(oo.a*255.0+0.5); vLand = e > 0.0 ? 1.0 : 0.0; vLvl = lvl; vCld = oo.r;
 }`;
 const GLSL_PLANET_FS = GLSL_HEAD + `
 uniform vec3 uL, uCam; uniform float uEdge, uLines;
-in vec3 vB; in vec3 vW; flat in vec4 vCol; flat in float vFlags; flat in float vLand; flat in float vLvl;
+in vec3 vB; in vec3 vW; flat in vec4 vCol; flat in float vFlags; flat in float vLand; flat in float vLvl; flat in float vCld;
+uniform float uShadow;
 out vec4 o;
 void main(){
   vec3 n = normalize(vW);
   float ndl = dot(n, uL);
-  float diff = 0.34 + 0.86*smoothstep(-0.25, 0.9, ndl);
+  float diff = 0.30 + 0.74*smoothstep(-0.25, 0.9, ndl);
   vec3 col = vCol.rgb*(0.93 + 0.0085*vLvl);
-  col *= diff;
+  col *= diff*(1.0 - uShadow*0.32*vCld);          // cloud shadow: the ground under thick cloud dims, so cloud edges read even over snow
   if(vLand < 0.5){
     vec3 V = normalize(uCam - vW); vec3 H = normalize(uL + V);
     float sp = pow(max(dot(n, H), 0.0), 90.0)*0.55*step(0.0, ndl);
@@ -1195,8 +1284,8 @@ void main(){
 const GLSL_PART_FS = GLSL_HEAD + `
 uniform float uJet; in float vA; in float vT; out vec4 o;
 void main(){
-  vec3 c = uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.75,0.88,1.0), vec3(1.0,1.0,1.0), smoothstep(5.0, 20.0, vT));
-  o = vec4(c, vA*(uJet > 0.5 ? 0.55 : 0.62));
+  vec3 c = uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.50,0.78,0.95), vec3(0.82,0.96,1.0), smoothstep(5.0, 20.0, vT));
+  o = vec4(c, vA*(uJet > 0.5 ? 0.55 : 0.5));
 }`;
 
 /* ── sky: stars, nebula glow, atmosphere rim ── */
@@ -1576,7 +1665,7 @@ class Sim {
     this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
     const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
     this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
-    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30 };
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1 };
     this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
     this._upload();
     this._programs();
@@ -1608,14 +1697,15 @@ class Sim {
     this.red = []; let w = W, h = H;
     while (w > 1 || h > 1) { const nw = Math.ceil(w / 16), nh = Math.ceil(h / 16); const t = mkTex(gl, nw, nh, 'f32'); this.red.push({ tex: t, fbo: mkFBO(gl, [t]), w: nw, h: nh, iw: w, ih: h }); w = nw; h = nh; }
     this.tMass = this.red[this.red.length - 1].tex;
-    this.NB = 90; this.tZon = mkTex(gl, this.NB, 1, 'f32'); this.fZon = mkFBO(gl, [this.tZon]);
+    this.NB = 90; this.tZon = mkTex(gl, this.NB, 1, 'f32'); this.tZon2 = mkTex(gl, this.NB, 1, 'f32'); this.fZon = mkFBO(gl, [this.tZon, this.tZon2]);
+    this.tSt = [mkTex(gl, 2, 2, 'f32'), mkTex(gl, 2, 2, 'f32')]; this.fSt = this.tSt.map(t => mkFBO(gl, [t])); this.cs = 0; this.kick = 0;
     this.zonOK = !!gl.getExtension('EXT_float_blend');
   }
   _programs() {
     const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
     this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
     this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD0 = mk('diag0', GLSL_DIAG0); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
-    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon');
+    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat');
   }
   massFix() {
     const gl = this.gl, c = this.cur; let first = true;
@@ -1634,6 +1724,26 @@ class Sim {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST);
     this.pZ.use().set({ tA: this.A[c], tB: this.B[c], tC: this.C[c], tG0: this.tG0, tPos: this.tPos, uMask: this.mask, uShift: this.shift, uN: this.mesh.N, uNB: this.NB });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.POINTS, 0, this.mesh.N); gl.disable(gl.BLEND);
+  }
+  strat() {
+    const gl = this.gl, P = this.par, n = 1 - this.cs, dt = this.simSec - (this.stT || 0); this.stT = this.simSec;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fSt[n].f); gl.viewport(0, 0, 2, 2); gl.disable(gl.BLEND);
+    this.pSt.use().set({ tZon: this.tZon, tZon2: this.tZon2, tSt: this.tSt[this.cs], uNB: this.NB, uDt: Math.max(dt, 0), uSD: this.decl()[0], uKick: this.kick, uDay: this.days, uRamp: Math.min(1, Math.max(0, (this.days - 30) / 20)),
+      uSP: [P.stKd, P.stF0, P.stTau, P.stCT], uSP2: [P.stTauT, 0, 0, 0] });
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); this.cs = n; this.kick = 0;
+  }
+  initStrat() {
+    const gl = this.gl, wn = -this.decl()[0] / 0.3978, d = new Float32Array([18 + 42 * wn, 0, 3, 30, 18 - 42 * wn, 0, 3, 30, 3, 0.25, 0, 21, 3, 0.25, 0, 21]);
+    for (const t of this.tSt) { gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, 2, gl.RGBA, gl.FLOAT, d); }
+    this.stT = this.simSec;
+  }
+  // [N, S] stratospheric vortex state: {u: vortex wind m/s, warm: polar warming K, flux: wave flux, u3: 55–70° jet-level wind}
+  readStrat() {
+    const gl = this.gl, f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tSt[this.cs], 0);
+    const o = new Float32Array(16); gl.readPixels(0, 0, 2, 2, gl.RGBA, gl.FLOAT, o);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f);
+    return [0, 1].map(h => ({ u: o[h * 4], warm: o[h * 4 + 1], flux: o[h * 4 + 2], u3: o[h * 4 + 3], clim: o[8 + h * 4], winter: (h ? 1 : -1) * this.decl()[0] / 0.3978 }));
   }
   dispose() { for (const k in this) if (this[k] instanceof Prog) this.gl.deleteProgram(this[k].p); }
   common() { return { uMask: this.mask, uShift: this.shift, uN: this.mesh.N }; }
@@ -1657,14 +1767,15 @@ class Sim {
     const [sD, cD] = this.decl();
     this.pass(this.pInit, this.fInit, { tPos: this.tPos, uSD: sD, uCD: cD, uWaves: new Float32Array(waves) });
     this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });
+    this.initStrat();
     this.diag();
   }
   step() {
     const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
-    if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) this.zonal(); }
-    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tZon: this.tZon, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) { this.zonal(); this.strat(); } }
+    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
-    this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
+    this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
     this.pk = null; this.cur = n; this.steps++; this.simSec += this.dt; this.climAccum += this.dt;
     if (this.climAccum >= this.dt * 8) this.climate();
@@ -1816,7 +1927,7 @@ class Renderer {
     P.sky.use().set(sky).set({ uPass: 0 }); gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     const geo = { uVP: this.VP, uMask: s.mask, uShift: s.shift, uVMask: this.vmask, uVShift: this.vshift, uStepR: stepR, uL: this.L, uCam: this.eye };
-    P.planet.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tCol: this.tCol, tOv: this.tOv, uEdge: o.edges ? 1 : 0, uLines: o.lines ? 1 : 0 });
+    P.planet.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tCol: this.tCol, tOv: this.tOv, uEdge: o.edges ? 1 : 0, uLines: o.lines ? 1 : 0, uShadow: o.clouds ? 1 : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3 * s.mesh.N);
     if (this.nWalls) {
       P.wall.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tNbr: s.tNbr, tCol: this.tCol });
@@ -2020,7 +2131,7 @@ class Renderer {
 
   /* ── views (each picks its own layers) ── */
   const VIEWS = [
-    { m: 0, name: 'Earth',        on: ['clouds', 'winds'] },
+    { m: 0, name: 'Earth',        on: ['clouds'] },
     { m: 4, name: 'Wind',         on: ['winds'] },
     { m: 1, name: 'Temperature',  on: ['fronts', 'winds', ] },
     { m: 2, name: 'Pressure',     on: ['fronts', 'winds', 'hl', ] },
@@ -2035,7 +2146,7 @@ class Renderer {
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
     5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
     6: 'Wind speed ~8 km up. The bright ribbons are the jet streams, meandering around the planet.',
-    7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex.' };
+    7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex. When it collapses, the cap breaks into lobes and Arctic air spills toward the mid-latitudes.' };
   const modeBox = $('#modes'), layBox = $('#layers');
   VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
   LAYERS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { rend.opt[k] = !rend.opt[k]; syncChips(); }; layBox.appendChild(b); });
@@ -2053,13 +2164,66 @@ class Renderer {
   function drawLegend() {
     const m = MODES[rend.opt.mode], lg = $('#legend');
     if (m.id === 0) {
-      const sw = [['#f2f6fa', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
+      const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
       lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
     } else {
       const g = m.stops.map((c, i) => c + ' ' + Math.round(i / (m.stops.length - 1) * 100) + '%').join(',');
       lg.innerHTML = '<div class="lab"><span>' + m.lo + '</span><div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><span>' + m.hi + ' ' + m.unit + '</span></div>';
     }
     lg.innerHTML += '<div class="desc">' + (DESC[m.id] || '') + '</div>';
+    if (m.id === 7) {
+      lg.innerHTML += '<div class="vx"><div class="vx-m"><span id="vx-lab">Polar vortex</span><div class="vx-bar"><i id="vx-fill"></i></div><b id="vx-val">–</b></div>' +
+        '<div class="vx-b"><button id="vx-kill">💥 Collapse it</button><button id="vx-hunt">' + (S.hunt ? '■ Stop search' : '🔎 Find a natural collapse') + '</button></div></div>';
+      $('#vx-kill').onclick = collapseVortex; $('#vx-hunt').onclick = () => S.hunt ? stopHunt('Search stopped.') : startHunt();
+      vortexMeter();
+    }
+  }
+  /* ── polar vortex: meter, forced collapse, hunt for a natural one ── */
+  const HN = ['northern', 'southern'];
+  const winterH = () => winterPole() > 0 ? 0 : 1;
+  function vortexMeter() {
+    const el = $('#vx-val'); if (!el || !S.sim) return;
+    const st = S.sim.readStrat(), h = winterH(), v = st[h];
+    const lab = v.u < 0 ? 'collapsed' : v.u < 20 ? 'weak' : v.u < 40 ? 'moderate' : 'strong';
+    $('#vx-lab').textContent = (h ? 'Southern' : 'Northern') + ' vortex';
+    el.textContent = Math.round(v.u) + ' m/s · ' + lab;
+    const f = $('#vx-fill'); f.style.width = Math.max(3, Math.min(100, (v.u + 15) / 80 * 100)) + '%'; f.style.background = v.u < 0 ? '#ff5d6c' : v.u < 20 ? '#ffb347' : '#53d6ff';
+  }
+  function collapseVortex() {
+    if (!S.sim) return; const h = winterH();
+    S.sim.kick = h + 1; stopHunt();
+    setView(6); goTo(h ? -1.3 : 1.3, cam.lon, 2.7); if (S.paused) setSpeed(2);
+    post('💥', 'You collapsed the ' + HN[h] + ' polar vortex: the stratosphere over the pole warms by ~40 °C', h ? -1.3 : 1.3);
+    if (EV) { EV.vc[h] = true; EV.arm[h] = false; EV.ob[h] = false; EV.vcDay[h] = S.sim.days; }
+    const wv = S.sim.readStrat()[h].winter;
+    toast(wv < 0.35 ? 'It is close to the equinox, so the effect is weak — collapses do the most damage in midwinter. Try again when the clock says winter.' : 'The westerlies around the pole stall and the polar high stretches into lobes reaching the mid-latitudes. Frigid air pours south along them over the next days — switch to Temperature to watch it spill.', 10000);
+  }
+  function startHunt() {
+    if (!S.sim) return; closeSheets();
+    S.hunt = { from: S.sim.days }; setSpeed(8); drawLegend();
+    toast('Fast-forwarding until a polar vortex collapses on its own: weather waves from below have to brake it hard enough. This can take a few simulated winters.', 8000);
+  }
+  function stopHunt(msg) { if (!S.hunt) return; S.hunt = null; drawLegend(); if (msg) toast(msg, 4000); }
+  // a collapse counts only once the winter vortex has been established (not while it is still spinning up in autumn)
+  function vortexWatch(st) {
+    for (let h = 0; h < 2; h++) {
+      const v = st[h], lat = h ? -1.3 : 1.3;
+      if (v.winter < 0) EV.arm[h] = false; else if (v.u > 25 && v.winter > 0.2) EV.arm[h] = true;
+      if (EV.arm[h] && !EV.vc[h] && v.u < 0) {
+        EV.vc[h] = true; EV.arm[h] = false; EV.ob[h] = false; EV.vcDay[h] = S.sim.days;
+        if (S.hunt) {
+          const took = S.sim.days - S.hunt.from; S.hunt = null; setSpeed(0); setView(6); goTo(lat, cam.lon, 2.7);
+          post('💥', 'Found one! The ' + HN[h] + ' polar vortex collapsed on its own — a sudden stratospheric warming', lat);
+          toast('Found after ' + took.toFixed(0) + ' days: a burst of planetary waves braked the ' + HN[h] + ' vortex until it reversed. Paused here — press play to watch the cold air break out.', 12000);
+        } else post('💥', 'The ' + HN[h] + ' polar vortex has collapsed on its own — sudden stratospheric warming over the pole', lat);
+      } else if (EV.vc[h] && (v.u > 20 || v.winter < -0.2)) { EV.vc[h] = false; if (v.winter > -0.2) post('🌀', 'The ' + HN[h] + ' polar vortex has rebuilt: ' + Math.round(v.u) + ' m/s', lat); }
+    }
+  }
+  function huntCheck() {
+    const st = S.sim.readStrat(), yrs = (S.sim.days - S.hunt.from) / S.yearDays;
+    vortexWatch(st); if (!S.hunt) return;
+    const h = winterH(); $('#toast').classList.contains('show') || toast('Searching… ' + yrs.toFixed(1) + ' years in · ' + HN[h] + ' vortex ' + Math.round(st[h].u) + ' m/s', 1600);
+    if (yrs > 40) stopHunt('No natural collapse in 40 years this time — try 💥 Collapse it, or a new world.');
   }
 
   /* ── settings ── */
@@ -2069,7 +2233,7 @@ class Renderer {
   const seg = (id, cb) => { const el = $(id); el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); }); };
   seg('#seg-y', v => { S.yearDays = +v; if (S.sim) { S.sim.opt.yearDays = S.yearDays; } });
   seg('#seg-p', v => { S.partDensity = +v; if (S.ready) { rend.initParticles(Math.round(256 * 128 * S.partDensity)); } });
-  const setSpeed = v => { S.speed = v; S.paused = v === 0; $('#speedbar').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === v)); };
+  const setSpeed = v => { S.speed = v; S.paused = v === 0; if (v !== 8 && S.hunt) { S.hunt = null; drawLegend(); } $('#speedbar').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === v)); };
   S.setSpeed = setSpeed; $('#speedbar').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s)); setSpeed(2);
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
   $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
@@ -2090,6 +2254,8 @@ class Renderer {
   const SCENES = [
     { t: 'Trade winds & westerlies', d: 'The planet’s steady wind belts: easterly trades near the equator, westerlies further out.', run: () => { setView(1); goTo(0.35, cam.lon, 3.0); toast('Trade winds blow from the east toward the equator; the westerlies sweep the mid-latitudes, waving as weather systems pass.', 8000); } },
     { t: 'Polar vortex & jet stream', d: 'The cold, spinning cap over the winter pole and the jet circling it.', run: () => { setView(6); goTo(winterPole(), cam.lon, 2.7); toast(DESC[7], 7000); } },
+    { t: 'Collapse the polar vortex', d: 'Trigger a sudden stratospheric warming over the winter pole and watch the cold air escape.', run: () => collapseVortex() },
+    { t: 'Hunt for a natural collapse', d: 'Fast-forward until the polar vortex collapses on its own.', run: () => { setView(6); startHunt(); } },
     { t: 'Fronts and the storm track', d: 'Where warm and cold air collide: cold fronts blue, warm fronts red.', run: () => { setView(2); goTo(winterPole() * 0.62, cam.lon, 2.6); toast('Blue lines are cold fronts pushing into warm air; red are warm fronts. Weather systems ride along them.', 7000); } },
     { t: 'The tropical rain belt', d: 'Watch the rain band drift north and south with the seasons.', run: () => { setView(4); goTo(0.05, cam.lon, 3.0); setSpeed(8); toast('Rain follows the sun: the belt moves toward the summer hemisphere.', 7000); } },
     { t: 'A year in fast-forward', d: 'Snow, sea ice and vegetation breathing with the seasons.', run: () => { setView(0); goTo(0.5, cam.lon, 3.4); setSpeed(8); cam.auto = true; $('#lock').classList.add('on'); toast('Watch the snow line and sea ice advance and retreat as the year turns.', 7000); } },
@@ -2131,7 +2297,7 @@ class Renderer {
   const D2R = Math.PI / 180, unit = (lat, lon) => [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
   let EV, hlList = [];
-  function resetEvents() { EV = { rec: { hot: 40, cold: -45, jet: 70 }, cool: {}, news: [], season: null, scanDay: -1, trend: {} }; hlList = []; renderNews(); $('#ticker').classList.remove('show'); }
+  function resetEvents() { EV = { rec: { hot: 40, cold: -45, jet: 70 }, cool: {}, news: [], season: null, scanDay: -1, trend: {}, vc: [false, false], arm: [false, false], ob: [false, false], vcDay: [0, 0] }; hlList = []; renderNews(); $('#ticker').classList.remove('show'); }
   const where = (lat, lon, land) => Math.abs(lat / D2R).toFixed(0) + '°' + (lat >= 0 ? 'N' : 'S') + ' ' + Math.abs(lon / D2R).toFixed(0) + '°' + (lon >= 0 ? 'E' : 'W') + (land === undefined ? '' : land ? ', inland' : ', at sea');
   function post(icon, text, lat, lon, big) {
     const ev = { icon, text, lat, lon, day: S.sim.days }; EV.news.unshift(ev); if (EV.news.length > 30) EV.news.pop();
@@ -2173,7 +2339,7 @@ class Renderer {
     if (day < 2) { EV.season = null; }
     // planetary diagnostics
     let snowN = 0, landN = 0, iceN = 0, iceS = 0, ocN = 0, ocS = 0, rainW = 0, rainLat = 0, vxN = 0, vnN = 0, vxS = 0, vnS = 0;
-    let hot = { v: -99 }, cold = { v: 99 }, jet = { v: 0 };
+    let hot = { v: -99 }, cold = { v: 99 }, jet = { v: 0 }; const cm = [{ v: 99 }, { v: 99 }];
     for (let j = 0; j < GH; j++) {
       const lat = latOf(j), cw = Math.cos(lat);
       for (let i = 0; i < GW; i++) {
@@ -2183,6 +2349,7 @@ class Renderer {
         if (!land && lat < -0.6) { ocS += cw; if (b[k + 2] > 20) iceS += cw; }
         if (Math.abs(lat) < 0.45) { rainW += pr * cw; rainLat += pr * cw * lat; }
         if (lat > 0.96 && lat < 1.22) { vxN += b[k] * cw; vnN += cw; } if (lat < -0.96 && lat > -1.22) { vxS += b[k] * cw; vnS += cw; }
+        if (land && Math.abs(lat) > 0.6 && Math.abs(lat) < 0.96) { const hh = lat > 0 ? 0 : 1; if (T < cm[hh].v) cm[hh] = { v: T, lat, lon }; }
         if (land && T > hot.v) hot = { v: T, lat, lon }; if (land && T < cold.v) cold = { v: T, lat, lon };
         if (b[k] > jet.v && Math.abs(lat) < 1.3) jet = { v: b[k], lat, lon };
       }
@@ -2207,6 +2374,11 @@ class Renderer {
       turn('vS', M.vS, 4, ['🌀', v => 'Southern polar vortex at full strength: ' + Math.round(v) + ' m/s winds circle the pole'], null, -1.35);
       if (EV.itcz !== undefined && Math.sign(M.itcz) !== Math.sign(EV.itcz) && Math.abs(M.itcz) > 0.8 && cooled('itcz', 10)) post('🌧', 'The tropical rain belt crosses the equator, heading ' + (M.itcz > 0 ? 'north' : 'south'), 0.02);
       if (Math.abs(M.itcz) > 0.8) EV.itcz = M.itcz;
+    }
+    // stratospheric vortex collapse / recovery
+    vortexWatch(sim.readStrat()); vortexMeter();
+    for (let h = 0; h < 2; h++) if (EV.vc[h] && !EV.ob[h] && day - EV.vcDay[h] > 3 && cm[h].v < 99) {
+      EV.ob[h] = true; post('🥶', (h ? 'Antarctic' : 'Arctic') + ' air spills out of the broken vortex: ' + cm[h].v.toFixed(0) + ' °C at ' + where(cm[h].lat, cm[h].lon), cm[h].lat, cm[h].lon);
     }
     // seasons
     const ph = ((day / S.yearDays + sim.opt.startPhase) % 1 + 1) % 1, q = Math.floor(((ph - 0.75 + 1) % 1) * 4 + 1e-6);
@@ -2267,6 +2439,7 @@ class Renderer {
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
+    if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
     placeHL();
     // dynamic render resolution: keep the frame rate up on slow GPUs
     if (now - (S.rsT || 0) > 1500) { S.rsT = now; if (fpsAvg > 30 && S.maxSteps <= 1 && S.rscale > 0.55) S.rscale = Math.max(0.55, S.rscale - 0.1); else if (fpsAvg < 18 && S.rscale < 1) S.rscale = Math.min(1, S.rscale + 0.05); }

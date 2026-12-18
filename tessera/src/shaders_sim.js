@@ -129,7 +129,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass;
 uniform isampler2D tNbr;
-uniform sampler2D tZon; uniform float uNB; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
+uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
              mix(mix(hash13(i+vec3(0,0,1)), hash13(i+vec3(1,0,1)), f.x), mix(hash13(i+vec3(0,1,1)), hash13(i+vec3(1,1,1)), f.x), f.y), f.z); }
@@ -178,7 +178,19 @@ void main(){
     vec4 z0 = texelFetch(tZon, ivec2(int(b0),0), 0), z1 = texelFetch(tZon, ivec2(int(b1),0), 0);
     float xb = mix(z0.x/max(z0.y,1e-9), z1.x/max(z1.y,1e-9), fw);
     float xt = xProfile(abs(latd)*57.29578);
-    X += uDt*(uXr*(xt - X) + uXz*(xt - xb)); }
+    // a collapsed stratospheric vortex pushes pressure up over the pole (negative Arctic Oscillation)
+    xt += uCpl*0.00035*texelFetch(tSt, ivec2(p.z >= 0.0 ? 0 : 1, 0), 0).y*sst(0.72, 0.92, abs(p.z));
+    X += uDt*(uXr*(xt - X) + uXz*(xt - xb));
+    // broken vortex: the polar high stretches into 1–2 lobes reaching the mid-latitudes; winds around them pour polar air south
+    { int hh = p.z >= 0.0 ? 0 : 1; float dTs = texelFetch(tSt, ivec2(hh,0), 0).y, code = texelFetch(tSt, ivec2(hh,1), 0).w;
+      float wn = -(p.z >= 0.0 ? 1.0 : -1.0)*uSD/0.3978;
+      float c = uCpl*sst(4.0, 22.0, dTs)*sst(0.05, 0.4, wn);
+      if(c > 0.0){
+        float m = floor(code/10.0), ph = code - 10.0*m, lon = atan(p.y, p.x);
+        float band = sst(0.5, 0.72, abs(p.z))*(1.0 - 0.6*sst(0.9, 0.99, abs(p.z)));
+        float pat = 0.022*band*cos(m*(lon - ph)) + 0.006*sst(0.8, 0.97, abs(p.z));
+        X += uDt*c*(pat - (X - xb)*band)/(1.5*86400.0);
+      } } }
   T1 += uDt*uStab*sig; T3 += uDt*uStab*sig;
   { vec4 ms = texelFetch(tMass, ivec2(0), 0); float inv = 1.0/max(ms.y,1e-9); T1 -= uEfix*ms.z*inv; T3 -= uEfix*ms.w*inv; }
   float dyn1 = T1 - A.x, dyn3 = T3 - A.y;                    // purely dynamical increments (for the energy fixer)
@@ -215,8 +227,11 @@ void main(){
   // ── radiative relaxation + surface sensible heat ──
   float Teq1 = teq1f(qn*(1.0 - mix(0.6, 0.78, glac)*max(snowc, ice)));   // snow and ice reflect sunlight and keep the air above them cold
   float Teq3 = teq3f(qn);
+  // sudden stratospheric warming descends into the upper polar troposphere
+  float stw = 0.35*uCpl*texelFetch(tSt, ivec2(p.z >= 0.0 ? 0 : 1, 0), 0).y*sst(0.72, 0.92, abs(p.z));   // about a third of the stratospheric warming reaches ~8 km
+  Teq3 += stw; float tauR3 = mix(uTauR, 3.0, sst(1.0, 6.0, stw));
   T1 += uDt*((Teq1-T1)/(uTauR*86400.0) + (Tg - 14.0*(1.0-0.5*snowc) - T1)/tauSH*(land ? 0.55 : 0.45));
-  T3 += uDt*(Teq3-T3)/(uTauR*86400.0);
+  T3 += uDt*(Teq3-T3)/(tauR3*86400.0);
 
   // ── evaporation ──
   float spd1 = length(V1);
@@ -342,7 +357,7 @@ const GLSL_MOM = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tRD;
 uniform isampler2D tNbr;
 uniform float uDt, uKV, uOro, uFric, uFricU, uKD, uUz, uSD, uNB;
-uniform sampler2D tZon;
+uniform sampler2D tZon, tSt; uniform float uCpl;
 // climatological zonal-mean winds (m/s): trades, westerlies, polar easterlies; jet aloft. Shifts with the season.
 vec2 uTarget(float latd, float sD){
   float L = latd - 7.0*sD/0.398, aL = abs(L);
@@ -405,6 +420,21 @@ void main(){
     float taper = smoothstep(0.62, 0.42, abs(p.z));          // only equatorward of ~30°: trades stay steady, jets run free
     V1n += eh*(uDt*uUz*(ut.x - ub.x)*taper);
     V3n += eh*(uDt*uUz*0.25*(ut.y - ub.y)*taper);
+  }
+  // collapsed stratospheric vortex drags the polar-cap westerlies down with it (winter only)
+  if(uCpl > 0.0){
+    float sg = p.z >= 0.0 ? 1.0 : -1.0, wn = -sg*uSD/0.3978;
+    float wcap = sst(0.74, 0.90, abs(p.z))*sst(0.1, 0.5, wn);
+    if(wcap > 0.0){
+      float latd = asin(clamp(p.z,-1.0,1.0));
+      float fb = (latd/3.14159265+0.5)*uNB - 0.5; float b0 = clamp(floor(fb), 0.0, uNB-1.0), b1 = min(b0+1.0, uNB-1.0), fw = clamp(fb-b0, 0.0, 1.0);
+      vec4 z0 = texelFetch(tZon, ivec2(int(b0),0), 0), z1 = texelFetch(tZon, ivec2(int(b1),0), 0);
+      vec2 ub = mix(z0.zw/max(z0.y,1e-9), z1.zw/max(z1.y,1e-9), fw);
+      float Us = texelFetch(tSt, ivec2(sg > 0.0 ? 0 : 1, 0), 0).x;
+      vec3 eh = vec3(-p.y, p.x, 0.0)/max(length(p.xy), 1e-4);
+      float du = min(Us - ub.y, 0.0)*wcap*uCpl*uDt/(4.0*86400.0);
+      V3n += eh*du; V1n += eh*0.3*du;
+    }
   }
   // divergence damping: removes the spurious cellular (honeycomb) divergent circulations
   { float dm2 = pow((length(e0)+length(e1)+length(e2))*(RE/3.0), 2.0);
@@ -532,7 +562,7 @@ void main(){
 const GLSL_ZVS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D tA, tG0, tPos, tB, tC; uniform int uMask, uShift, uN; uniform float uNB;
-out vec4 vV;
+out vec4 vV; out vec4 vV2;
 void main(){
   int i = gl_VertexID; ivec2 c = ivec2(i & uMask, i >> uShift);
   float a = texelFetch(tG0, c, 0).w; float z = texelFetch(tPos, c, 0).z;
@@ -541,7 +571,57 @@ void main(){
   vec3 p = texelFetch(tPos, c, 0).xyz; vec2 eh = vec2(-p.y, p.x)/max(length(p.xy), 1e-4);
   float u1 = dot(texelFetch(tB, c, 0).xy, eh), u3 = dot(texelFetch(tC, c, 0).xy, eh);
   vV = vec4(x*a, a, u1*a, u3*a);
+  // lower-level poleward wind and temperature: the zonal eddy heat flux [v'T'] that drives waves up into the stratosphere
+  vec3 nr = vec3(-p.z*p.x, -p.z*p.y, 1.0-p.z*p.z); nr /= max(length(nr), 1e-4);
+  float vp = dot(texelFetch(tB, c, 0).xyz, nr)*(p.z >= 0.0 ? 1.0 : -1.0), T1 = texelFetch(tA, c, 0).x - 250.0;
+  vV2 = vec4(vp*a, T1*a, vp*T1*a, T1*T1*a);
   gl_Position = vec4((b+0.5)/uNB*2.0-1.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0;
 }`;
 const GLSL_ZFS = `#version 300 es
-precision highp float; in vec4 vV; layout(location=0) out vec4 o; void main(){ o = vV; }`;
+precision highp float; in vec4 vV; in vec4 vV2; layout(location=0) out vec4 o; layout(location=1) out vec4 o2; void main(){ o = vV; o2 = vV2; }`;
+
+/* ── stratospheric polar vortex, one texel per hemisphere: (Us vortex wind, dTp polar warming, Fs smoothed wave flux, U3 tropospheric 55–70° wind)
+   Radiation spins the vortex up in winter; upward-propagating planetary waves (measured as the eddy heat flux at 50–72°) brake it.
+   A weaker vortex lets more wave activity in (positive feedback), so a strong burst of waves can make it collapse suddenly:
+   a sudden stratospheric warming. Waves cannot enter easterlies, so the collapse ends and radiation slowly rebuilds the vortex. ── */
+const GLSL_STRAT = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D tZon, tZon2, tSt; uniform float uNB, uDt, uSD, uKick, uRamp, uDay; uniform vec4 uSP, uSP2;
+layout(location=0) out vec4 o;
+float h1(float x){ return fract(sin(x*12.9898 + 4.1414)*43758.5453); }
+void main(){
+  int h = int(gl_FragCoord.x), row = int(gl_FragCoord.y); float sg = h == 0 ? 1.0 : -1.0;
+  float F = 0.0, W = 0.0, U = 0.0, WU = 0.0;
+  for(int b = 0; b < 256; b++){
+    if(float(b) >= uNB) break;
+    float lat = ((float(b)+0.5)/uNB - 0.5)*180.0*sg;
+    vec4 z = texelFetch(tZon, ivec2(b,0), 0), z2 = texelFetch(tZon2, ivec2(b,0), 0);
+    if(z.y <= 0.0) continue;
+    if(lat > 50.0 && lat < 72.0){ float T = z2.y/z.y; F += max(z2.w/z.y - T*T, 0.0)*z.y; W += z.y; }   // planetary-wave amplitude: eddy temperature variance
+    if(lat > 55.0 && lat < 70.0){ U += z.w; WU += z.y; }
+  }
+  F = W > 0.0 ? sqrt(F/W) : 0.0; U = WU > 0.0 ? U/WU : 0.0;      // rms wave amplitude [K]
+  vec4 S = texelFetch(tSt, ivec2(h,0), 0), Cl = texelFetch(tSt, ivec2(h,1), 0);   // row 1: (winter wave climatology, its variance, internal noise, lobe phase)
+  float Us = S.x, dTp = S.y, Fs = S.z, dd = uDt/86400.0;
+  float wn = -sg*uSD/0.3978;                               // +1 midwinter, -1 midsummer
+  Fs += (F - Fs)*min(1.0, dd/2.0);
+  if(row == 1){
+    if(wn > 0.3 && uRamp > 0.0){ Cl.x += (Fs - Cl.x)*min(1.0, dd/40.0); Cl.y += ((Fs - Cl.x)*(Fs - Cl.x) - Cl.y)*min(1.0, dd/40.0); }
+    // internal stratospheric variability: red noise, ~4-day memory
+    float r1 = max(h1(uDay*3.17 + float(h)*91.7), 1e-6), r2 = h1(uDay*5.31 + float(h)*17.3 + 0.5);
+    float gn = sqrt(-2.0*log(r1))*cos(6.2831853*r2);
+    Cl.z += -Cl.z*dd/4.0 + sqrt(2.0*dd/4.0)*gn;
+    // where the broken vortex's lobes sit: re-picked while the vortex is intact, frozen (and slowly drifting) once it breaks
+    if(dTp < 3.0) Cl.w = floor(h1(uDay*0.71 + float(h)*3.3)*2.0 + 1.0)*10.0 + h1(uDay*1.93 + float(h))*6.2831853;
+    else Cl.w += dd*0.04;
+    o = Cl; return;
+  }
+  float Urad = 18.0 + 42.0*wn - 1.4*dTp;                  // a warm polar stratosphere cannot hold strong westerlies (thermal wind)
+  float G = (Fs - Cl.x)/max(sqrt(Cl.y), 0.15) + Cl.z;      // wave burst (relative to this planet's normal winter) + internal variability
+  float P = Us > 0.0 ? clamp(1.3 - Us/70.0, 0.3, 1.3) : 0.0;
+  float drag = uRamp*uSP.x*max(G - uSP.y, 0.0)*P*clamp(wn + 0.3, 0.0, 1.0);   // m/s per day
+  Us += dd*((Urad - Us)/uSP.z - drag);
+  dTp += dd*(uSP.w*drag - dTp/uSP2.x);
+  if((uKick > 0.5 && uKick < 1.5 && h == 0) || (uKick > 1.5 && h == 1)){ Us = min(Us, -12.0); dTp = max(dTp, 40.0); }
+  o = vec4(Us, max(dTp, 0.0), Fs, U);
+}`;

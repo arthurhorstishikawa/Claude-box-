@@ -94,3 +94,11 @@ button{font:inherit;color:inherit;cursor:pointer}
   .sheet.open{transform:none}
   #probe{left:8px;width:calc(100% - 72px)}
 }
+#legend .vx{margin-top:7px;display:flex;flex-direction:column;gap:6px}
+#legend .vx-m{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim);white-space:nowrap}
+#legend .vx-m b{color:var(--ink);font-weight:600;min-width:118px;text-align:right}
+#legend .vx-bar{flex:1;height:7px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden}
+#legend .vx-bar i{display:block;height:100%;border-radius:5px;transition:width .6s,background .6s}
+#legend .vx-b{display:flex;gap:6px}
+#legend .vx-b button{flex:1;font:inherit;font-size:12px;padding:7px 8px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink)}
+#legend .vx-b button:active{background:rgba(255,255,255,.14)}
