@@ -2239,7 +2239,7 @@ class Renderer {
     const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice);
     const tC = k => (k - 273.15).toFixed(1) + '°C';
     $('#pb-title').textContent = name;
-    $('#pb-loc').textContent = Math.abs(lat).toFixed(1) + '°' + (lat >= 0 ? 'N' : 'S') + '  ' + Math.abs(lon).toFixed(1) + '°' + (lon >= 0 ? 'E' : 'W') + '  ·  cell ' + i.toLocaleString();
+    $('#pb-loc').textContent = Math.abs(lat).toFixed(1) + '°' + (lat >= 0 ? 'N' : 'S') + '  ' + Math.abs(lon).toFixed(1) + '°' + (lon >= 0 ? 'E' : 'W') + '  ·  cell ' + i.toLocaleString() + '  ·  live, day ' + sim.days.toFixed(1);
     const rows = [
       ['Elevation', land ? Math.round(elev) + ' m' : Math.round(-elev) + ' m deep'],
       ['Air temperature', tC(0.4 * Sg[0] + 0.6 * (A[0] + 14))], ['Ground / sea surface', tC(Sg[0])], ['Air at ~2 km', tC(A[0])], ['Upper air (~8 km)', tC(A[1])],
@@ -2677,6 +2677,8 @@ class Renderer {
     if (!S.probe && S.focus) { const q = project(S.focus.p, 1.003), m = $('#marker'), age = now - S.focus.t; if (age > 5000) { S.focus = null; m.style.display = 'none'; } else { m.style.display = q.vis ? 'block' : 'none'; m.style.left = q.x + '%'; m.style.top = q.y + '%'; m.classList.add('pulse'); } }
     if (S.probe) {
       $('#marker').classList.remove('pulse');
+      // keep the tapped cell's readout live while time runs
+      if (now - (S.pbT || 0) > 400 && S.sim.days !== S.pbDay) { S.pbT = now; S.pbDay = S.sim.days; showProbe(); }
       const i = S.probe.cell, p = [S.sim.mesh.pos[i*3], S.sim.mesh.pos[i*3+1], S.sim.mesh.pos[i*3+2]], e = rend.eye;
       const facing = (p[0]*e[0] + p[1]*e[1] + p[2]*e[2]) > 1.0, V = rend.VP, r = 1.003;
       const x = p[0]*r, y = p[1]*r, z = p[2]*r, cw = V[3]*x + V[7]*y + V[11]*z + V[15];
