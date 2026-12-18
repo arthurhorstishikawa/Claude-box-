@@ -12,27 +12,36 @@
 <canvas id="gl"></canvas>
 <div id="hud">
   <div id="brand" class="g"><b>TESSERA</b><span id="sub">—</span></div>
-  <div id="clock" class="g"><div id="date">—</div><div id="datesub">—</div></div>
+  <div id="clock" class="g"><div id="date">—</div><div id="datesub">—</div><div id="stat"></div></div>
   <div id="speedbar" class="g"><button data-s="0" title="Pause">⏸</button><button data-s="0.5" title="Slow">▶</button><button data-s="2" title="Fast">▶▶</button><button data-s="8" title="Very fast">▶▶▶</button></div>
-  <div id="stat"></div>
+  <div id="ctl"><button id="tourbtn" title="Explore">✦</button><button id="brush" title="Weather brush">✎</button><button id="gear" title="Settings">⚙</button></div>
   <div id="toast" class="g"></div>
-  <div id="tour" class="g"><h4>Take a tour</h4><div id="tour-list"></div></div>
-  <div id="ctl"><button id="gear" title="Settings">⚙</button><button id="tourbtn" title="Guided tour">✦</button><button id="brush" title="Weather brush">✎</button><button id="lock" class="on" title="Auto-rotate">⟳</button><button id="np" title="North pole">N</button><button id="sp" title="South pole">S</button><button id="fs" title="Fullscreen">⛶</button></div>
+  <div id="tour" class="g sheet"><h4>Explore</h4><div id="tour-list"></div></div>
+  <div id="news" class="g sheet"><h4>Planet news</h4><div id="news-list"></div></div>
   <div id="marker"></div>
   <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div></div>
-  <div id="panel" class="g">
-    <h4>Resolution</h4>
-    <div class="seg" id="seg-q"><button data-v="5">20K</button><button data-v="6">82K</button><button data-v="7">328K</button><button data-v="8">1.3M</button></div>
+  <div id="panel" class="g sheet">
+    <h4>Layers</h4>
+    <div class="chips wrap" id="layers"></div>
+    <h4>Camera</h4>
+    <div class="seg"><button id="np">North pole</button><button id="sp">South pole</button><button id="lock" class="on">Auto-spin</button><button id="fs">Full screen</button></div>
+    <h4>Detail (cells)</h4>
+    <div class="seg" id="seg-q"><button data-v="5">20K · fast</button><button data-v="6">82K</button><button data-v="7">328K · slow</button></div>
     <h4>Year length</h4>
     <div class="seg" id="seg-y"><button data-v="365">365 d</button><button data-v="120">120 d</button><button data-v="40">40 d</button></div>
-    <h4>Terrain height <span id="exag-v" style="float:right;letter-spacing:0"></span></h4>
-    <input id="exag" type="range" min="0" max="40" value="22">
     <h4>Wind particles</h4>
     <div class="seg" id="seg-p"><button data-v="0.4">Few</button><button data-v="1">Normal</button><button data-v="1.6">Many</button></div>
+    <h4>Terrain height <span id="exag-v" style="float:right;letter-spacing:0"></span></h4>
+    <input id="exag" type="range" min="0" max="40" value="22">
     <button class="btn" id="newworld">Generate a new world</button>
     <button class="btn" id="restart">Restart the climate</button>
   </div>
-  <div id="dock" class="g"><div id="legend"></div><div class="chips" id="tools" hidden></div><div class="chips" id="modes"></div><div class="chips" id="layers"></div></div>
+  <div id="dock" class="g">
+    <div id="ticker"><span id="tk-icon"></span><span id="tk-text">Waiting for weather…</span><span id="tk-day"></span><button id="newsbtn" title="All news">0</button></div>
+    <div id="legend"></div>
+    <div class="chips" id="tools" hidden></div>
+    <div class="chips" id="modes"></div>
+  </div>
 </div>
 <div id="boot"><h1>TESSERA</h1><p id="boot-msg">Starting…</p><div id="boot-bar"><div id="boot-fill"></div></div><button id="skip">Skip spin-up</button></div>
 <script type="text/plain" id="src-worker">/*WORKER*/</script>

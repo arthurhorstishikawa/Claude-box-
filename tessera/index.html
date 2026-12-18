@@ -6,108 +6,138 @@
 <meta name="claude:search" content="An interactive planet-scale weather and biome simulation on a globe tiled with triangular voxel-style cells, each holding temperature, humidity, wind and pressure. Drag to spin, pinch to zoom, tap a cell to read it; switch between biome, temperature, pressure, humidity, wind, rain and vorticity views and watch fronts, jet streams, a polar vortex, clouds and wind flow evolve through the seasons. Dark space look with a glowing atmosphere; a geodesic-grid climate model, weather globe or Earth simulator.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#04060d">
-<style>:root{--bg:#04060d;--glass:rgba(12,17,30,.62);--line:rgba(160,190,255,.16);--ink:#e8eefc;--dim:#93a3c4;--acc:#6fd0ff}
+<style>:root{--bg:#04060d;--glass:rgba(11,16,28,.66);--line:rgba(160,190,255,.15);--ink:#e8eefc;--dim:#93a3c4;--acc:#6fd0ff;--top:calc(10px + env(safe-area-inset-top))}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}
 #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
-#hud{position:fixed;inset:0;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-.g{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:14px;pointer-events:auto}
-#brand{position:absolute;left:12px;top:10px;padding:8px 12px 8px}
-#brand b{letter-spacing:.34em;font-weight:700;font-size:13px;display:block}
-#sub{color:var(--dim);font-size:11px}
-#clock{position:absolute;right:12px;top:10px;padding:8px 12px;text-align:right;min-width:128px}
-#date{font-size:20px;font-weight:650;letter-spacing:.01em}
-#datesub{color:var(--dim);font-size:11px}
-#stat{position:absolute;left:12px;top:64px;color:var(--dim);font-size:10.5px;opacity:.85;font-variant-numeric:tabular-nums}
-#ctl{position:absolute;right:12px;top:78px;display:flex;flex-direction:column;gap:8px}
-#ctl button{width:40px;height:40px;border-radius:12px;font-weight:650;border:1px solid var(--line);background:var(--glass);color:var(--ink);font-size:17px;pointer-events:auto;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-#ctl button.on{color:var(--acc);border-color:rgba(111,208,255,.5)}
-#dock{position:absolute;left:8px;right:8px;bottom:8px;display:flex;flex-direction:column;gap:6px;padding:8px 6px 8px}
-.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px 4px}
+#hud{position:fixed;inset:0;pointer-events:none}
+.g{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:16px;pointer-events:auto}
+
+/* top bar */
+#brand{position:absolute;left:12px;top:var(--top);padding:9px 13px}
+#brand b{letter-spacing:.34em;font-weight:700;font-size:12.5px;display:block}
+#sub{color:var(--dim);font-size:10.5px}
+#speedbar{position:absolute;left:50%;transform:translateX(-50%);top:var(--top);display:flex;padding:3px;gap:2px;border-radius:999px}
+#speedbar button{border:0;background:none;color:var(--dim);font-size:12px;padding:8px 12px;border-radius:999px;min-width:40px;font-weight:650;letter-spacing:-.08em}
+#speedbar button.on{background:rgba(111,208,255,.22);color:#fff}
+#clock{position:absolute;right:12px;top:var(--top);padding:7px 12px;text-align:right;min-width:112px}
+#date{font-size:19px;font-weight:650}
+#datesub,#stat{color:var(--dim);font-size:10.5px;font-variant-numeric:tabular-nums}
+#ctl{position:absolute;right:12px;top:calc(var(--top) + 76px);display:flex;flex-direction:column;gap:8px}
+#ctl button{width:44px;height:44px;border-radius:14px;border:1px solid var(--line);background:var(--glass);font-size:18px;pointer-events:auto;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+#ctl button.on{color:var(--acc);border-color:rgba(111,208,255,.55);background:rgba(111,208,255,.14)}
+
+/* dock */
+#dock{z-index:2;position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:7px;padding:9px 8px}
+#ticker{display:flex;align-items:center;gap:8px;padding:2px 4px 6px;border-bottom:1px solid rgba(255,255,255,.07);min-height:30px}
+#tk-icon{font-size:16px}
+#tk-text{flex:1;min-width:0;font-weight:560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+#tk-day{color:var(--dim);font-size:10.5px;white-space:nowrap}
+#newsbtn{border:1px solid var(--line);background:rgba(255,255,255,.06);border-radius:999px;min-width:30px;height:24px;font-size:11px;font-weight:650;padding:0 8px}
+#ticker.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%{background:rgba(255,200,110,.32)}100%{background:transparent}}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px 2px}
 .chips::-webkit-scrollbar{display:none}
-.chips button{flex:none;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--dim);padding:7px 12px;border-radius:999px;font:inherit;font-weight:560;white-space:nowrap}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.chips button{flex:none;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--dim);padding:8px 13px;border-radius:999px;font-weight:600;white-space:nowrap}
 .chips button.on{background:rgba(111,208,255,.18);color:#fff;border-color:rgba(111,208,255,.55)}
-#layers button{padding:6px 11px;font-size:12px}
-#legend{padding:2px 8px 4px}
-#legend .bar{height:9px;border-radius:5px;border:1px solid var(--line)}
-#legend .lab{display:flex;justify-content:space-between;color:var(--dim);font-size:10.5px;margin-top:3px}
+#tools button.on{background:rgba(255,160,90,.25);border-color:rgba(255,170,100,.7);color:#fff}
+#tools[hidden],#modes[hidden]{display:none}
+#legend{padding:0 4px}
+#legend .lab{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:10.5px;white-space:nowrap}
+#legend .bar{flex:1;height:8px;border-radius:5px;border:1px solid var(--line)}
 #legend .sw{display:flex;flex-wrap:wrap;gap:3px 10px;align-items:center;font-size:10.5px;color:var(--dim)}
 #legend .sw i{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:-6px;border:1px solid rgba(255,255,255,.2)}
 #legend .sw u{text-decoration:none}
-#probe{position:absolute;left:12px;right:12px;top:100px;max-width:360px;padding:12px 14px;pointer-events:auto}
+#legend .desc{color:var(--ink);opacity:.78;font-size:11.5px;margin-top:4px;line-height:1.35}
+
+/* sheets */
+.sheet{position:absolute;right:66px;top:calc(var(--top) + 76px);width:min(330px,calc(100% - 90px));padding:14px;transform:translateX(calc(100% + 80px));transition:transform .25s;max-height:calc(100% - 290px);overflow:auto;z-index:3}
+.sheet.open{transform:none}
+.sheet h4{margin:14px 0 7px;font-size:10.5px;letter-spacing:.14em;color:var(--dim);font-weight:650;text-transform:uppercase}
+.sheet h4:first-child{margin-top:0}
+.seg{display:flex;gap:5px;flex-wrap:wrap}.seg button{flex:1;padding:8px 6px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--dim);font-size:12px;white-space:nowrap}
+.seg button.on{background:rgba(111,208,255,.18);color:#fff;border-color:rgba(111,208,255,.55)}
+.sheet input[type=range]{width:100%;accent-color:#6fd0ff}
+.btn{width:100%;margin-top:9px;padding:10px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.06);font-weight:600}
+.tcard{display:block;width:100%;text-align:left;border:1px solid var(--line);background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;margin-bottom:7px}
+.tcard b{display:block;font-size:13px;font-weight:620}.tcard span{color:var(--dim);font-size:11.5px}
+.empty{color:var(--dim);margin:4px 2px}
+
+/* overlays */
+#toast{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--top) + 76px);max-width:min(440px,calc(100% - 130px));z-index:4;padding:10px 14px;text-align:center;opacity:0;transition:opacity .5s;pointer-events:none;line-height:1.45}
+#toast.show{opacity:1}
+#probe{position:absolute;left:12px;top:calc(var(--top) + 76px);width:min(330px,calc(100% - 90px));padding:12px 14px;z-index:2}
 #probe[hidden]{display:none}
 #pb-title{font-size:17px;font-weight:650}
 #pb-loc{color:var(--dim);font-size:11px;margin-bottom:6px}
 #pb-rows div{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-top:1px solid rgba(255,255,255,.06)}
-#pb-rows span{color:var(--dim)}
-#pb-rows b{font-weight:560;text-align:right}
-#pb-close{position:absolute;right:8px;top:6px;background:none;border:0;color:var(--dim);font-size:20px}
+#pb-rows span{color:var(--dim)}#pb-rows b{font-weight:560;text-align:right}
+#pb-close{position:absolute;right:6px;top:4px;background:none;border:0;color:var(--dim);font-size:22px;width:36px;height:36px}
 #marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.4),0 0 14px rgba(255,255,255,.7);display:none;pointer-events:none}
-#panel{position:absolute;right:12px;top:78px;width:min(300px,calc(100% - 24px));padding:14px;transform:translateX(120%);transition:transform .25s;pointer-events:auto;max-height:calc(100% - 200px);overflow:auto}
-#panel.open{transform:none}
-#panel h4{margin:12px 0 6px;font-size:11px;letter-spacing:.14em;color:var(--dim);font-weight:600;text-transform:uppercase}
-#panel h4:first-child{margin-top:0}
-.seg{display:flex;gap:5px}.seg button{flex:1;padding:7px 4px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--dim);font:inherit;font-size:12px}
-.seg button.on{background:rgba(111,208,255,.18);color:#fff;border-color:rgba(111,208,255,.55)}
-#panel input[type=range]{width:100%;accent-color:#6fd0ff}
-.row{display:flex;justify-content:space-between;color:var(--dim);font-size:11.5px}
-.btn{width:100%;margin-top:8px;padding:9px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);font:inherit;font-weight:560}
+#marker.pulse{border-color:#ffd27a;animation:pulse 1.2s ease-out infinite}
+@keyframes pulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(2.4);opacity:0}}
+.hl{position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:15px;text-shadow:0 0 4px #000,0 0 8px #000;pointer-events:none;white-space:nowrap}
+.hl small{font-size:9.5px;font-weight:600;opacity:.85;margin-left:3px}
+.hl.H{color:#ff9a8a}.hl.L{color:#8fc8ff}
+.hl.S{color:#fff;font-size:12.5px;font-weight:700;background:rgba(20,30,60,.55);border:1px solid rgba(143,200,255,.55);border-radius:999px;padding:2px 8px;text-shadow:none}
+.hl.S.hurr{border-color:#ff8a6a;background:rgba(80,20,20,.6)}
+#brushring{position:absolute;border:2px dashed rgba(255,190,120,.9);border-radius:50%;pointer-events:none;display:none;transform:translate(-50%,-50%)}
+
+/* boot */
 #boot{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 40%,#0b1330,#02030a 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9;text-align:center;padding:24px}
 #boot h1{margin:0;letter-spacing:.5em;font-weight:300;font-size:26px;padding-left:.5em}
 #boot p{margin:0;color:var(--dim);max-width:30em}
 #boot-bar{width:min(300px,70vw);height:4px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden}
 #boot-fill{height:100%;width:0;background:linear-gradient(90deg,#4aa8ff,#7fffd4);transition:width .2s}
-#skip{display:none;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);padding:8px 18px;border-radius:999px;font:inherit}
+#skip{display:none;border:1px solid var(--line);background:rgba(255,255,255,.06);padding:8px 18px;border-radius:999px}
 #boot.err #boot-msg{color:#ff9c9c}
-@media (min-width:760px){#dock{left:50%;right:auto;transform:translateX(-50%);width:min(860px,calc(100% - 24px))}}
 
-#speedbar{position:absolute;left:50%;transform:translateX(-50%);top:10px;display:flex;padding:3px;gap:2px;border-radius:999px}
-#speedbar button{border:0;background:none;color:var(--dim);font-size:12px;padding:7px 11px;border-radius:999px;min-width:38px;font-weight:600}
-#speedbar button.on{background:rgba(111,208,255,.22);color:#fff}
-#stat{top:66px}
-#toast{position:absolute;left:50%;transform:translateX(-50%);bottom:190px;max-width:min(420px,calc(100% - 28px));padding:10px 14px;text-align:center;opacity:0;transition:opacity .5s;pointer-events:none;line-height:1.45}
-#toast.show{opacity:1}
-#tour{position:absolute;right:60px;top:78px;width:min(300px,calc(100% - 84px));padding:12px;transform:translateX(130%);transition:transform .25s;pointer-events:auto;max-height:calc(100% - 220px);overflow:auto}
-#tour.open{transform:none}
-#tour h4{margin:0 0 8px;font-size:11px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
-.tcard{display:block;width:100%;text-align:left;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);border-radius:11px;padding:9px 11px;margin-bottom:7px;font:inherit}
-.tcard b{display:block;font-size:13px}.tcard span{color:var(--dim);font-size:11.5px}
-#legend .desc{color:var(--ink);opacity:.8;font-size:11.5px;margin-top:5px;line-height:1.35}
-#tools[hidden]{display:none}
-#tools button.on{background:rgba(255,160,90,.25);border-color:rgba(255,170,100,.7)}
-.hl{position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:15px;text-shadow:0 0 4px #000,0 0 8px #000;pointer-events:none;white-space:nowrap}
-.hl small{font-size:9.5px;font-weight:600;opacity:.85;margin-left:2px}
-.hl.H{color:#ff9a8a}.hl.L{color:#8fc8ff}
-#brushring{position:absolute;border:2px dashed rgba(255,190,120,.9);border-radius:50%;pointer-events:none;display:none;transform:translate(-50%,-50%)}
-
-@media (max-width:640px){#speedbar{top:66px}#stat{top:108px}#ctl{top:112px}#panel,#tour{top:112px}}
+@media (min-width:760px){#dock{left:50%;right:auto;transform:translateX(-50%);width:min(760px,calc(100% - 24px))}}
+@media (max-width:620px){
+  #brand{display:none}
+  #speedbar{left:12px;transform:none}
+  .sheet{left:8px;right:8px;width:auto;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));max-height:72%;transform:translateY(calc(100% + 30px));border-radius:20px}
+  .sheet.open{transform:none}
+  #probe{left:8px;width:calc(100% - 72px)}
+}
 </style>
 </head>
 <body>
 <canvas id="gl"></canvas>
 <div id="hud">
   <div id="brand" class="g"><b>TESSERA</b><span id="sub">—</span></div>
-  <div id="clock" class="g"><div id="date">—</div><div id="datesub">—</div></div>
+  <div id="clock" class="g"><div id="date">—</div><div id="datesub">—</div><div id="stat"></div></div>
   <div id="speedbar" class="g"><button data-s="0" title="Pause">⏸</button><button data-s="0.5" title="Slow">▶</button><button data-s="2" title="Fast">▶▶</button><button data-s="8" title="Very fast">▶▶▶</button></div>
-  <div id="stat"></div>
+  <div id="ctl"><button id="tourbtn" title="Explore">✦</button><button id="brush" title="Weather brush">✎</button><button id="gear" title="Settings">⚙</button></div>
   <div id="toast" class="g"></div>
-  <div id="tour" class="g"><h4>Take a tour</h4><div id="tour-list"></div></div>
-  <div id="ctl"><button id="gear" title="Settings">⚙</button><button id="tourbtn" title="Guided tour">✦</button><button id="brush" title="Weather brush">✎</button><button id="lock" class="on" title="Auto-rotate">⟳</button><button id="np" title="North pole">N</button><button id="sp" title="South pole">S</button><button id="fs" title="Fullscreen">⛶</button></div>
+  <div id="tour" class="g sheet"><h4>Explore</h4><div id="tour-list"></div></div>
+  <div id="news" class="g sheet"><h4>Planet news</h4><div id="news-list"></div></div>
   <div id="marker"></div>
   <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div></div>
-  <div id="panel" class="g">
-    <h4>Resolution</h4>
-    <div class="seg" id="seg-q"><button data-v="5">20K</button><button data-v="6">82K</button><button data-v="7">328K</button><button data-v="8">1.3M</button></div>
+  <div id="panel" class="g sheet">
+    <h4>Layers</h4>
+    <div class="chips wrap" id="layers"></div>
+    <h4>Camera</h4>
+    <div class="seg"><button id="np">North pole</button><button id="sp">South pole</button><button id="lock" class="on">Auto-spin</button><button id="fs">Full screen</button></div>
+    <h4>Detail (cells)</h4>
+    <div class="seg" id="seg-q"><button data-v="5">20K · fast</button><button data-v="6">82K</button><button data-v="7">328K · slow</button></div>
     <h4>Year length</h4>
     <div class="seg" id="seg-y"><button data-v="365">365 d</button><button data-v="120">120 d</button><button data-v="40">40 d</button></div>
-    <h4>Terrain height <span id="exag-v" style="float:right;letter-spacing:0"></span></h4>
-    <input id="exag" type="range" min="0" max="40" value="22">
     <h4>Wind particles</h4>
     <div class="seg" id="seg-p"><button data-v="0.4">Few</button><button data-v="1">Normal</button><button data-v="1.6">Many</button></div>
+    <h4>Terrain height <span id="exag-v" style="float:right;letter-spacing:0"></span></h4>
+    <input id="exag" type="range" min="0" max="40" value="22">
     <button class="btn" id="newworld">Generate a new world</button>
     <button class="btn" id="restart">Restart the climate</button>
   </div>
-  <div id="dock" class="g"><div id="legend"></div><div class="chips" id="tools" hidden></div><div class="chips" id="modes"></div><div class="chips" id="layers"></div></div>
+  <div id="dock" class="g">
+    <div id="ticker"><span id="tk-icon"></span><span id="tk-text">Waiting for weather…</span><span id="tk-day"></span><button id="newsbtn" title="All news">0</button></div>
+    <div id="legend"></div>
+    <div class="chips" id="tools" hidden></div>
+    <div class="chips" id="modes"></div>
+  </div>
 </div>
 <div id="boot"><h1>TESSERA</h1><p id="boot-msg">Starting…</p><div id="boot-bar"><div id="boot-fill"></div></div><button id="skip">Skip spin-up</button></div>
 <script type="text/plain" id="src-worker">/* ───────────── Icosahedral geodesic mesh: every triangle is a cell ───────────── */
@@ -819,7 +849,7 @@ vec3 pal5(vec3 a, vec3 b, vec3 c, vec3 d, vec3 e, float t){
 float field(ivec2 c, int m){
   vec4 A = texelFetch(tA, c, 0);
   if(m == 1){ return 0.5*(texelFetch(tS, c, 0).x + A.x) - 273.15; }
-  if(m == 2){ return 1013.25*exp(A.z); }
+  if(m == 2){ ivec4 nb = texelFetch(tNbr, c, 0); float xs = 0.5*A.z + (texelFetch(tA, cuv(nb.x), 0).z + texelFetch(tA, cuv(nb.y), 0).z + texelFetch(tA, cuv(nb.z), 0).z)/6.0; return 1013.25*exp(xs); }
   if(m == 3){ return clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2); }
   if(m == 4){ return length(texelFetch(tB, c, 0).xyz); }
   if(m == 5){ return texelFetch(tR, c, 0).x; }
@@ -1136,6 +1166,19 @@ void main(){
     }
   }
   o = vec4(col*a, a);
+}`;
+
+/* ── coarse lat/lon sampling of the state for the event detector (read back to JS) ── */
+const GLSL_SAMPLE = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tIdx, tA, tB, tC, tS, tR, tPos; uniform vec2 uIdxSize, uGrid;
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main(){
+  vec2 f = gl_FragCoord.xy/uGrid;
+  ivec2 ic = clamp(ivec2(f*uIdxSize), ivec2(0), ivec2(uIdxSize)-1);
+  int cell = int(texelFetch(tIdx, ic, 0).x + 0.5); ivec2 c = cuv(cell);
+  vec4 A = texelFetch(tA, c, 0), S = texelFetch(tS, c, 0);
+  o0 = vec4(1013.25*exp(A.z), 0.5*(S.x + A.x) - 273.15, length(texelFetch(tB, c, 0).xyz), texelFetch(tR, c, 0).x);
+  o1 = vec4(length(texelFetch(tC, c, 0).xyz), texelFetch(tPos, c, 0).w, S.w, float(cell));
 }`;
 
 /* ───────────── Icosahedral geodesic mesh: every triangle is a cell ───────────── */
@@ -1596,8 +1639,8 @@ const MODES = [
   { id: 3, name: 'Humidity',    fld: 3, ci: 0.1, unit: 'RH', lo: 0, hi: 1, stops: ['#805c33', '#ccb880', '#c7e6e0', '#3394cc', '#0f238c'] },
   { id: 4, name: 'Wind',        fld: 4, ci: 4,   unit: 'm/s', lo: 0, hi: 22, stops: ['#0d1438', '#1a59b3', '#26bfa6', '#f2e04d', '#ff8cb3'] },
   { id: 5, name: 'Rain',        fld: 5, ci: 2,   unit: 'mm/d', lo: 0, hi: 16, stops: ['#12171f', '#194d94', '#1ab8d1', '#edf261', '#ff59d9'] },
-  { id: 6, name: 'Jet level',   fld: 6, ci: 10,  unit: 'm/s', lo: 0, hi: 75, stops: ['#0a0f33', '#264dbf', '#33ccd1', '#ffe659', '#ff59a6'] },
-  { id: 7, name: 'Vorticity',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
+  { id: 6, name: 'Jet stream',   fld: 6, ci: 10,  unit: 'm/s', lo: 0, hi: 75, stops: ['#0a0f33', '#264dbf', '#33ccd1', '#ffe659', '#ff59a6'] },
+  { id: 7, name: 'Polar vortex',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
 ];
 
 class Renderer {
@@ -1606,9 +1649,9 @@ class Renderer {
     this.progs = {};
     const mk = (n, vs, fs) => (this.progs[n] = new Prog(gl, vs, fs, n));
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
-    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS);
+    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE);
     this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray();
-    this.opt = { mode: 0, clouds: true, fronts: true, jet: true, winds: true, lines: false, hl: true, exag: 22, edges: true };
+    this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true };
     this.frame = 0;
   }
   attach(sim, idxMap, IW, IH, walls) {
@@ -1616,6 +1659,7 @@ class Renderer {
     const { W, H } = sim;
     this.tCol = mkTex(gl, W, H, 'u8'); this.tOv = mkTex(gl, W, H, 'u8'); this.fCol = mkFBO(gl, [this.tCol, this.tOv]);
     this.tIdx = mkTex(gl, IW, IH, 'f32', idxMap);
+    this.GW = 120; this.GH = 60; this.tSa = mkTex(gl, this.GW, this.GH, 'f32'); this.tSb = mkTex(gl, this.GW, this.GH, 'f32'); this.fSamp = mkFBO(gl, [this.tSa, this.tSb]);
     // walls
     this.nWalls = walls.length >> 1;
     gl.bindVertexArray(this.wallVao);
@@ -1641,6 +1685,17 @@ class Renderer {
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
       uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  sample() {
+    const gl = this.gl, s = this.sim, c = s.cur, n = this.GW * this.GH;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fSamp.f); gl.viewport(0, 0, this.GW, this.GH); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    this.progs.samp.use().set(s.common()).set({ tIdx: this.tIdx, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tR: s.R, tPos: s.tPos, uIdxSize: [this.IW, this.IH], uGrid: [this.GW, this.GH] });
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const a = new Float32Array(n * 4), b = new Float32Array(n * 4);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, this.GW, this.GH, gl.RGBA, gl.FLOAT, a);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, this.GW, this.GH, gl.RGBA, gl.FLOAT, b);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { a, b, GW: this.GW, GH: this.GH };
   }
   updateParticles(dtVis) {
     const gl = this.gl, s = this.sim, c = s.cur; this.frame++;
@@ -1715,9 +1770,9 @@ class Renderer {
   gl.getExtension('EXT_float_blend'); gl.getExtension('OES_texture_float_linear');
 
   const S = {
-    L: +(new URLSearchParams(location.search).get('L') || 6), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
+    L: +(new URLSearchParams(location.search).get('L') || (coarse ? 5 : 6)), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
     cam: { lat: 0.42, lon: 2.4, dist: 3.9, vlat: 0, vlon: 0, auto: true }, world: null, sim: null, rend: null, ready: false,
-    probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: 1,
+    probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: coarse ? 0.4 : 1, rscale: 1,
   };
   const rend = S.rend = new Renderer(gl, canvas);
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], MD = [31,28,31,30,31,30,31,31,30,31,30,31];
@@ -1777,9 +1832,9 @@ class Renderer {
       await new Promise(r => setTimeout(r, 0));
     }
     $('#boot').style.display = 'none';
-    S.ready = true; S.fcount = 3; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
+    S.ready = true; S.fcount = 3; resetEvents(); S.scanT = 0; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
     S.raf = requestAnimationFrame(frame);
-    if (!S.hinted) { S.hinted = true; setTimeout(() => toast('Drag to spin · pinch to zoom · tap any cell to inspect · ✦ opens a guided tour · ✎ lets you paint weather', 8000), 600); }
+    if (!S.hinted) { S.hinted = true; setTimeout(() => toast('Drag to spin · pinch to zoom · tap any spot for its weather. Storms and records appear in the news bar below.', 8000), 600); }
   }
 
   /* ── camera / input ── */
@@ -1789,7 +1844,7 @@ class Renderer {
   const clampCam = () => { cam.lat = Math.max(-1.5, Math.min(1.5, cam.lat)); cam.dist = Math.max(1.12, Math.min(8, cam.dist)); };
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    cam.auto = false; cam.goto = null; cam.vlat = cam.vlon = 0;
+    cam.auto = false; cam.goto = null; cam.vlat = cam.vlon = 0; closeSheets(); $('#lock').classList.remove('on');
     if (pointers.size === 1) { downPos = { x: e.clientX, y: e.clientY }; downT = performance.now(); if (S.tool !== 'look') { brushing = true; paint(e.clientX, e.clientY); } }
     if (pointers.size === 2) { brushing = false; hideRing(); const [a, b] = [...pointers.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); downPos = null; }
   });
@@ -1805,6 +1860,7 @@ class Renderer {
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
       if (pinch0 > 0) { cam.dist = 1 + (cam.dist - 1) * (pinch0 / d); clampCam(); } pinch0 = d;
+      const k = (cam.dist - 1) * 0.0008 * Math.min(1.4, 900 / Math.max(canvas.clientHeight, 300)); cam.lon -= dx * k; cam.lat += dy * k; clampCam();
     }
   });
   const up = e => {
@@ -1872,86 +1928,99 @@ class Renderer {
   }
   $('#pb-close').onclick = () => { $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null; };
 
-  /* ── UI wiring ── */
-  const modeBox = $('#modes');
-  MODES.forEach(m => { const b = document.createElement('button'); b.textContent = m.name; b.className = m.id === 0 ? 'on' : ''; b.onclick = () => { rend.opt.mode = m.id; [...modeBox.children].forEach((c, i) => c.classList.toggle('on', i === m.id)); drawLegend(); if (S.ready) { rend.colorPass(); } }; modeBox.appendChild(b); });
-  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
-  const layBox = $('#layers');
-  LAYERS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.className = rend.opt[k] ? 'on' : ''; b.onclick = () => { rend.opt[k] = !rend.opt[k]; b.classList.toggle('on', rend.opt[k]); if (k === 'lines' && S.ready) rend.colorPass(); }; layBox.appendChild(b); });
-  const DESC = ['Land cover from the simulated climate: vegetation grows, snow and sea ice come and go with the seasons.',
-    'Air temperature near the ground. Isotherms every 5 °C when Contours is on.',
-    'Sea-level pressure. Lows (L) spin up storms and bring rain; highs (H) bring clear skies. Winds circle them.',
-    'Relative humidity of the lower air. Fronts and storms show up as wet ribbons.',
-    'Near-surface wind speed.',
-    'Precipitation rate. The tropical rain belt and mid-latitude storm tracks light up.',
-    'Wind speed in the upper troposphere: jet streams are the bright ribbons, strongest around 30°–60° latitude.',
-    'Spin of the upper air. Red = cyclonic (counter-clockwise in the north); the polar vortex is the big red cap.'];
+  /* ── views (each picks its own layers) ── */
+  const VIEWS = [
+    { m: 0, name: 'Earth',        on: ['clouds', 'winds', 'storms'] },
+    { m: 1, name: 'Temperature',  on: ['fronts', 'winds', 'storms'] },
+    { m: 2, name: 'Pressure',     on: ['fronts', 'winds', 'hl', 'storms'] },
+    { m: 5, name: 'Rain',         on: ['fronts', 'winds', 'storms'] },
+    { m: 6, name: 'Jet stream',   on: ['jet', 'winds', 'storms'] },
+    { m: 7, name: 'Polar vortex', on: ['jet', 'storms'], pole: true },
+  ];
+  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows'], ['storms', 'Storm names']];
+  const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate.',
+    1: 'Air temperature near the ground. Fronts mark where warm and cold air collide.',
+    2: 'Sea-level pressure. Storms (L) bring wind and rain; highs (H) bring calm, clear skies.',
+    5: 'Rain and snowfall. The tropical rain belt follows the sun; storms trail rain along their fronts.',
+    6: 'Wind speed ~8 km up. The bright ribbons are the jet streams that steer the storms.',
+    7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex.' };
+  const modeBox = $('#modes'), layBox = $('#layers');
+  rend.opt.storms = true;
+  VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
+  LAYERS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { rend.opt[k] = !rend.opt[k]; syncChips(); }; layBox.appendChild(b); });
+  function syncChips() {
+    [...modeBox.children].forEach((c, i) => c.classList.toggle('on', VIEWS[i].m === rend.opt.mode));
+    [...layBox.children].forEach((c, i) => c.classList.toggle('on', !!rend.opt[LAYERS[i][0]]));
+    drawLegend(); if (S.ready) rend.colorPass();
+  }
+  function winterPole() { const ph = ((S.sim.days / S.yearDays + S.sim.opt.startPhase) % 1 + 1) % 1; return Math.sin(ph * 2 * Math.PI) < 0 ? 1.3 : -1.3; }
+  function setView(i, fly) {
+    const v = VIEWS[i]; rend.opt.mode = v.m; for (const [k] of LAYERS) rend.opt[k] = v.on.includes(k);
+    syncChips();
+    if (fly && v.pole && S.sim) goTo(winterPole(), cam.lon, 2.7);
+  }
   function drawLegend() {
     const m = MODES[rend.opt.mode], lg = $('#legend');
     if (m.id === 0) {
-      const sw = [['#f2f6fa', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Rainforest'], ['#2d8fa8', 'Ocean']];
-      lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div><div class="desc">' + DESC[0] + '</div>';
+      const sw = [['#f2f6fa', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
+      lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
     } else {
       const g = m.stops.map((c, i) => c + ' ' + Math.round(i / (m.stops.length - 1) * 100) + '%').join(',');
-      lg.innerHTML = '<div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><div class="lab"><span>' + m.lo + '</span><span>' + m.name + ' · ' + m.unit + '</span><span>' + m.hi + '</span></div><div class="desc">' + DESC[m.id] + '</div>';
+      lg.innerHTML = '<div class="lab"><span>' + m.lo + '</span><div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><span>' + m.hi + ' ' + m.unit + '</span></div>';
     }
+    lg.innerHTML += '<div class="desc">' + (DESC[m.id] || '') + '</div>';
   }
-  drawLegend();
-  $('#gear').onclick = () => { $('#panel').classList.toggle('open'); };
+
+  /* ── settings ── */
+  const closeSheets = except => { ['#panel', '#tour', '#news'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
+  const toggleSheet = id => { closeSheets(id); $(id).classList.toggle('open'); };
+  $('#gear').onclick = () => toggleSheet('#panel');
   const seg = (id, cb) => { const el = $(id); el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); }); };
-  seg('#seg-q', v => { S.L = +v; load(); });
+  seg('#seg-q', v => { S.L = +v; closeSheets(); load(); });
   seg('#seg-y', v => { S.yearDays = +v; if (S.sim) { S.sim.opt.yearDays = S.yearDays; } });
   seg('#seg-p', v => { S.partDensity = +v; if (S.ready) { rend.initParticles(Math.round(256 * 128 * S.partDensity)); } });
   const setSpeed = v => { S.speed = v; S.paused = v === 0; $('#speedbar').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === v)); };
   S.setSpeed = setSpeed; $('#speedbar').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s)); setSpeed(2);
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
-  $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; $('#panel').classList.remove('open'); load(); };
-  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); $('#panel').classList.remove('open'); } };
-  $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-q button[data-v="' + S.L + '"]')?.classList.add('on'); $('#seg-p button[data-v="1"]').classList.add('on');
+  $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
+  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); closeSheets(); } };
+  $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-q button[data-v="' + S.L + '"]')?.classList.add('on'); $('#seg-p button[data-v="' + S.partDensity + '"]')?.classList.add('on');
   $('#exag').dispatchEvent(new Event('input'));
   $('#fs').onclick = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else { try { const r = (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); if (r && r.catch) r.catch(() => {}); } catch (e) {} } };
-  const go = (lat, dist) => { cam.auto = false; cam.goto = { lat, lon: undefined, dist }; };
-  $('#np').onclick = () => go(1.38, 2.7); $('#sp').onclick = () => go(-1.38, 2.7);
+  const goTo = (lat, lon, dist) => { cam.auto = false; cam.goto = { lat, lon, dist }; $('#lock').classList.remove('on'); };
+  $('#np').onclick = () => { goTo(1.38, cam.lon, 2.7); closeSheets(); }; $('#sp').onclick = () => { goTo(-1.38, cam.lon, 2.7); closeSheets(); };
   $('#lock').onclick = () => { cam.auto = !cam.auto; $('#lock').classList.toggle('on', cam.auto); };
 
-  /* ── toast, tour, brush, highs & lows ── */
+  /* ── hints ── */
   let toastT = 0;
   function toast(msg, ms) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms || 5000); }
   S.toast = toast;
-  function syncChips() {
-    [...modeBox.children].forEach((c, i) => c.classList.toggle('on', i === rend.opt.mode));
-    [...layBox.children].forEach((c, i) => c.classList.toggle('on', !!rend.opt[LAYERS[i][0]]));
-    drawLegend(); if (S.ready) rend.colorPass();
-  }
-  const goTo = (lat, lon, dist) => { cam.auto = false; cam.goto = { lat, lon, dist }; };
-  const SCENES = [
-    { t: 'Polar vortex & jet stream', d: 'Fly over the winter pole: the upper-air jet (cyan/gold ribbons) circles the cold, spinning vortex.', mode: 7, on: ['jet', 'winds'], cam: [1.3, null, 2.7] },
-    { t: 'Storms, fronts, highs & lows', d: 'Mid-latitude lows with cold (blue) and warm (red) fronts. Tap Contours for isobars.', mode: 2, on: ['clouds', 'fronts', 'winds', 'hl'], cam: [0.85, -2.2, 2.4] },
-    { t: 'The tropical rain belt', d: 'Rain follows the sun: watch the ITCZ drift north and south with the seasons.', mode: 5, on: ['clouds', 'winds'], cam: [0.05, 0.4, 2.9], speed: 8 },
-    { t: 'Biomes through the seasons', d: 'Speed time up and watch snow, sea ice and vegetation breathe with the year.', mode: 0, on: ['clouds'], cam: [0.45, 0.2, 3.3], speed: 8 },
-    { t: 'Make your own storm', d: 'The brush paints a low-pressure centre into the ocean. Let go and watch the winds spin it up.', mode: 2, on: ['winds', 'clouds', 'hl'], cam: [0.4, -1.0, 2.6], tool: 'storm' },
-  ];
-  $('#tour-list').innerHTML = SCENES.map((c, i) => '<button class="tcard" data-i="' + i + '"><b>' + (i + 1) + '. ' + c.t + '</b><span>' + c.d + '</span></button>').join('');
-  $('#tour-list').onclick = e => {
-    const b = e.target.closest('.tcard'); if (!b || !S.ready) return; const sc = SCENES[+b.dataset.i];
-    rend.opt.mode = sc.mode; for (const l of LAYERS) rend.opt[l[0]] = sc.on.includes(l[0]);
-    syncChips(); setTool(sc.tool || 'look'); if (sc.speed) setSpeed(sc.speed); else if (S.paused) setSpeed(2);
-    const c = sc.cam; goTo(c[0], c[1] === null ? cam.lon : c[1], c[2]); $('#tour').classList.remove('open'); toast(sc.d, 7000);
-  };
-  $('#tourbtn').onclick = () => { $('#tour').classList.toggle('open'); $('#panel').classList.remove('open'); };
-  $('#gear').addEventListener('click', () => $('#tour').classList.remove('open'));
 
-  const TOOLS = [['look', 'Look'], ['heat', '🔥 Warm'], ['cold', '❄ Cool'], ['wet', '💧 Moisten'], ['storm', '🌀 Low'], ['high', '☀ High']];
+  /* ── explore (guided scenes) ── */
+  const SCENES = [
+    { t: 'Follow the strongest storm', d: 'Fly to the deepest low on the planet right now.', run: () => { const s = deepestStorm(); if (!s) { toast('No storm deep enough yet — speed up time and try again.', 4000); return; } setView(2); goTo(s.lat, s.lon, 2.2); toast((s.name ? s.kind + ' ' + s.name : 'This low') + ': ' + Math.round(s.p) + ' hPa. Watch the winds spiral in and the fronts trail behind it.', 7000); } },
+    { t: 'Polar vortex & jet stream', d: 'The cold, spinning cap over the winter pole and the jet circling it.', run: () => { setView(5); goTo(winterPole(), cam.lon, 2.7); toast(DESC[7], 7000); } },
+    { t: 'Fronts and the storm track', d: 'Where warm and cold air collide: cold fronts blue, warm fronts red.', run: () => { setView(1); goTo(winterPole() * 0.62, cam.lon, 2.6); toast('Blue lines are cold fronts pushing into warm air; red are warm fronts. Storms ride along them.', 7000); } },
+    { t: 'The tropical rain belt', d: 'Watch the rain band drift north and south with the seasons.', run: () => { setView(3); goTo(0.05, cam.lon, 3.0); setSpeed(8); toast('Rain follows the sun: the belt moves toward the summer hemisphere.', 7000); } },
+    { t: 'A year in fast-forward', d: 'Snow, sea ice and vegetation breathing with the seasons.', run: () => { setView(0); goTo(0.5, cam.lon, 3.4); setSpeed(8); cam.auto = true; $('#lock').classList.add('on'); toast('Watch the snow line and sea ice advance and retreat as the year turns.', 7000); } },
+    { t: 'Make your own storm', d: 'Paint a low-pressure centre over the ocean and watch it spin up.', run: () => { setView(2); setTool('storm'); toast('Drag over the ocean to paint a low. Let go and watch the winds wrap around it.', 7000); } },
+  ];
+  $('#tour-list').innerHTML = SCENES.map((c, i) => '<button class="tcard" data-i="' + i + '"><b>' + c.t + '</b><span>' + c.d + '</span></button>').join('');
+  $('#tour-list').onclick = e => { const b = e.target.closest('.tcard'); if (!b || !S.ready) return; closeSheets(); if (S.paused) setSpeed(2); setTool('look'); SCENES[+b.dataset.i].run(); };
+  $('#tourbtn').onclick = () => toggleSheet('#tour');
+
+  /* ── weather brush ── */
+  const TOOLS = [['look', '✕ Done'], ['storm', '🌀 Storm'], ['high', '☀ High'], ['heat', '🔥 Heat'], ['cold', '❄ Cold'], ['wet', '💧 Moisture']];
   const TOOLVAL = { heat: [0.35, 0, 0], cold: [-0.35, 0, 0], wet: [0, 0.6, 0], storm: [0, 0, -0.0022], high: [0, 0, 0.0022] };
   const toolBox = $('#tools');
   TOOLS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.k = k; b.onclick = () => setTool(k); toolBox.appendChild(b); });
   function setTool(k) {
     S.tool = k; [...toolBox.children].forEach(c => c.classList.toggle('on', c.dataset.k === k));
-    $('#brush').classList.toggle('on', k !== 'look'); toolBox.hidden = k === 'look' && !S.toolsOpen;
+    $('#brush').classList.toggle('on', k !== 'look'); toolBox.hidden = k === 'look'; $('#modes').hidden = k !== 'look';
     canvas.style.cursor = k === 'look' ? 'grab' : 'crosshair'; if (k === 'look') hideRing();
-    if (k !== 'look') { cam.auto = false; toast('Drag on the globe to paint. Pinch to zoom, “Look” to rotate again.', 4500); }
+    if (k !== 'look') { cam.auto = false; $('#lock').classList.remove('on'); }
   }
-  $('#brush').onclick = () => { if (S.tool !== 'look') { S.toolsOpen = false; setTool('look'); } else { S.toolsOpen = true; setTool('heat'); } };
+  $('#brush').onclick = () => { closeSheets(); if (S.tool !== 'look') setTool('look'); else { setTool('storm'); toast('Drag on the globe to paint weather · two fingers to move the camera', 4500); } };
   const ring = document.createElement('div'); ring.id = 'brushring'; $('#hud').appendChild(ring);
   const brushRad = () => 0.055 + 0.03 * (cam.dist - 1);
   function showRing(cx, cy) {
@@ -1968,54 +2037,134 @@ class Renderer {
     if (S.paused) { S.sim.step(); S.sim.diag(); rend.colorPass(); }
   }
 
-  const hlEls = []; for (let i = 0; i < 14; i++) { const d = document.createElement('div'); d.className = 'hl'; d.style.display = 'none'; $('#hud').appendChild(d); hlEls.push(d); }
-  let hlList = [], hlT = 0;
-  function computeHL() {
-    const sim = S.sim, A = sim.readTex(sim.A[sim.cur]), { idx, IW, IH } = S.world, GW = 120, GH = 60, val = new Float32Array(GW * GH);
-    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
-      const cell = idx[((Math.floor((j + .5) / GH * IH)) * IW + Math.floor((i + .5) / GW * IW)) * 4] | 0; val[j * GW + i] = 1013.25 * Math.exp(A[cell * 4 + 2]);
-    }
-    const out = [];
-    for (let j = 4; j < GH - 4; j++) {
-      const lat = ((j + .5) / GH - .5) * Math.PI; if (Math.abs(lat) > 1.35) continue;
-      const rx = Math.min(GW / 2 - 1, Math.round(5 / Math.max(Math.cos(lat), 0.25)));
+  /* ── events: storm tracking, records, seasons ── */
+  const NAMES = 'Ava Bram Cleo Dax Esme Finn Gaia Hugo Iris Jonah Kira Leo Mira Nico Opal Pax Quinn Rhea Soren Tess Uma Vito Wren Xavi Yara Zane'.split(' ');
+  const D2R = Math.PI / 180, unit = (lat, lon) => [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
+  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  let EV, hlList = [];
+  function resetEvents() { EV = { storms: [], nid: 0, rec: { hot: 41, cold: -44, jet: 82, rain: 45 }, cool: {}, news: [], season: null, scanDay: -1, highs: [] }; hlList = []; renderNews(); $('#ticker').classList.remove('show'); }
+  const where = (lat, lon, land) => Math.abs(lat / D2R).toFixed(0) + '°' + (lat >= 0 ? 'N' : 'S') + ' ' + Math.abs(lon / D2R).toFixed(0) + '°' + (lon >= 0 ? 'E' : 'W') + (land === undefined ? '' : land ? ', inland' : ', at sea');
+  function post(icon, text, lat, lon, big) {
+    const ev = { icon, text, lat, lon, day: S.sim.days }; EV.news.unshift(ev); if (EV.news.length > 30) EV.news.pop();
+    const t = $('#ticker'); $('#tk-icon').textContent = icon; $('#tk-text').textContent = text; $('#tk-day').textContent = 'day ' + ev.day.toFixed(0);
+    t.dataset.i = 0; t.classList.add('show'); t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
+    $('#newsbtn').textContent = EV.news.length; renderNews();
+  }
+  function renderNews() {
+    const L = $('#news-list'); if (!L || !EV) return;
+    L.innerHTML = EV.news.length ? EV.news.map((e, i) => '<button class="tcard" data-i="' + i + '"><b>' + e.icon + ' ' + e.text + '</b><span>Day ' + e.day.toFixed(1) + (e.lat !== undefined ? ' · ' + where(e.lat, e.lon) + ' · tap to fly there' : '') + '</span></button>').join('') : '<p class="empty">Nothing yet — storms, records and seasons will show up here.</p>';
+  }
+  function flyToEvent(e) { if (!e || e.lat === undefined) return; goTo(e.lat, e.lon, 2.3); S.focus = { p: unit(e.lat, e.lon), t: performance.now() }; }
+  $('#tk-text').onclick = $('#tk-icon').onclick = () => flyToEvent(EV.news[0]);
+  $('#newsbtn').onclick = () => toggleSheet('#news');
+  $('#news-list').onclick = e => { const b = e.target.closest('.tcard'); if (!b) return; closeSheets(); flyToEvent(EV.news[+b.dataset.i]); };
+  function deepestStorm() { let best = null; for (const s of EV.storms) if (!best || s.p < best.p) best = s; return best && best.p < 1004 ? best : null; }
+  function cooled(k, days) { const t = EV.cool[k]; if (t !== undefined && S.sim.days - t < days) return false; EV.cool[k] = S.sim.days; return true; }
+
+  function scanEvents() {
+    const sim = S.sim, day = sim.days, { a, b, GW, GH } = rend.sample();
+    const val = j => a[j * 4];
+    const lows = [], highs = [];
+    for (let j = 3; j < GH - 3; j++) {
+      const lat = ((j + .5) / GH - .5) * Math.PI; if (Math.abs(lat) > 1.36) continue;
+      const rx = Math.min(GW / 2 - 1, Math.round(4 / Math.max(Math.cos(lat), 0.25)));
       for (let i = 0; i < GW; i++) {
-        const v = val[j * GW + i]; let mx = true, mn = true;
-        for (let dj = -5; dj <= 5 && (mx || mn); dj++) { const jj = j + dj; if (jj < 0 || jj >= GH) continue;
-          for (let di = -rx; di <= rx; di++) { const w = val[jj * GW + (i + di + GW) % GW]; if (w > v) mx = false; if (w < v) mn = false; if (!mx && !mn) break; } }
-        const lon = ((i + .5) / GW - .5) * 2 * Math.PI;
-        if (mx && v > 1019) out.push({ k: 'H', v, lat, lon, s: v - 1013 });
-        else if (mn && v < 1005) out.push({ k: 'L', v, lat, lon, s: 1013 - v });
+        const v = val(j * GW + i); if (v > 1003 && v < 1019) continue;
+        let mx = true, mn = true, wmax = 0;
+        for (let dj = -4; dj <= 4 && (mx || mn); dj++) { const jj = j + dj; if (jj < 0 || jj >= GH) continue;
+          for (let di = -rx; di <= rx; di++) { const k = jj * GW + (i + di + GW) % GW, w = val(k); if (w > v) mx = false; if (w < v) mn = false; if (Math.abs(dj) <= 3 && Math.abs(di) <= 3) wmax = Math.max(wmax, a[k * 4 + 2]); if (!mx && !mn) break; } }
+        const lon = ((i + .5) / GW - .5) * 2 * Math.PI, land = b[(j * GW + i) * 4 + 1] > 0;
+        if (mn && v <= 1003) lows.push({ p: v, lat, lon, u: unit(lat, lon), w: wmax, land });
+        else if (mx && v >= 1019) highs.push({ p: v, lat, lon, u: unit(lat, lon) });
       }
     }
-    out.sort((a, b) => b.s - a.s); const keep = [];
-    for (const o of out) { const p = [Math.cos(o.lat) * Math.cos(o.lon), Math.cos(o.lat) * Math.sin(o.lon), Math.sin(o.lat)]; o.p = p;
-      if (keep.every(q => q.p[0]*p[0] + q.p[1]*p[1] + q.p[2]*p[2] < 0.9)) keep.push(o); if (keep.length >= 14) break; }
-    hlList = keep;
+    // track lows → named storms
+    const used = new Set();
+    for (const s of EV.storms) {
+      let bi = -1, bd = Math.cos(9 * D2R);
+      lows.forEach((l, k) => { if (!used.has(k)) { const d = dot(l.u, s.u); if (d > bd) { bd = d; bi = k; } } });
+      if (bi >= 0) { const l = lows[bi]; used.add(bi); Object.assign(s, { p: l.p, lat: l.lat, lon: l.lon, u: l.u, w: l.w, land: l.land, miss: 0 }); s.seen++; s.hist.push([day, l.p]); s.minP = Math.min(s.minP, l.p); }
+      else s.miss++;
+    }
+    lows.forEach((l, k) => { if (!used.has(k)) EV.storms.push({ ...l, born: day, seen: 1, miss: 0, hist: [[day, l.p]], minP: l.p, tropical: Math.abs(l.lat) < 25 * D2R, lvl: 0 }); });
+    EV.storms = EV.storms.filter(s => {
+      if (s.miss <= 2) return true;
+      if (s.name && s.minP < 985 && day - s.born > 1.5) post('🌫', s.kind + ' ' + s.name + ' fades after ' + (day - s.born).toFixed(1) + ' days (lowest ' + Math.round(s.minP) + ' hPa)', s.lat, s.lon);
+      return false;
+    });
+    const quiet = day < 2;
+    for (const s of EV.storms) {
+      if (s.miss) continue;
+      if (!s.name && s.p < 993 && s.seen >= 3 && EV.storms.filter(o => o.name && !o.miss).length < 8) {
+        s.name = NAMES[EV.nid++ % NAMES.length]; s.kind = s.tropical ? 'Tropical storm' : 'Storm';
+        if (!quiet) post('🌀', s.kind + ' ' + s.name + ' forms ' + where(s.lat, s.lon, s.land) + ' · ' + Math.round(s.p) + ' hPa', s.lat, s.lon);
+      }
+      if (!s.name) continue;
+      const lv = s.p < 965 ? 3 : s.p < 975 ? 2 : s.p < 985 ? 1 : 0;
+      if (lv > s.lvl) { s.lvl = lv; if (!quiet) post('📉', s.name + ' deepens to ' + Math.round(s.p) + ' hPa' + (s.w > 18 ? ', winds ' + Math.round(s.w) + ' m/s' : ''), s.lat, s.lon); }
+      if (!s.bomb) { const old = s.hist.find(h => day - h[0] <= 1.05 && day - h[0] >= 0.8); if (old && s.p - old[1] <= -14) { s.bomb = true; s.kind = 'Bomb cyclone'; post('💥', s.name + ' bombs out: ' + Math.round(s.p - old[1]) + ' hPa in 24 h', s.lat, s.lon); } }
+      if (s.tropical && !s.hurr && s.w >= 30 && s.p < 986 && Math.abs(s.lat) < 32 * D2R) { s.hurr = true; s.kind = 'Hurricane'; post('🌀', s.name + ' becomes a hurricane · ' + Math.round(s.w) + ' m/s winds', s.lat, s.lon); }
+      if (s.hist.length > 40) s.hist.shift();
+    }
+    EV.highs = highs;
+    // extremes
+    if (day > 2.5) {
+      let hot = { v: -99 }, cold = { v: 99 }, jet = { v: 0 }, rain = { v: 0 }, bliz = { v: 0 };
+      for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+        const k = (j * GW + i) * 4, land = b[k + 1] > 0, T = a[k + 1], pr = a[k + 3];
+        const lat = ((j + .5) / GH - .5) * Math.PI, lon = ((i + .5) / GW - .5) * 2 * Math.PI;
+        if (land && T > hot.v) hot = { v: T, lat, lon }; if (land && T < cold.v) cold = { v: T, lat, lon };
+        if (b[k] > jet.v && Math.abs(lat) < 1.3) jet = { v: b[k], lat, lon };
+        if (pr > rain.v) rain = { v: pr, lat, lon, land };
+        if (land && T < -1 && pr > bliz.v) bliz = { v: pr, lat, lon };
+      }
+      if (hot.v > EV.rec.hot && cooled('hot', 1.5)) { EV.rec.hot = hot.v + 0.5; post('🔥', 'Heat record: ' + hot.v.toFixed(1) + ' °C ' + where(hot.lat, hot.lon), hot.lat, hot.lon); }
+      if (cold.v < EV.rec.cold && cooled('cold', 1.5)) { EV.rec.cold = cold.v - 0.5; post('🥶', 'Cold record: ' + cold.v.toFixed(1) + ' °C ' + where(cold.lat, cold.lon), cold.lat, cold.lon); }
+      if (jet.v > EV.rec.jet && cooled('jet', 3)) { EV.rec.jet = jet.v + 4; post('💨', 'Jet stream roars at ' + Math.round(jet.v) + ' m/s (' + Math.round(jet.v * 3.6) + ' km/h) ' + where(jet.lat, jet.lon), jet.lat, jet.lon); }
+      if (rain.v > EV.rec.rain && cooled('rain', 2.5)) { EV.rec.rain = Math.max(EV.rec.rain, rain.v * 0.9); post('⛈', 'Torrential rain: ' + Math.round(rain.v) + ' mm/day ' + where(rain.lat, rain.lon, rain.land), rain.lat, rain.lon); }
+      if (bliz.v > 7 && cooled('bliz', 3)) post('❄️', 'Blizzard: ' + Math.round(bliz.v) + ' mm/day of snow ' + where(bliz.lat, bliz.lon), bliz.lat, bliz.lon);
+    }
+    // seasons
+    const ph = ((day / S.yearDays + sim.opt.startPhase) % 1 + 1) % 1, q = Math.floor(((ph - 0.75 + 1) % 1) * 4 + 1e-6);
+    if (EV.season !== null && q !== EV.season) post(['❄️', '🌱', '☀️', '🍂'][q], ['Northern winter begins — the north pole slips into polar night', 'Spring equinox — day and night are equal everywhere', 'Northern summer solstice — the sun stands over the northern tropic', 'Autumn equinox — the north heads toward winter'][q]);
+    EV.season = q;
+    // labels for the globe
+    hlList = [];
+    for (const s of EV.storms) if (s.name && !s.miss) hlList.push({ k: 'S', v: s.p, p: s.u, name: s.name, hurr: s.hurr });
+    if (rend.opt.hl) {
+      const pick = (arr, k) => arr.sort((x, y) => k === 'H' ? y.p - x.p : x.p - y.p).forEach(o => { if (hlList.length < 18 && hlList.every(q2 => dot(q2.p, o.u) < 0.93)) hlList.push({ k, v: o.p, p: o.u }); });
+      pick(lows.slice(), 'L'); pick(highs, 'H');
+    }
+  }
+  const hlEls = []; for (let i = 0; i < 18; i++) { const d = document.createElement('div'); d.className = 'hl'; d.style.display = 'none'; $('#hud').appendChild(d); hlEls.push(d); }
+  function project(p, r) {
+    const V = rend.VP, x = p[0]*r, y = p[1]*r, z = p[2]*r, cw = V[3]*x + V[7]*y + V[11]*z + V[15], e = rend.eye;
+    const vis = dot(p, e) > 1.0 + 0.04 && cw > 0;
+    return { vis, x: ((V[0]*x + V[4]*y + V[8]*z + V[12]) / cw * .5 + .5) * 100, y: (1 - ((V[1]*x + V[5]*y + V[9]*z + V[13]) / cw * .5 + .5)) * 100 };
   }
   function placeHL() {
-    const V = rend.VP, e = rend.eye;
     hlEls.forEach((el, i) => {
-      const o = rend.opt.hl && S.ready ? hlList[i] : null; if (!o) { el.style.display = 'none'; return; }
-      const p = o.p, r = 1.02, x = p[0]*r, y = p[1]*r, z = p[2]*r, cw = V[3]*x + V[7]*y + V[11]*z + V[15];
-      const facing = (p[0]*e[0] + p[1]*e[1] + p[2]*e[2]) > 1.0 + 0.04 && cw > 0; if (!facing) { el.style.display = 'none'; return; }
-      const nx = (V[0]*x + V[4]*y + V[8]*z + V[12]) / cw, ny = (V[1]*x + V[5]*y + V[9]*z + V[13]) / cw;
-      el.className = 'hl ' + o.k; el.innerHTML = o.k + '<small>' + Math.round(o.v) + '</small>'; el.style.display = 'block';
-      el.style.left = ((nx * .5 + .5) * 100) + '%'; el.style.top = ((1 - (ny * .5 + .5)) * 100) + '%';
+      const o = S.ready ? hlList[i] : null; if (!o || (o.k === 'S' && !rend.opt.storms)) { el.style.display = 'none'; return; }
+      const q = project(o.p, 1.03); if (!q.vis) { el.style.display = 'none'; return; }
+      const cls = 'hl ' + o.k + (o.hurr ? ' hurr' : ''), html = o.k === 'S' ? '🌀 ' + o.name + '<small>' + Math.round(o.v) + '</small>' : o.k + '<small>' + Math.round(o.v) + '</small>';
+      if (el.className !== cls) el.className = cls; if (el._h !== html) { el.innerHTML = html; el._h = html; }
+      el.style.display = 'block'; el.style.left = q.x + '%'; el.style.top = q.y + '%';
     });
   }
+  resetEvents();
+  setView(0);
 
   function clockText() {
     const sim = S.sim, yd = S.yearDays, ph = ((sim.days / yd + sim.opt.startPhase) % 1 + 1) % 1;
     let doy = Math.floor(((ph - 0.75) * 365 + 355 + 365) % 365), mi = 0; while (mi < 11 && doy >= MD[mi]) { doy -= MD[mi]; mi++; }
     const decl = Math.sin(ph * 2 * Math.PI) * 23.44, yr = Math.floor((sim.days / yd) + 1e-9) + 1;
     const nseason = decl > 12 ? 'summer' : decl < -12 ? 'winter' : ((ph > 0.75 || ph < 0.25) ? 'spring' : 'autumn');
-    return { date: MONTHS[mi] + ' ' + (doy + 1), sub: 'Year ' + yr + ' · day ' + sim.days.toFixed(1) + ' · N. ' + (decl > 12 ? 'summer' : decl < -12 ? 'winter' : (ph < 0.5 ? 'spring' : 'autumn')) };
+    return { date: MONTHS[mi] + ' ' + (doy + 1), sub: 'Year ' + yr + ' · day ' + sim.days.toFixed(0) + ' · ' + ['winter', 'spring', 'summer', 'autumn'][Math.floor(((mi + 1) % 12) / 3)] + ' in the north' };
   }
 
   /* ── main loop ── */
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : (S.L >= 8 ? 1.25 : 2)), w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2) * S.rscale, w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     rend.dpr = dpr;
   }
@@ -2030,8 +2179,8 @@ class Renderer {
       S.acc += S.speed * 86400 * dtR / sim.dt;
       const n = Math.min(Math.floor(S.acc), S.maxSteps); S.acc = Math.min(S.acc - n, 1.0);
       for (let i = 0; i < n; i++) sim.step();
-      if (fpsAvg > 26 && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.8));
-      else if (fpsAvg < 19 && n >= S.maxSteps) S.maxSteps++;
+      if (fpsAvg > 29 && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.8));
+      else if (fpsAvg < 22 && n >= S.maxSteps) S.maxSteps++;
       stepped = n;
     }
     if (cam.goto) { const g = cam.goto; let dl = g.lon === undefined ? 0 : ((g.lon - cam.lon + Math.PI * 3) % (2 * Math.PI)) - Math.PI; cam.lat += (g.lat - cam.lat) * 0.07; cam.lon += dl * 0.07; cam.dist += (g.dist - cam.dist) * 0.07; if (Math.abs(g.lat - cam.lat) < 0.004 && Math.abs(dl) < 0.01 && Math.abs(g.dist - cam.dist) < 0.01) cam.goto = null; }
@@ -2040,10 +2189,14 @@ class Renderer {
     if (stepped > 0 || (S.fcount = (S.fcount || 0) + 1) % 4 === 0) { sim.diag(); rend.colorPass(); }
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
-    if (rend.opt.hl && now - hlT > 1800 && !pointers.size) { hlT = now; try { computeHL(); } catch (er) { hlList = []; } }
+    if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     placeHL();
+    // dynamic render resolution: keep the frame rate up on slow GPUs
+    if (now - (S.rsT || 0) > 1500) { S.rsT = now; if (fpsAvg > 30 && S.maxSteps <= 1 && S.rscale > 0.55) S.rscale = Math.max(0.55, S.rscale - 0.1); else if (fpsAvg < 18 && S.rscale < 1) S.rscale = Math.min(1, S.rscale + 0.05); }
     // marker
+    if (!S.probe && S.focus) { const q = project(S.focus.p, 1.003), m = $('#marker'), age = now - S.focus.t; if (age > 5000) { S.focus = null; m.style.display = 'none'; } else { m.style.display = q.vis ? 'block' : 'none'; m.style.left = q.x + '%'; m.style.top = q.y + '%'; m.classList.add('pulse'); } }
     if (S.probe) {
+      $('#marker').classList.remove('pulse');
       const i = S.probe.cell, p = [S.sim.mesh.pos[i*3], S.sim.mesh.pos[i*3+1], S.sim.mesh.pos[i*3+2]], e = rend.eye;
       const facing = (p[0]*e[0] + p[1]*e[1] + p[2]*e[2]) > 1.0, V = rend.VP, r = 1.003;
       const x = p[0]*r, y = p[1]*r, z = p[2]*r, cw = V[3]*x + V[7]*y + V[11]*z + V[15];
@@ -2053,7 +2206,7 @@ class Renderer {
     if (now - uiT > 250) {
       uiT = now; const ct = clockText(); $('#date').textContent = ct.date; $('#datesub').textContent = ct.sub;
       if (now - S.tMark > 1000) { S.simRate = (sim.days - S.daysAtMark) / ((now - S.tMark) / 1000); S.daysAtMark = sim.days; S.tMark = now; }
-      $('#stat').textContent = Math.round(1000 / fpsAvg) + ' fps · ' + (S.paused ? 'paused' : S.simRate.toFixed(1) + ' sim-days/s') + ' · ' + sim.steps.toLocaleString() + ' steps';
+      $('#stat').textContent = (S.paused ? 'paused' : S.simRate.toFixed(1) + ' days/s') + ' · ' + Math.round(1000 / fpsAvg) + ' fps';
     }
   }
   window.addEventListener('resize', resize);

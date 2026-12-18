@@ -25,7 +25,7 @@ vec3 pal5(vec3 a, vec3 b, vec3 c, vec3 d, vec3 e, float t){
 float field(ivec2 c, int m){
   vec4 A = texelFetch(tA, c, 0);
   if(m == 1){ return 0.5*(texelFetch(tS, c, 0).x + A.x) - 273.15; }
-  if(m == 2){ return 1013.25*exp(A.z); }
+  if(m == 2){ ivec4 nb = texelFetch(tNbr, c, 0); float xs = 0.5*A.z + (texelFetch(tA, cuv(nb.x), 0).z + texelFetch(tA, cuv(nb.y), 0).z + texelFetch(tA, cuv(nb.z), 0).z)/6.0; return 1013.25*exp(xs); }
   if(m == 3){ return clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2); }
   if(m == 4){ return length(texelFetch(tB, c, 0).xyz); }
   if(m == 5){ return texelFetch(tR, c, 0).x; }
@@ -342,4 +342,17 @@ void main(){
     }
   }
   o = vec4(col*a, a);
+}`;
+
+/* ── coarse lat/lon sampling of the state for the event detector (read back to JS) ── */
+const GLSL_SAMPLE = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tIdx, tA, tB, tC, tS, tR, tPos; uniform vec2 uIdxSize, uGrid;
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main(){
+  vec2 f = gl_FragCoord.xy/uGrid;
+  ivec2 ic = clamp(ivec2(f*uIdxSize), ivec2(0), ivec2(uIdxSize)-1);
+  int cell = int(texelFetch(tIdx, ic, 0).x + 0.5); ivec2 c = cuv(cell);
+  vec4 A = texelFetch(tA, c, 0), S = texelFetch(tS, c, 0);
+  o0 = vec4(1013.25*exp(A.z), 0.5*(S.x + A.x) - 273.15, length(texelFetch(tB, c, 0).xyz), texelFetch(tR, c, 0).x);
+  o1 = vec4(length(texelFetch(tC, c, 0).xyz), texelFetch(tPos, c, 0).w, S.w, float(cell));
 }`;

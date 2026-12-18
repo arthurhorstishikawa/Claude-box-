@@ -31,8 +31,8 @@ const MODES = [
   { id: 3, name: 'Humidity',    fld: 3, ci: 0.1, unit: 'RH', lo: 0, hi: 1, stops: ['#805c33', '#ccb880', '#c7e6e0', '#3394cc', '#0f238c'] },
   { id: 4, name: 'Wind',        fld: 4, ci: 4,   unit: 'm/s', lo: 0, hi: 22, stops: ['#0d1438', '#1a59b3', '#26bfa6', '#f2e04d', '#ff8cb3'] },
   { id: 5, name: 'Rain',        fld: 5, ci: 2,   unit: 'mm/d', lo: 0, hi: 16, stops: ['#12171f', '#194d94', '#1ab8d1', '#edf261', '#ff59d9'] },
-  { id: 6, name: 'Jet level',   fld: 6, ci: 10,  unit: 'm/s', lo: 0, hi: 75, stops: ['#0a0f33', '#264dbf', '#33ccd1', '#ffe659', '#ff59a6'] },
-  { id: 7, name: 'Vorticity',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
+  { id: 6, name: 'Jet stream',   fld: 6, ci: 10,  unit: 'm/s', lo: 0, hi: 75, stops: ['#0a0f33', '#264dbf', '#33ccd1', '#ffe659', '#ff59a6'] },
+  { id: 7, name: 'Polar vortex',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
 ];
 
 class Renderer {
@@ -41,9 +41,9 @@ class Renderer {
     this.progs = {};
     const mk = (n, vs, fs) => (this.progs[n] = new Prog(gl, vs, fs, n));
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
-    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS);
+    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE);
     this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray();
-    this.opt = { mode: 0, clouds: true, fronts: true, jet: true, winds: true, lines: false, hl: true, exag: 22, edges: true };
+    this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true };
     this.frame = 0;
   }
   attach(sim, idxMap, IW, IH, walls) {
@@ -51,6 +51,7 @@ class Renderer {
     const { W, H } = sim;
     this.tCol = mkTex(gl, W, H, 'u8'); this.tOv = mkTex(gl, W, H, 'u8'); this.fCol = mkFBO(gl, [this.tCol, this.tOv]);
     this.tIdx = mkTex(gl, IW, IH, 'f32', idxMap);
+    this.GW = 120; this.GH = 60; this.tSa = mkTex(gl, this.GW, this.GH, 'f32'); this.tSb = mkTex(gl, this.GW, this.GH, 'f32'); this.fSamp = mkFBO(gl, [this.tSa, this.tSb]);
     // walls
     this.nWalls = walls.length >> 1;
     gl.bindVertexArray(this.wallVao);
@@ -76,6 +77,17 @@ class Renderer {
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
       uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  sample() {
+    const gl = this.gl, s = this.sim, c = s.cur, n = this.GW * this.GH;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fSamp.f); gl.viewport(0, 0, this.GW, this.GH); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    this.progs.samp.use().set(s.common()).set({ tIdx: this.tIdx, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tR: s.R, tPos: s.tPos, uIdxSize: [this.IW, this.IH], uGrid: [this.GW, this.GH] });
+    gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const a = new Float32Array(n * 4), b = new Float32Array(n * 4);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, this.GW, this.GH, gl.RGBA, gl.FLOAT, a);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, this.GW, this.GH, gl.RGBA, gl.FLOAT, b);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { a, b, GW: this.GW, GH: this.GH };
   }
   updateParticles(dtVis) {
     const gl = this.gl, s = this.sim, c = s.cur; this.frame++;
