@@ -145,6 +145,41 @@ body.cine #cine{display:block;position:fixed;inset:0;pointer-events:none;z-index
 #cine-tag .tx span{display:block;font-size:11px;opacity:.78;letter-spacing:.05em;margin-top:1px}
 #cine-tag.left i::after{left:auto;right:9px;transform-origin:100% 0;transform:rotate(30deg)}
 #cine-tag.left .tx{left:auto;right:38px;border-left:0;border-right:2px solid rgba(255,255,255,.8);text-align:right;background:linear-gradient(270deg,rgba(0,0,0,.35),rgba(0,0,0,0))}
+#st-list .st-yr table{width:100%;border-collapse:collapse;font-size:11px;margin-top:6px;font-variant-numeric:tabular-nums}
+#st-list .st-yr td{padding:3px 4px;border-top:1px solid rgba(255,255,255,.06);color:var(--dim);white-space:nowrap}
+#st-list .st-yr tr.cur td{color:#e8eefc}
+#st-list .st-yr td i{font-style:normal;font-size:9.5px;opacity:.6;margin-left:3px}
+#st-list .st-yr td.hi{color:#ff9e8a}#st-list .st-yr td.lo{color:#8cc4ff}
+#st-list .st-yr td small{font-size:9.5px;opacity:.55;margin-left:5px;color:var(--dim)}
+#st-list .st-cmp{font-size:10.5px;color:var(--dim);margin-top:5px;line-height:1.4}
+#st-list .st-open{flex:1;text-align:left;background:none;border:0;color:inherit;padding:0;cursor:pointer;font:inherit}
+#st-list .st-open b{display:block;font-size:13px}#st-list .st-open b em{font-style:normal;font-weight:500;font-size:10.5px;color:#7fc8ff;margin-left:4px}
+#st-list .st-open span{font-size:11px;color:var(--dim)}
+#stv{position:fixed;inset:0;z-index:30;background:linear-gradient(#0b1220,#060a12);color:#e8eefc;overflow:auto;padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 24px)}
+#stv[hidden]{display:none}
+body.stv-open #hud{visibility:hidden}
+#stv .stv-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#stv .stv-top button{width:38px;height:38px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#fff;font-size:18px}
+#stv .stv-t{flex:1;min-width:0}#stv .stv-t b{display:block;font-size:17px}#stv .stv-t span{font-size:11.5px;color:var(--dim)}
+#stv .seg{margin-bottom:10px}
+#stv .stv-cmp{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-size:12px;color:var(--dim)}
+#stv .stv-cmp label{flex:1;display:flex;align-items:center;gap:6px;font-weight:700}
+#stv .stv-cmp label.a{color:#ffb070}#stv .stv-cmp label.b{color:#6fc3ff}
+#stv select{flex:1;min-width:0;background:rgba(255,255,255,.07);color:#e8eefc;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:7px 8px;font:inherit;font-size:13px}
+#stv .stv-pre{display:flex;gap:8px;margin-bottom:10px}
+#stv .stv-pre button{flex:1;padding:8px 6px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#e8eefc;font:inherit;font-size:12px}
+#stv canvas{width:100%;height:min(38vh,280px);display:block;background:rgba(255,255,255,.03);border-radius:12px}
+#stv table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px;font-variant-numeric:tabular-nums}
+#stv th,#stv td{padding:6px 5px;text-align:right;border-top:1px solid rgba(255,255,255,.07);white-space:nowrap}
+#stv th:first-child,#stv td:first-child{text-align:left;color:var(--dim)}
+#stv th{font-weight:650;font-size:11.5px}#stv th i,#stv .yr i{font-style:normal;font-weight:400;font-size:10px;opacity:.6}
+#stv .a{color:#ffb070}#stv .b{color:#6fc3ff}#stv td.d{color:#e8eefc;font-weight:600}
+#stv td small{display:block;font-size:10px;opacity:.6}
+#stv h4{margin:18px 0 6px;font-size:10.5px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
+#stv .yr{display:grid;grid-template-columns:1.4fr 1fr .8fr .8fr;gap:6px;align-items:center;padding:10px;border-radius:10px;margin-bottom:6px;background:rgba(255,255,255,.04);border:1px solid transparent;font-size:12.5px;font-variant-numeric:tabular-nums;cursor:pointer}
+#stv .yr span{color:var(--dim);text-align:right}#stv .yr .hi{color:#ff9e8a}#stv .yr .lo{color:#8cc4ff}
+#stv .yr.sa{border-color:#ffb070;background:rgba(255,176,112,.08)}#stv .yr.sb{border-color:#6fc3ff;background:rgba(111,195,255,.08)}
+#stv .stv-hint{font-size:11.5px;color:var(--dim);line-height:1.45}
 </style>
 </head>
 <body>
@@ -159,6 +194,17 @@ body.cine #cine{display:block;position:fixed;inset:0;pointer-events:none;z-index
   <div id="news" class="g sheet"><h4>Planet news</h4><div id="news-list"></div></div>
   <div id="marker"></div>
   <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div><button id="pb-st" class="btn">📍 Make this a weather station</button></div>
+  <div id="stv" hidden>
+    <div class="stv-top"><button id="stv-x" aria-label="Back">←</button><div class="stv-t"><b id="stv-name"></b><span id="stv-loc"></span></div><button id="stv-fly" title="Show on the globe">🌍</button></div>
+    <div class="seg" id="stv-var"></div>
+    <div class="stv-cmp"><label class="a">A<select id="stv-a"></select></label><span>vs</span><label class="b">B<select id="stv-b"></select></label></div>
+    <div class="stv-pre"><button data-p="hc">🥶 Coldest vs hottest 🔥</button><button data-p="tl">This year vs last</button></div>
+    <canvas id="stv-cv"></canvas>
+    <div id="stv-stats"></div>
+    <h4>All years</h4>
+    <div id="stv-years"></div>
+    <p class="stv-hint">Tap any two years to compare them. “Coldest” and “hottest” go by the year’s mean air temperature.</p>
+  </div>
   <div id="stations" class="g sheet"><h4>Weather stations</h4><div class="seg" id="st-var"></div><div id="st-list"></div></div>
   <div id="panel" class="g sheet">
     <h4>Layers</h4>
@@ -2438,14 +2484,15 @@ class Renderer {
     const ex = stationAt(cell); if (ex) { openStations(); return; }
     if (ST.list.length >= 16) { toast('That’s 16 stations — remove one first.'); return; }
     const m = S.sim.mesh, x = m.pos[cell*3], y = m.pos[cell*3+1], z = m.pos[cell*3+2], id = ST.next++;
-    const pin = document.createElement('div'); pin.className = 'pin'; pin.textContent = id; pin.onclick = () => openStations(id); $('#hud').appendChild(pin);
-    const st = { id, name: 'Station ' + id, cell, lat: Math.asin(z), lon: Math.atan2(y, x), land: S.sim.terr.elev[cell] > 0, t: [], d: {}, pin };
+    const pin = document.createElement('div'); pin.className = 'pin'; pin.textContent = id; pin.onclick = () => openSV(id); $('#hud').appendChild(pin);
+    const st = { id, name: 'Station ' + id, cell, lat: Math.asin(z), lon: Math.atan2(y, x), land: S.sim.terr.elev[cell] > 0, t: [], d: {}, yr: {}, pin };
     for (const [k] of SVARS) st.d[k] = [];
     ST.list.push(st); logStations(true); syncStBtn();
     $('#pb-st').textContent = '📈 Show ' + st.name + '’s graphs';
     toast(st.name + ' is logging. Let time run, then tap 📍 (bottom bar) or the pin to see its graphs.', 6000);
   }
   function removeStation(id) {
+    if (SV.id === id) closeSV();
     const i = ST.list.findIndex(s => s.id === id); if (i < 0) return;
     ST.list[i].pin.remove(); ST.list.splice(i, 1); syncStBtn(); drawStations(true);
   }
@@ -2459,8 +2506,153 @@ class Renderer {
     ST.list.forEach((s, i) => {
       if (s.t.length && d <= s.t[s.t.length - 1]) return;
       s.t.push(d); for (const [k] of SVARS) s.d[k].push(v[i][k]);
+      yearTrack(s, d, v[i]);
       if (s.t.length > 5000) { s.t.splice(0, 1000); for (const [k] of SVARS) s.d[k].splice(0, 1000); }
     });
+  }
+  /* ── yearly highs and lows: kept per station, per variable, per year (they survive the graph's trimming) ── */
+  const yearOf = d => Math.floor(d / S.yearDays + 1e-9);
+  const fullYear = (e, q) => e.from - q * S.yearDays < 1 && (q + 1) * S.yearDays - e.to < 1.5;   // logged from its first day to its last
+  function dayLabel(d) {
+    const ph = ((d / S.yearDays + S.sim.opt.startPhase) % 1 + 1) % 1;
+    let doy = Math.floor(((ph - 0.75) * 365 + 355 + 365) % 365), mi = 0; while (mi < 11 && doy >= MD[mi]) { doy -= MD[mi]; mi++; }
+    return MONTHS[mi] + ' ' + (doy + 1);
+  }
+  function yearTrack(s, d, v) {
+    const y = yearOf(d);
+    for (const [k] of SVARS) {
+      const x = v[k]; if (!Number.isFinite(x)) continue;
+      const Y = (s.yr[k] = s.yr[k] || {}), e = Y[y] || (Y[y] = { hi: -Infinity, lo: Infinity, hiD: d, loD: d, from: d, to: d, ds: new Float32Array(Math.ceil(S.yearDays)), dn: new Uint16Array(Math.ceil(S.yearDays)) });
+      if (x > e.hi) { e.hi = x; e.hiD = d; } if (x < e.lo) { e.lo = x; e.loD = d; } e.to = d;
+      const di = Math.min(e.ds.length - 1, Math.max(0, Math.floor(d - y * S.yearDays))); e.ds[di] += x; e.dn[di]++;   // daily means, for year-on-year overlays
+    }
+    // a new all-time record high / low of air temperature (only once a full earlier year is on file)
+    const T = s.yr.T, e = T && T[y]; if (!e) return;
+    const past = Object.keys(T).map(Number).filter(q => q < y && T[q].from - q * S.yearDays < 1 && (q + 1) * S.yearDays - T[q].to < 1.5);
+    if (!past.length) return;
+    const rh = Math.max(...past.map(q => T[q].hi)), rl = Math.min(...past.map(q => T[q].lo));
+    s.rec = s.rec || {};
+    if (e.hi > rh + 0.05 && s.rec.hi !== y) { s.rec.hi = y; post('🔥', s.name + ' sets a record high: ' + e.hi.toFixed(1) + ' °C (old record ' + rh.toFixed(1) + ' °C)', s.lat, s.lon); }
+    if (e.lo < rl - 0.05 && s.rec.lo !== y) { s.rec.lo = y; post('🥶', s.name + ' sets a record low: ' + e.lo.toFixed(1) + ' °C (old record ' + rl.toFixed(1) + ' °C)', s.lat, s.lon); }
+  }
+  function yearTable(s, V) {
+    const k = V[0], Y = s.yr[k]; if (!Y) return '';
+    const ys = Object.keys(Y).map(Number).sort((a, b) => b - a); if (!ys.length) return '';
+    const cur = yearOf(S.sim.days), u = V[2] ? ' ' + V[2] : '', noLow = k === 'R' || k === 'C' || k === 'W';
+    const dp = (k === 'C') ? 2 : (k === 'P' || k === 'I' || k === 'H') ? 0 : 1, f = x => x.toFixed(dp);
+    const full = q => Y[q].from - q * S.yearDays < 1 && (q + 1) * S.yearDays - Y[q].to < 1.5;
+    const rows = ys.slice(0, 4).map(q => {
+      const e = Y[q], tag = q === cur ? 'so far' : full(q) ? '' : 'part';
+      return '<tr' + (q === cur ? ' class="cur"' : '') + '><td>Year ' + (q + 1) + (tag ? ' <i>' + tag + '</i>' : '') + '</td><td class="hi">▲ ' + f(e.hi) + '<small>' + dayLabel(e.hiD) + '</small></td>' + (noLow ? '' : '<td class="lo">▼ ' + f(e.lo) + '<small>' + dayLabel(e.loD) + '</small></td>') + '</tr>';
+    }).join('');
+    // comparison with the year before, and records over every year on file
+    let cmp = '';
+    const a = Y[cur], b = Y[cur - 1];
+    if (a && b) {
+      const sg = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(dp);
+      cmp = 'vs Year ' + cur + ': high ' + sg(a.hi - b.hi) + (noLow ? '' : ', low ' + sg(a.lo - b.lo)) + u + (full(cur) ? '' : ' (this year so far)');
+    }
+    if (ys.length > 1) {
+      const qh = ys.reduce((m, q) => Y[q].hi > Y[m].hi ? q : m, ys[0]), ql = ys.reduce((m, q) => Y[q].lo < Y[m].lo ? q : m, ys[0]);
+      cmp += (cmp ? ' · ' : '') + 'records: ▲ ' + f(Y[qh].hi) + ' (Year ' + (qh + 1) + ')' + (noLow ? '' : ', ▼ ' + f(Y[ql].lo) + ' (Year ' + (ql + 1) + ')');
+    } else cmp = cmp || 'Comparisons appear once a second year starts (a year here is ' + S.yearDays + ' days).';
+    return '<table>' + rows + '</table><div class="st-cmp">' + cmp + '</div>';
+  }
+  /* ── full-screen station view: every year, any two side by side ── */
+  function yStats(e) {
+    const n = e.ds.length, dm = new Float32Array(n); let sm = 0, c = 0;
+    for (let i = 0; i < n; i++) { if (e.dn[i]) { dm[i] = e.ds[i] / e.dn[i]; sm += dm[i]; c++; } else dm[i] = NaN; }
+    return { dm, mean: c ? sm / c : NaN, total: sm, days: c, cover: c / n };
+  }
+  const SV = { id: 0, k: 'T', a: null, b: null, last: 'b' };
+  document.body.appendChild($('#stv'));            // lives outside the HUD, which is hidden while it is open
+  function svStation() { return ST.list.find(x => x.id === SV.id); }
+  function svYears(s) { const Y = s.yr[SV.k] || {}; return Object.keys(Y).map(Number).sort((a, b) => a - b); }
+  function openSV(id) {
+    const s = ST.list.find(x => x.id === id); if (!s) return;
+    SV.id = id; SV.k = ST.v; const ys = svYears(s); SV.b = ys.length ? ys[ys.length - 1] : null; SV.a = ys.length > 1 ? ys[ys.length - 2] : null; SV.last = 'b';
+    $('#stv').hidden = false; document.body.classList.add('stv-open'); renderSV(true);
+  }
+  function closeSV() { $('#stv').hidden = true; document.body.classList.remove('stv-open'); SV.id = 0; }
+  $('#stv-x').onclick = closeSV;
+  $('#stv-fly').onclick = () => { const s = svStation(); closeSV(); if (s) { closeSheets(); goTo(s.lat, s.lon, 2.4); S.focus = { p: unit(s.lat, s.lon), t: performance.now() }; } };
+  $('#stv-var').innerHTML = SVARS.map(v => '<button data-k="' + v[0] + '">' + v[1] + '</button>').join('');
+  $('#stv-var').onclick = e => { const b = e.target.closest('button'); if (!b) return; SV.k = b.dataset.k; renderSV(true); };
+  $('#stv-a').onchange = e => { SV.a = e.target.value === '' ? null : +e.target.value; renderSV(); };
+  $('#stv-b').onchange = e => { SV.b = e.target.value === '' ? null : +e.target.value; renderSV(); };
+  $('#stv-years').onclick = e => {                     // tap two years: each tap fills the slot not filled last time
+    const r = e.target.closest('[data-y]'); if (!r) return; const y = +r.dataset.y;
+    if (y === SV.a || y === SV.b) return; if (SV.last === 'b') { SV.a = y; SV.last = 'a'; } else { SV.b = y; SV.last = 'b'; } renderSV();
+  };
+  document.querySelector('.stv-pre').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const s = svStation(); if (!s) return;
+    if (b.dataset.p === 'tl') { const cur = yearOf(S.sim.days); SV.a = cur - 1; SV.b = cur; }
+    else {
+      const T = s.yr.T || {}, ys = Object.keys(T).map(Number), st = ys.map(y => ({ y, m: yStats(T[y]), full: fullYear(T[y], y) }));
+      const cur = yearOf(S.sim.days); let pool = st.filter(o => o.full);
+      if (pool.length < 2) pool = st.filter(o => o.full || (o.y !== cur && o.m.cover >= 0.8));     // nearly complete past years may stand in; the year in progress never does
+      if (pool.length < 2) { toast('Needs two finished years on file. Year ' + (cur + 1) + ' ends on day ' + Math.round((cur + 1) * S.yearDays) + ' — let time run.', 5000); return; }
+      pool.sort((p, q) => p.m.mean - q.m.mean); SV.a = pool[0].y; SV.b = pool[pool.length - 1].y;
+      if (pool.some(o => !o.full)) toast('Some years are only partly logged, so their means lean toward the seasons they cover.', 5000);
+    }
+    renderSV();
+  };
+  function renderSV(full) {
+    const s = svStation(); if (!s) { closeSV(); return; }
+    const V = SVARS.find(v => v[0] === SV.k), Y = s.yr[SV.k] || {}, ys = svYears(s), cur = yearOf(S.sim.days);
+    const noLow = SV.k === 'R' || SV.k === 'C' || SV.k === 'W', dp = SV.k === 'C' ? 2 : (SV.k === 'P' || SV.k === 'I' || SV.k === 'H') ? 0 : 1, f = x => Number.isFinite(x) ? x.toFixed(dp) : '–', u = V[2] ? ' ' + V[2] : '';
+    $('#stv-name').textContent = '📍' + s.id + ' ' + s.name; $('#stv-loc').textContent = where(s.lat, s.lon, s.land) + ' · a year here is ' + S.yearDays + ' days';
+    $('#stv-var').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.k === SV.k));
+    if (SV.a !== null && !Y[SV.a]) SV.a = null; if (SV.b !== null && !Y[SV.b]) SV.b = null;
+    const opts = sel => '<option value="">—</option>' + ys.map(y => '<option value="' + y + '"' + (y === sel ? ' selected' : '') + '>Year ' + (y + 1) + (y === cur ? ' (now)' : '') + '</option>').join('');
+    const oa = opts(SV.a), ob = opts(SV.b); if ($('#stv-a')._h !== oa) { $('#stv-a').innerHTML = oa; $('#stv-a')._h = oa; } if ($('#stv-b')._h !== ob) { $('#stv-b').innerHTML = ob; $('#stv-b')._h = ob; }
+    const A = SV.a !== null ? Y[SV.a] : null, B = SV.b !== null ? Y[SV.b] : null, sa = A && yStats(A), sb = B && yStats(B);
+    svChart($('#stv-cv'), V, sa, sb);
+    // side-by-side numbers
+    const lbl = (y, e) => 'Year ' + (y + 1) + (y === cur ? ' <i>so far</i>' : !fullYear(e, y) ? ' <i>part</i>' : '');
+    const dif = (x, y) => (Number.isFinite(x) && Number.isFinite(y)) ? ((y - x >= 0 ? '+' : '−') + Math.abs(y - x).toFixed(dp)) : '';
+    let st = '';
+    if (A || B) {
+      const row = (name, va, vb, da, db) => '<tr><td>' + name + '</td><td class="a">' + f(va) + (da ? '<small>' + da + '</small>' : '') + '</td><td class="b">' + f(vb) + (db ? '<small>' + db + '</small>' : '') + '</td><td class="d">' + dif(va, vb) + '</td></tr>';
+      st = '<table><tr><th></th><th class="a">' + (A ? lbl(SV.a, A) : '—') + '</th><th class="b">' + (B ? lbl(SV.b, B) : '—') + '</th><th>B − A</th></tr>'
+        + row('Average', sa && sa.mean, sb && sb.mean)
+        + ((sa && sb && (sa.days !== sb.days)) ? (() => { let x = 0, y = 0, c = 0; for (let i = 0; i < Math.min(sa.dm.length, sb.dm.length); i++) if (Number.isFinite(sa.dm[i]) && Number.isFinite(sb.dm[i])) { x += sa.dm[i]; y += sb.dm[i]; c++; }
+            return c ? row('Average, same days <small>' + c + ' days both logged</small>', x / c, y / c) : ''; })() : '')
+        + row('High', A && A.hi, B && B.hi, A && dayLabel(A.hiD), B && dayLabel(B.hiD))
+        + (noLow ? '' : row('Low', A && A.lo, B && B.lo, A && dayLabel(A.loD), B && dayLabel(B.loD)))
+        + (SV.k === 'R' ? row('Total (mm)', sa && sa.total, sb && sb.total) : '')
+        + '<tr><td>Days logged</td><td class="a">' + (sa ? sa.days : '–') + '</td><td class="b">' + (sb ? sb.days : '–') + '</td><td></td></tr></table>';
+    } else st = '<p class="stv-hint">' + (ys.length ? 'Pick two years above, or tap them in the list below.' : 'No data yet — let time run.') + '</p>';
+    if ($('#stv-stats')._h !== st) { $('#stv-stats').innerHTML = st; $('#stv-stats')._h = st; }
+    // every year on file
+    const T = s.yr.T || {}, tm = ys.map(y => T[y] ? yStats(T[y]) : null), full2 = tm.map((m, i) => m && fullYear(T[ys[i]], ys[i]) ? m.mean : NaN).filter(Number.isFinite);
+    const hot = full2.length > 1 ? Math.max(...full2) : NaN, cold = full2.length > 1 ? Math.min(...full2) : NaN;
+    const yl = ys.slice().reverse().map(y => { const e = Y[y], m = yStats(e), tmn = T[y] ? yStats(T[y]) : null, badge = tmn && fullYear(T[y], y) ? (tmn.mean === hot ? ' 🔥' : tmn.mean === cold ? ' 🥶' : '') : '';
+      return '<div class="yr' + (y === SV.a ? ' sa' : '') + (y === SV.b ? ' sb' : '') + '" data-y="' + y + '"><b>' + lbl(y, e) + badge + '</b><span>avg ' + f(m.mean) + u + '</span><span class="hi">▲ ' + f(e.hi) + '</span>' + (noLow ? '' : '<span class="lo">▼ ' + f(e.lo) + '</span>') + '</div>'; }).join('') || '<p class="stv-hint">No years yet.</p>';
+    if ($('#stv-years')._h !== yl) { $('#stv-years').innerHTML = yl; $('#stv-years')._h = yl; }
+  }
+  function svChart(cv, V, sa, sb) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr; if (!W) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const c = cv.getContext('2d'); c.clearRect(0, 0, W, H); c.font = (10 * dpr) + 'px system-ui,sans-serif';
+    const sets = [[sa, '#ffb070'], [sb, '#6fc3ff']].filter(x => x[0]);
+    if (!sets.length) { c.fillStyle = 'rgba(220,230,255,.5)'; c.fillText('Pick two years to overlay them here.', 10 * dpr, H / 2); return; }
+    const n = Math.max(...sets.map(x => x[0].dm.length)); let lo = Infinity, hi = -Infinity;
+    for (const [m] of sets) for (const v of m.dm) if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    if (!Number.isFinite(lo)) { c.fillStyle = 'rgba(220,230,255,.5)'; c.fillText('No data in these years yet.', 10 * dpr, H / 2); return; }
+    if (['R', 'W', 'C', 'I'].includes(V[0])) lo = 0; if (hi - lo < 1e-6) { hi += 1; if (lo) lo -= 1; } const pad = (hi - lo) * 0.08; hi += pad; if (lo) lo -= pad;
+    const pl = 36 * dpr, pr = 8 * dpr, pt = 10 * dpr, pb = 18 * dpr, cw = W - pl - pr, ch = H - pt - pb, X = i => pl + (i + 0.5) / n * cw, Yp = v => pt + (1 - (v - lo) / (hi - lo)) * ch;
+    c.strokeStyle = 'rgba(255,255,255,.08)'; c.fillStyle = 'rgba(220,230,255,.6)'; c.textAlign = 'right'; c.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = Yp(v); c.beginPath(); c.moveTo(pl, y); c.lineTo(W - pr, y); c.stroke(); c.fillText(v.toFixed(Math.abs(hi - lo) < 5 ? 1 : 0), pl - 4 * dpr, y + 3 * dpr); }
+    c.textAlign = 'center';
+    for (let i = 0; i <= 4; i++) { const di = Math.round(i / 4 * (n - 1)); c.fillText(dayLabel(di), Math.min(W - pr - 14 * dpr, Math.max(pl + 14 * dpr, X(di))), H - 4 * dpr); }
+    if (lo < 0 && hi > 0 && V[2] === '°C') { c.strokeStyle = 'rgba(160,200,255,.3)'; c.setLineDash([4 * dpr, 4 * dpr]); c.beginPath(); c.moveTo(pl, Yp(0)); c.lineTo(W - pr, Yp(0)); c.stroke(); c.setLineDash([]); }
+    for (const [m, col] of sets) {
+      if (V[0] === 'R') { c.fillStyle = col + 'aa'; const bw = Math.max(1, cw / n * 0.45); for (let i = 0; i < m.dm.length; i++) if (m.dm[i] > 0.05) c.fillRect(X(i) - (col === '#ffb070' ? bw : 0), Yp(m.dm[i]), bw, Yp(0) - Yp(m.dm[i])); continue; }
+      c.strokeStyle = col; c.lineWidth = 2 * dpr; c.lineJoin = 'round'; c.beginPath(); let pen = false;
+      for (let i = 0; i < m.dm.length; i++) { const v = m.dm[i]; if (!Number.isFinite(v)) { pen = false; continue; } if (pen) c.lineTo(X(i), Yp(v)); else { c.moveTo(X(i), Yp(v)); pen = true; } }
+      c.stroke();
+    }
   }
   function openStations(id) {
     closeSheets('#stations'); $('#stations').classList.add('open'); drawStations(true);
@@ -2471,16 +2663,18 @@ class Renderer {
   $('#st-var').onclick = e => { const b = e.target.closest('button'); if (!b) return; ST.v = b.dataset.k; $('#st-var').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawStations(); };
   $('#st-list').onclick = e => {
     const rm = e.target.closest('.st-rm'); if (rm) { removeStation(+rm.dataset.id); return; }
+    const op = e.target.closest('.st-open'); if (op) { openSV(+op.dataset.id); return; }
     const go = e.target.closest('.st-go'); if (go) { const s = ST.list.find(x => x.id === +go.dataset.id); if (s) { closeSheets(); goTo(s.lat, s.lon, 2.4); S.focus = { p: unit(s.lat, s.lon), t: performance.now() }; } }
   };
   function drawStations(rebuild) {
     const L = $('#st-list'); if (!$('#stations').classList.contains('open')) return;
     if (!ST.list.length) { L.innerHTML = '<p class="empty">Tap any cell, then “Make this a weather station”.</p>'; return; }
     if (rebuild || L.children.length !== ST.list.length) {
-      L.innerHTML = ST.list.map(s => '<div class="st" data-id="' + s.id + '"><div class="st-h"><button class="st-go" data-id="' + s.id + '"><b>📍' + s.id + ' ' + s.name + '</b><span>' + where(s.lat, s.lon, s.land) + '</span></button><button class="st-rm" data-id="' + s.id + '" title="Remove">×</button></div><div class="st-now"></div><canvas></canvas></div>').join('');
+      L.innerHTML = ST.list.map(s => '<div class="st" data-id="' + s.id + '"><div class="st-h"><button class="st-open" data-id="' + s.id + '"><b>📍' + s.id + ' ' + s.name + ' <em>all years ›</em></b><span>' + where(s.lat, s.lon, s.land) + '</span></button><button class="st-go" data-id="' + s.id + '" title="Show on the globe">🌍</button><button class="st-rm" data-id="' + s.id + '" title="Remove">×</button></div><div class="st-now"></div><canvas></canvas><div class="st-yr"></div></div>').join('');
     }
     const V = SVARS.find(v => v[0] === ST.v);
-    ST.list.forEach((s, i) => { const card = L.children[i]; card.querySelector('.st-now').textContent = nowLine(s); chart(card.querySelector('canvas'), s, V); });
+    ST.list.forEach((s, i) => { const card = L.children[i]; card.querySelector('.st-now').textContent = nowLine(s); chart(card.querySelector('canvas'), s, V);
+      const yt = card.querySelector('.st-yr'), h = yearTable(s, V); if (yt._h !== h) { yt.innerHTML = h; yt._h = h; } });
   }
   function nowLine(s) {
     const n = s.t.length - 1; if (n < 0) return '';
@@ -2517,6 +2711,15 @@ class Renderer {
       c.beginPath(); c.moveTo(X(t[0]), Y(y[0])); for (let i = step; i < n; i += step) c.lineTo(X(t[i]), Y(y[i])); c.lineTo(X(t[n - 1]), Y(y[n - 1]));
       c.strokeStyle = V[3]; c.lineWidth = 1.6 * dpr; c.lineJoin = 'round'; c.stroke();
       c.lineTo(X(t[n - 1]), pt + ch); c.lineTo(X(t[0]), pt + ch); c.closePath(); c.fillStyle = grd; c.fill();
+    }
+    // this year's high and low so far
+    const yy = s.yr[V[0]] && s.yr[V[0]][yearOf(S.sim.days)];
+    if (yy && V[0] !== 'R') {
+      c.setLineDash([3 * dpr, 3 * dpr]); c.lineWidth = 1;
+      for (const [val, col] of [[yy.hi, 'rgba(255,130,110,.7)'], ...(V[0] === 'W' || V[0] === 'C' ? [] : [[yy.lo, 'rgba(120,180,255,.7)']])]) {
+        if (val < lo || val > hi) continue; c.strokeStyle = col; c.beginPath(); c.moveTo(pl, Y(val)); c.lineTo(W - pr, Y(val)); c.stroke();
+      }
+      c.setLineDash([]);
     }
     c.fillStyle = '#fff'; c.beginPath(); c.arc(X(t[n - 1]), Y(y[n - 1]), 2.6 * dpr, 0, 7); c.fill();
   }
@@ -2654,7 +2857,7 @@ class Renderer {
   S.setSpeed = setSpeed; $('#speedbar').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s)); setSpeed(2);
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
   $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
-  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); } };
+  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; s.yr = {}; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); } };
   $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-p button[data-v="' + S.partDensity + '"]')?.classList.add('on');
   $('#exag').dispatchEvent(new Event('input'));
   $('#fs').onclick = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else { try { const r = (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); if (r && r.catch) r.catch(() => {}); } catch (e) {} } };
@@ -3013,7 +3216,7 @@ class Renderer {
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
     placeHL(); placePins();
-    if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); }
+    if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); if (SV.id) renderSV(); }
     // dynamic render resolution: keep the frame rate up on slow GPUs
     if (now - (S.rsT || 0) > 1500) {          // (fpsAvg is the mean frame time in ms)
       S.rsT = now; const pf = rend.pFrac || 1;

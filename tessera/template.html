@@ -20,6 +20,17 @@
   <div id="news" class="g sheet"><h4>Planet news</h4><div id="news-list"></div></div>
   <div id="marker"></div>
   <div id="probe" class="g" hidden><button id="pb-close">×</button><div id="pb-title"></div><div id="pb-loc"></div><div id="pb-rows"></div><button id="pb-st" class="btn">📍 Make this a weather station</button></div>
+  <div id="stv" hidden>
+    <div class="stv-top"><button id="stv-x" aria-label="Back">←</button><div class="stv-t"><b id="stv-name"></b><span id="stv-loc"></span></div><button id="stv-fly" title="Show on the globe">🌍</button></div>
+    <div class="seg" id="stv-var"></div>
+    <div class="stv-cmp"><label class="a">A<select id="stv-a"></select></label><span>vs</span><label class="b">B<select id="stv-b"></select></label></div>
+    <div class="stv-pre"><button data-p="hc">🥶 Coldest vs hottest 🔥</button><button data-p="tl">This year vs last</button></div>
+    <canvas id="stv-cv"></canvas>
+    <div id="stv-stats"></div>
+    <h4>All years</h4>
+    <div id="stv-years"></div>
+    <p class="stv-hint">Tap any two years to compare them. “Coldest” and “hottest” go by the year’s mean air temperature.</p>
+  </div>
   <div id="stations" class="g sheet"><h4>Weather stations</h4><div class="seg" id="st-var"></div><div id="st-list"></div></div>
   <div id="panel" class="g sheet">
     <h4>Layers</h4>
