@@ -9,9 +9,9 @@
   gl.getExtension('EXT_float_blend'); gl.getExtension('OES_texture_float_linear');
 
   const S = {
-    L: +(new URLSearchParams(location.search).get('L') || (coarse ? 5 : 6)), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
+    L: +(new URLSearchParams(location.search).get('L') || 5), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
     cam: { lat: 0.42, lon: 2.4, dist: 3.9, vlat: 0, vlon: 0, auto: true }, world: null, sim: null, rend: null, ready: false,
-    probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: coarse ? 0.4 : 1, rscale: 1,
+    probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: 1, rscale: 1,
   };
   const rend = S.rend = new Renderer(gl, canvas);
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], MD = [31,28,31,30,31,30,31,31,30,31,30,31];
@@ -73,7 +73,7 @@
     $('#boot').style.display = 'none';
     S.ready = true; S.fcount = 3; resetEvents(); S.scanT = 0; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
     S.raf = requestAnimationFrame(frame);
-    if (!S.hinted) { S.hinted = true; setTimeout(() => toast('Drag to spin · pinch to zoom · tap any spot for its weather. Storms and records appear in the news bar below.', 8000), 600); }
+    if (!S.hinted) { S.hinted = true; setTimeout(() => toast('Drag to spin · pinch to zoom · tap any spot for its weather. Big events show up in the news bar below.', 8000), 600); }
   }
 
   /* ── camera / input ── */
@@ -169,22 +169,23 @@
 
   /* ── views (each picks its own layers) ── */
   const VIEWS = [
-    { m: 0, name: 'Earth',        on: ['clouds', 'winds', 'storms'] },
-    { m: 1, name: 'Temperature',  on: ['fronts', 'winds', 'storms'] },
-    { m: 2, name: 'Pressure',     on: ['fronts', 'winds', 'hl', 'storms'] },
-    { m: 5, name: 'Rain',         on: ['fronts', 'winds', 'storms'] },
-    { m: 6, name: 'Jet stream',   on: ['jet', 'winds', 'storms'] },
-    { m: 7, name: 'Polar vortex', on: ['jet', 'storms'], pole: true },
+    { m: 0, name: 'Earth',        on: ['clouds', 'winds'] },
+    { m: 4, name: 'Wind',         on: ['winds'] },
+    { m: 1, name: 'Temperature',  on: ['fronts', 'winds', ] },
+    { m: 2, name: 'Pressure',     on: ['fronts', 'winds', 'hl', ] },
+    { m: 5, name: 'Rain',         on: ['fronts', 'winds', ] },
+    { m: 6, name: 'Jet stream',   on: ['jet', 'winds', ] },
+    { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
   ];
-  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows'], ['storms', 'Storm names']];
+  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
   const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate.',
     1: 'Air temperature near the ground. Fronts mark where warm and cold air collide.',
-    2: 'Sea-level pressure. Storms (L) bring wind and rain; highs (H) bring calm, clear skies.',
-    5: 'Rain and snowfall. The tropical rain belt follows the sun; storms trail rain along their fronts.',
-    6: 'Wind speed ~8 km up. The bright ribbons are the jet streams that steer the storms.',
+    4: 'Wind speed near the ground. The streaks show where the air is going.',
+    2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
+    5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
+    6: 'Wind speed ~8 km up. The bright ribbons are the jet streams, meandering around the planet.',
     7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex.' };
   const modeBox = $('#modes'), layBox = $('#layers');
-  rend.opt.storms = true;
   VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
   LAYERS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { rend.opt[k] = !rend.opt[k]; syncChips(); }; layBox.appendChild(b); });
   function syncChips() {
@@ -215,7 +216,6 @@
   const toggleSheet = id => { closeSheets(id); $(id).classList.toggle('open'); };
   $('#gear').onclick = () => toggleSheet('#panel');
   const seg = (id, cb) => { const el = $(id); el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); }); };
-  seg('#seg-q', v => { S.L = +v; closeSheets(); load(); });
   seg('#seg-y', v => { S.yearDays = +v; if (S.sim) { S.sim.opt.yearDays = S.yearDays; } });
   seg('#seg-p', v => { S.partDensity = +v; if (S.ready) { rend.initParticles(Math.round(256 * 128 * S.partDensity)); } });
   const setSpeed = v => { S.speed = v; S.paused = v === 0; $('#speedbar').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.s === v)); };
@@ -223,7 +223,7 @@
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
   $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
   $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); closeSheets(); } };
-  $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-q button[data-v="' + S.L + '"]')?.classList.add('on'); $('#seg-p button[data-v="' + S.partDensity + '"]')?.classList.add('on');
+  $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-p button[data-v="' + S.partDensity + '"]')?.classList.add('on');
   $('#exag').dispatchEvent(new Event('input'));
   $('#fs').onclick = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else { try { const r = (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); if (r && r.catch) r.catch(() => {}); } catch (e) {} } };
   const goTo = (lat, lon, dist) => { cam.auto = false; cam.goto = { lat, lon, dist }; $('#lock').classList.remove('on'); };
@@ -237,19 +237,19 @@
 
   /* ── explore (guided scenes) ── */
   const SCENES = [
-    { t: 'Follow the strongest storm', d: 'Fly to the deepest low on the planet right now.', run: () => { const s = deepestStorm(); if (!s) { toast('No storm deep enough yet — speed up time and try again.', 4000); return; } setView(2); goTo(s.lat, s.lon, 2.2); toast((s.name ? s.kind + ' ' + s.name : 'This low') + ': ' + Math.round(s.p) + ' hPa. Watch the winds spiral in and the fronts trail behind it.', 7000); } },
-    { t: 'Polar vortex & jet stream', d: 'The cold, spinning cap over the winter pole and the jet circling it.', run: () => { setView(5); goTo(winterPole(), cam.lon, 2.7); toast(DESC[7], 7000); } },
-    { t: 'Fronts and the storm track', d: 'Where warm and cold air collide: cold fronts blue, warm fronts red.', run: () => { setView(1); goTo(winterPole() * 0.62, cam.lon, 2.6); toast('Blue lines are cold fronts pushing into warm air; red are warm fronts. Storms ride along them.', 7000); } },
-    { t: 'The tropical rain belt', d: 'Watch the rain band drift north and south with the seasons.', run: () => { setView(3); goTo(0.05, cam.lon, 3.0); setSpeed(8); toast('Rain follows the sun: the belt moves toward the summer hemisphere.', 7000); } },
+    { t: 'Trade winds & westerlies', d: 'The planet’s steady wind belts: easterly trades near the equator, westerlies further out.', run: () => { setView(1); goTo(0.35, cam.lon, 3.0); toast('Trade winds blow from the east toward the equator; the westerlies sweep the mid-latitudes, waving as weather systems pass.', 8000); } },
+    { t: 'Polar vortex & jet stream', d: 'The cold, spinning cap over the winter pole and the jet circling it.', run: () => { setView(6); goTo(winterPole(), cam.lon, 2.7); toast(DESC[7], 7000); } },
+    { t: 'Fronts and the storm track', d: 'Where warm and cold air collide: cold fronts blue, warm fronts red.', run: () => { setView(2); goTo(winterPole() * 0.62, cam.lon, 2.6); toast('Blue lines are cold fronts pushing into warm air; red are warm fronts. Weather systems ride along them.', 7000); } },
+    { t: 'The tropical rain belt', d: 'Watch the rain band drift north and south with the seasons.', run: () => { setView(4); goTo(0.05, cam.lon, 3.0); setSpeed(8); toast('Rain follows the sun: the belt moves toward the summer hemisphere.', 7000); } },
     { t: 'A year in fast-forward', d: 'Snow, sea ice and vegetation breathing with the seasons.', run: () => { setView(0); goTo(0.5, cam.lon, 3.4); setSpeed(8); cam.auto = true; $('#lock').classList.add('on'); toast('Watch the snow line and sea ice advance and retreat as the year turns.', 7000); } },
-    { t: 'Make your own storm', d: 'Paint a low-pressure centre over the ocean and watch it spin up.', run: () => { setView(2); setTool('storm'); toast('Drag over the ocean to paint a low. Let go and watch the winds wrap around it.', 7000); } },
+    { t: 'Paint your own weather', d: 'Drop a big low or high onto the map and watch the winds react.', run: () => { setView(3); setTool('storm'); toast('Drag to paint a low. Let go and watch the winds swing around it.', 7000); } },
   ];
   $('#tour-list').innerHTML = SCENES.map((c, i) => '<button class="tcard" data-i="' + i + '"><b>' + c.t + '</b><span>' + c.d + '</span></button>').join('');
   $('#tour-list').onclick = e => { const b = e.target.closest('.tcard'); if (!b || !S.ready) return; closeSheets(); if (S.paused) setSpeed(2); setTool('look'); SCENES[+b.dataset.i].run(); };
   $('#tourbtn').onclick = () => toggleSheet('#tour');
 
   /* ── weather brush ── */
-  const TOOLS = [['look', '✕ Done'], ['storm', '🌀 Storm'], ['high', '☀ High'], ['heat', '🔥 Heat'], ['cold', '❄ Cold'], ['wet', '💧 Moisture']];
+  const TOOLS = [['look', '✕ Done'], ['storm', '🌀 Low'], ['high', '☀ High'], ['heat', '🔥 Heat'], ['cold', '❄ Cold'], ['wet', '💧 Moisture']];
   const TOOLVAL = { heat: [0.35, 0, 0], cold: [-0.35, 0, 0], wet: [0, 0.6, 0], storm: [0, 0, -0.0022], high: [0, 0, 0.0022] };
   const toolBox = $('#tools');
   TOOLS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.k = k; b.onclick = () => setTool(k); toolBox.appendChild(b); });
@@ -261,7 +261,7 @@
   }
   $('#brush').onclick = () => { closeSheets(); if (S.tool !== 'look') setTool('look'); else { setTool('storm'); toast('Drag on the globe to paint weather · two fingers to move the camera', 4500); } };
   const ring = document.createElement('div'); ring.id = 'brushring'; $('#hud').appendChild(ring);
-  const brushRad = () => 0.055 + 0.03 * (cam.dist - 1);
+  const brushRad = () => 0.11 + 0.04 * (cam.dist - 1);
   function showRing(cx, cy) {
     const r = canvas.getBoundingClientRect(), pxR = brushRad() * r.height / (2 * Math.tan(rend.fov / 2) * Math.max(cam.dist - 1, 0.15));
     ring.style.display = 'block'; ring.style.left = (cx - r.left) + 'px'; ring.style.top = (cy - r.top) + 'px'; ring.style.width = ring.style.height = (2 * pxR) + 'px';
@@ -276,12 +276,11 @@
     if (S.paused) { S.sim.step(); S.sim.diag(); rend.colorPass(); }
   }
 
-  /* ── events: storm tracking, records, seasons ── */
-  const NAMES = 'Ava Bram Cleo Dax Esme Finn Gaia Hugo Iris Jonah Kira Leo Mira Nico Opal Pax Quinn Rhea Soren Tess Uma Vito Wren Xavi Yara Zane'.split(' ');
+  /* ── events: records, seasons, ice, snow, polar vortex ── */
   const D2R = Math.PI / 180, unit = (lat, lon) => [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
   let EV, hlList = [];
-  function resetEvents() { EV = { storms: [], nid: 0, rec: { hot: 41, cold: -44, jet: 82, rain: 45 }, cool: {}, news: [], season: null, scanDay: -1, highs: [] }; hlList = []; renderNews(); $('#ticker').classList.remove('show'); }
+  function resetEvents() { EV = { rec: { hot: 40, cold: -45, jet: 70 }, cool: {}, news: [], season: null, scanDay: -1, trend: {} }; hlList = []; renderNews(); $('#ticker').classList.remove('show'); }
   const where = (lat, lon, land) => Math.abs(lat / D2R).toFixed(0) + '°' + (lat >= 0 ? 'N' : 'S') + ' ' + Math.abs(lon / D2R).toFixed(0) + '°' + (lon >= 0 ? 'E' : 'W') + (land === undefined ? '' : land ? ', inland' : ', at sea');
   function post(icon, text, lat, lon, big) {
     const ev = { icon, text, lat, lon, day: S.sim.days }; EV.news.unshift(ev); if (EV.news.length > 30) EV.news.pop();
@@ -291,89 +290,77 @@
   }
   function renderNews() {
     const L = $('#news-list'); if (!L || !EV) return;
-    L.innerHTML = EV.news.length ? EV.news.map((e, i) => '<button class="tcard" data-i="' + i + '"><b>' + e.icon + ' ' + e.text + '</b><span>Day ' + e.day.toFixed(1) + (e.lat !== undefined ? ' · ' + where(e.lat, e.lon) + ' · tap to fly there' : '') + '</span></button>').join('') : '<p class="empty">Nothing yet — storms, records and seasons will show up here.</p>';
+    L.innerHTML = EV.news.length ? EV.news.map((e, i) => '<button class="tcard" data-i="' + i + '"><b>' + e.icon + ' ' + e.text + '</b><span>Day ' + e.day.toFixed(1) + (e.lat !== undefined ? (e.lon !== undefined ? ' · ' + where(e.lat, e.lon) : '') + ' · tap to look' : '') + '</span></button>').join('') : '<p class="empty">Nothing yet — seasons, records, sea ice, snow and the polar vortex will show up here.</p>';
   }
-  function flyToEvent(e) { if (!e || e.lat === undefined) return; goTo(e.lat, e.lon, 2.3); S.focus = { p: unit(e.lat, e.lon), t: performance.now() }; }
+  function flyToEvent(e) { if (!e || e.lat === undefined) return; const lon = e.lon === undefined ? cam.lon : e.lon; goTo(e.lat, lon, e.lon === undefined ? 3.0 : 2.4); if (e.lon !== undefined) S.focus = { p: unit(e.lat, lon), t: performance.now() }; }
   $('#tk-text').onclick = $('#tk-icon').onclick = () => flyToEvent(EV.news[0]);
   $('#newsbtn').onclick = () => toggleSheet('#news');
   $('#news-list').onclick = e => { const b = e.target.closest('.tcard'); if (!b) return; closeSheets(); flyToEvent(EV.news[+b.dataset.i]); };
-  function deepestStorm() { let best = null; for (const s of EV.storms) if (!best || s.p < best.p) best = s; return best && best.p < 1004 ? best : null; }
   function cooled(k, days) { const t = EV.cool[k]; if (t !== undefined && S.sim.days - t < days) return false; EV.cool[k] = S.sim.days; return true; }
 
   function scanEvents() {
     const sim = S.sim, day = sim.days, { a, b, GW, GH } = rend.sample();
-    const val = j => a[j * 4];
+    const latOf = j => ((j + .5) / GH - .5) * Math.PI, lonOf = i => ((i + .5) / GW - .5) * 2 * Math.PI;
+    // big highs and lows (wide search window: only planetary-scale systems)
     const lows = [], highs = [];
-    for (let j = 3; j < GH - 3; j++) {
-      const lat = ((j + .5) / GH - .5) * Math.PI; if (Math.abs(lat) > 1.36) continue;
-      const rx = Math.min(GW / 2 - 1, Math.round(4 / Math.max(Math.cos(lat), 0.25)));
+    for (let j = 4; j < GH - 4; j++) {
+      const lat = latOf(j); if (Math.abs(lat) > 1.3) continue;
+      const rx = Math.min(GW / 2 - 1, Math.round(7 / Math.max(Math.cos(lat), 0.3)));
       for (let i = 0; i < GW; i++) {
-        const v = val(j * GW + i); if (v > 1003 && v < 1019) continue;
-        let mx = true, mn = true, wmax = 0;
-        for (let dj = -4; dj <= 4 && (mx || mn); dj++) { const jj = j + dj; if (jj < 0 || jj >= GH) continue;
-          for (let di = -rx; di <= rx; di++) { const k = jj * GW + (i + di + GW) % GW, w = val(k); if (w > v) mx = false; if (w < v) mn = false; if (Math.abs(dj) <= 3 && Math.abs(di) <= 3) wmax = Math.max(wmax, a[k * 4 + 2]); if (!mx && !mn) break; } }
-        const lon = ((i + .5) / GW - .5) * 2 * Math.PI, land = b[(j * GW + i) * 4 + 1] > 0;
-        if (mn && v <= 1003) lows.push({ p: v, lat, lon, u: unit(lat, lon), w: wmax, land });
-        else if (mx && v >= 1019) highs.push({ p: v, lat, lon, u: unit(lat, lon) });
+        const v = a[(j * GW + i) * 4]; if (v > 1005 && v < 1019) continue;
+        let mx = true, mn = true;
+        for (let dj = -6; dj <= 6 && (mx || mn); dj++) { const jj = j + dj; if (jj < 0 || jj >= GH) continue;
+          for (let di = -rx; di <= rx; di++) { const w = a[(jj * GW + (i + di + GW) % GW) * 4]; if (w > v) mx = false; if (w < v) mn = false; if (!mx && !mn) break; } }
+        if (mn && v <= 1005) lows.push({ p: v, u: unit(lat, lonOf(i)) }); else if (mx && v >= 1019) highs.push({ p: v, u: unit(lat, lonOf(i)) });
       }
     }
-    // track lows → named storms
-    const used = new Set();
-    for (const s of EV.storms) {
-      let bi = -1, bd = Math.cos(9 * D2R);
-      lows.forEach((l, k) => { if (!used.has(k)) { const d = dot(l.u, s.u); if (d > bd) { bd = d; bi = k; } } });
-      if (bi >= 0) { const l = lows[bi]; used.add(bi); Object.assign(s, { p: l.p, lat: l.lat, lon: l.lon, u: l.u, w: l.w, land: l.land, miss: 0 }); s.seen++; s.hist.push([day, l.p]); s.minP = Math.min(s.minP, l.p); }
-      else s.miss++;
+    hlList = [];
+    if (rend.opt.hl) {
+      const pick = (arr, k) => arr.sort((x, y) => k === 'H' ? y.p - x.p : x.p - y.p).forEach(o => { if (hlList.length < 12 && hlList.every(q => dot(q.p, o.u) < 0.85)) hlList.push({ k, v: o.p, p: o.u }); });
+      pick(lows, 'L'); pick(highs, 'H');
     }
-    lows.forEach((l, k) => { if (!used.has(k)) EV.storms.push({ ...l, born: day, seen: 1, miss: 0, hist: [[day, l.p]], minP: l.p, tropical: Math.abs(l.lat) < 25 * D2R, lvl: 0 }); });
-    EV.storms = EV.storms.filter(s => {
-      if (s.miss <= 2) return true;
-      if (s.name && s.minP < 985 && day - s.born > 1.5) post('🌫', s.kind + ' ' + s.name + ' fades after ' + (day - s.born).toFixed(1) + ' days (lowest ' + Math.round(s.minP) + ' hPa)', s.lat, s.lon);
-      return false;
-    });
-    const quiet = day < 2;
-    for (const s of EV.storms) {
-      if (s.miss) continue;
-      if (!s.name && s.p < 993 && s.seen >= 3 && EV.storms.filter(o => o.name && !o.miss).length < 8) {
-        s.name = NAMES[EV.nid++ % NAMES.length]; s.kind = s.tropical ? 'Tropical storm' : 'Storm';
-        if (!quiet) post('🌀', s.kind + ' ' + s.name + ' forms ' + where(s.lat, s.lon, s.land) + ' · ' + Math.round(s.p) + ' hPa', s.lat, s.lon);
-      }
-      if (!s.name) continue;
-      const lv = s.p < 965 ? 3 : s.p < 975 ? 2 : s.p < 985 ? 1 : 0;
-      if (lv > s.lvl) { s.lvl = lv; if (!quiet) post('📉', s.name + ' deepens to ' + Math.round(s.p) + ' hPa' + (s.w > 18 ? ', winds ' + Math.round(s.w) + ' m/s' : ''), s.lat, s.lon); }
-      if (!s.bomb) { const old = s.hist.find(h => day - h[0] <= 1.05 && day - h[0] >= 0.8); if (old && s.p - old[1] <= -14) { s.bomb = true; s.kind = 'Bomb cyclone'; post('💥', s.name + ' bombs out: ' + Math.round(s.p - old[1]) + ' hPa in 24 h', s.lat, s.lon); } }
-      if (s.tropical && !s.hurr && s.w >= 30 && s.p < 986 && Math.abs(s.lat) < 32 * D2R) { s.hurr = true; s.kind = 'Hurricane'; post('🌀', s.name + ' becomes a hurricane · ' + Math.round(s.w) + ' m/s winds', s.lat, s.lon); }
-      if (s.hist.length > 40) s.hist.shift();
-    }
-    EV.highs = highs;
-    // extremes
-    if (day > 2.5) {
-      let hot = { v: -99 }, cold = { v: 99 }, jet = { v: 0 }, rain = { v: 0 }, bliz = { v: 0 };
-      for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
-        const k = (j * GW + i) * 4, land = b[k + 1] > 0, T = a[k + 1], pr = a[k + 3];
-        const lat = ((j + .5) / GH - .5) * Math.PI, lon = ((i + .5) / GW - .5) * 2 * Math.PI;
+    if (day < 2) { EV.season = null; }
+    // planetary diagnostics
+    let snowN = 0, landN = 0, iceN = 0, iceS = 0, ocN = 0, ocS = 0, rainW = 0, rainLat = 0, vxN = 0, vnN = 0, vxS = 0, vnS = 0;
+    let hot = { v: -99 }, cold = { v: 99 }, jet = { v: 0 };
+    for (let j = 0; j < GH; j++) {
+      const lat = latOf(j), cw = Math.cos(lat);
+      for (let i = 0; i < GW; i++) {
+        const k = (j * GW + i) * 4, land = b[k + 1] > 0, T = a[k + 1], pr = a[k + 3], lon = lonOf(i);
+        if (land && lat > 0.35) { landN += cw; if (b[k + 2] > 10) snowN += cw; }
+        if (!land && lat > 0.6) { ocN += cw; if (T < -6) iceN += cw; }
+        if (!land && lat < -0.6) { ocS += cw; if (T < -6) iceS += cw; }
+        if (Math.abs(lat) < 0.45) { rainW += pr * cw; rainLat += pr * cw * lat; }
+        if (lat > 0.96 && lat < 1.22) { vxN += b[k] * cw; vnN += cw; } if (lat < -0.96 && lat > -1.22) { vxS += b[k] * cw; vnS += cw; }
         if (land && T > hot.v) hot = { v: T, lat, lon }; if (land && T < cold.v) cold = { v: T, lat, lon };
         if (b[k] > jet.v && Math.abs(lat) < 1.3) jet = { v: b[k], lat, lon };
-        if (pr > rain.v) rain = { v: pr, lat, lon, land };
-        if (land && T < -1 && pr > bliz.v) bliz = { v: pr, lat, lon };
       }
-      if (hot.v > EV.rec.hot && cooled('hot', 1.5)) { EV.rec.hot = hot.v + 0.5; post('🔥', 'Heat record: ' + hot.v.toFixed(1) + ' °C ' + where(hot.lat, hot.lon), hot.lat, hot.lon); }
-      if (cold.v < EV.rec.cold && cooled('cold', 1.5)) { EV.rec.cold = cold.v - 0.5; post('🥶', 'Cold record: ' + cold.v.toFixed(1) + ' °C ' + where(cold.lat, cold.lon), cold.lat, cold.lon); }
-      if (jet.v > EV.rec.jet && cooled('jet', 3)) { EV.rec.jet = jet.v + 4; post('💨', 'Jet stream roars at ' + Math.round(jet.v) + ' m/s (' + Math.round(jet.v * 3.6) + ' km/h) ' + where(jet.lat, jet.lon), jet.lat, jet.lon); }
-      if (rain.v > EV.rec.rain && cooled('rain', 2.5)) { EV.rec.rain = Math.max(EV.rec.rain, rain.v * 0.9); post('⛈', 'Torrential rain: ' + Math.round(rain.v) + ' mm/day ' + where(rain.lat, rain.lon, rain.land), rain.lat, rain.lon); }
-      if (bliz.v > 7 && cooled('bliz', 3)) post('❄️', 'Blizzard: ' + Math.round(bliz.v) + ' mm/day of snow ' + where(bliz.lat, bliz.lon), bliz.lat, bliz.lon);
+    }
+    const M = { snow: snowN / Math.max(landN, 1e-6), iceN: iceN / Math.max(ocN, 1e-6), iceS: iceS / Math.max(ocS, 1e-6), itcz: rainLat / Math.max(rainW, 1e-6) / D2R, vN: vxN / Math.max(vnN, 1e-6), vS: vxS / Math.max(vnS, 1e-6) };
+    const pct = x => Math.round(x * 100) + '%';
+    if (day > 4) {
+      if (hot.v > EV.rec.hot && cooled('hot', 6)) { EV.rec.hot = hot.v + 1; post('🔥', 'Heat record: ' + hot.v.toFixed(1) + ' °C at ' + where(hot.lat, hot.lon), hot.lat, hot.lon); }
+      if (cold.v < EV.rec.cold && cooled('cold', 6)) { EV.rec.cold = cold.v - 1; post('🥶', 'Cold record: ' + cold.v.toFixed(1) + ' °C at ' + where(cold.lat, cold.lon), cold.lat, cold.lon); }
+      if (jet.v > EV.rec.jet && cooled('jet', 8)) { EV.rec.jet = jet.v + 5; post('💨', 'Jet stream peaks at ' + Math.round(jet.v) + ' m/s (' + Math.round(jet.v * 3.6) + ' km/h) near ' + where(jet.lat, jet.lon), jet.lat, jet.lon); }
+      // turning points of slow planetary quantities
+      const turn = (key, v, minSwing, upMsg, downMsg, lat) => {
+        const t = EV.trend[key] || (EV.trend[key] = { hi: v, lo: v, dir: 0 });
+        if (v > t.hi) t.hi = v; if (v < t.lo) t.lo = v;
+        if (t.dir >= 0 && v < t.hi - minSwing) { if (t.dir === 1 && upMsg) post(upMsg[0], upMsg[1](t.hi), lat); t.dir = -1; t.lo = v; }
+        else if (t.dir <= 0 && v > t.lo + minSwing) { if (t.dir === -1 && downMsg) post(downMsg[0], downMsg[1](t.lo), lat); t.dir = 1; t.hi = v; }
+      };
+      turn('snow', M.snow, 0.06, ['❄️', v => 'Northern snow cover peaks: ' + pct(v) + ' of the land'], ['🌱', v => 'Northern snow cover bottoms out at ' + pct(v) + ' — the melt is over'], 1.0);
+      turn('iceN', M.iceN, 0.08, ['🧊', v => 'Arctic sea ice reaches its maximum: ' + pct(v) + ' of the polar ocean'], ['🌊', v => 'Arctic sea ice hits its minimum: ' + pct(v)], 1.35);
+      turn('iceS', M.iceS, 0.08, ['🧊', v => 'Antarctic sea ice reaches its maximum: ' + pct(v) + ' of the southern ocean'], ['🌊', v => 'Antarctic sea ice hits its minimum: ' + pct(v)], -1.15);
+      turn('vN', M.vN, 4, ['🌀', v => 'Northern polar vortex at full strength: ' + Math.round(v) + ' m/s winds circle the pole'], null, 1.35);
+      turn('vS', M.vS, 4, ['🌀', v => 'Southern polar vortex at full strength: ' + Math.round(v) + ' m/s winds circle the pole'], null, -1.35);
+      if (EV.itcz !== undefined && Math.sign(M.itcz) !== Math.sign(EV.itcz) && Math.abs(M.itcz) > 0.8 && cooled('itcz', 10)) post('🌧', 'The tropical rain belt crosses the equator, heading ' + (M.itcz > 0 ? 'north' : 'south'), 0.02);
+      if (Math.abs(M.itcz) > 0.8) EV.itcz = M.itcz;
     }
     // seasons
     const ph = ((day / S.yearDays + sim.opt.startPhase) % 1 + 1) % 1, q = Math.floor(((ph - 0.75 + 1) % 1) * 4 + 1e-6);
-    if (EV.season !== null && q !== EV.season) post(['❄️', '🌱', '☀️', '🍂'][q], ['Northern winter begins — the north pole slips into polar night', 'Spring equinox — day and night are equal everywhere', 'Northern summer solstice — the sun stands over the northern tropic', 'Autumn equinox — the north heads toward winter'][q]);
-    EV.season = q;
-    // labels for the globe
-    hlList = [];
-    for (const s of EV.storms) if (s.name && !s.miss) hlList.push({ k: 'S', v: s.p, p: s.u, name: s.name, hurr: s.hurr });
-    if (rend.opt.hl) {
-      const pick = (arr, k) => arr.sort((x, y) => k === 'H' ? y.p - x.p : x.p - y.p).forEach(o => { if (hlList.length < 18 && hlList.every(q2 => dot(q2.p, o.u) < 0.93)) hlList.push({ k, v: o.p, p: o.u }); });
-      pick(lows.slice(), 'L'); pick(highs, 'H');
-    }
+    if (EV.season !== null && q !== EV.season) post(['❄️', '🌱', '☀️', '🍂'][q], ['Northern winter solstice — the north pole is in polar night', 'Spring equinox — day and night are equal everywhere', 'Northern summer solstice — the sun stands over the northern tropic', 'Autumn equinox — the north turns toward winter'][q]);
+    EV.season = q; EV.M = M;
   }
   const hlEls = []; for (let i = 0; i < 18; i++) { const d = document.createElement('div'); d.className = 'hl'; d.style.display = 'none'; $('#hud').appendChild(d); hlEls.push(d); }
   function project(p, r) {
@@ -383,9 +370,9 @@
   }
   function placeHL() {
     hlEls.forEach((el, i) => {
-      const o = S.ready ? hlList[i] : null; if (!o || (o.k === 'S' && !rend.opt.storms)) { el.style.display = 'none'; return; }
+      const o = S.ready ? hlList[i] : null; if (!o) { el.style.display = 'none'; return; }
       const q = project(o.p, 1.03); if (!q.vis) { el.style.display = 'none'; return; }
-      const cls = 'hl ' + o.k + (o.hurr ? ' hurr' : ''), html = o.k === 'S' ? '🌀 ' + o.name + '<small>' + Math.round(o.v) + '</small>' : o.k + '<small>' + Math.round(o.v) + '</small>';
+      const cls = 'hl ' + o.k, html = o.k + '<small>' + Math.round(o.v) + '</small>';
       if (el.className !== cls) el.className = cls; if (el._h !== html) { el.innerHTML = html; el._h = html; }
       el.style.display = 'block'; el.style.left = q.x + '%'; el.style.top = q.y + '%';
     });

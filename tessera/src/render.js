@@ -29,7 +29,7 @@ const MODES = [
   { id: 1, name: 'Temperature', fld: 1, ci: 5,   unit: '°C', lo: -40, hi: 40, stops: ['#2b1b8f', '#2f7bd6', '#35c9a3', '#c8e043', '#f2a22d', '#c8301d'] },
   { id: 2, name: 'Pressure',    fld: 2, ci: 4,   unit: 'hPa', lo: 982, hi: 1038, stops: ['#2947cc', '#73b3eb', '#ede9e3', '#f29e4d', '#c72429'] },
   { id: 3, name: 'Humidity',    fld: 3, ci: 0.1, unit: 'RH', lo: 0, hi: 1, stops: ['#805c33', '#ccb880', '#c7e6e0', '#3394cc', '#0f238c'] },
-  { id: 4, name: 'Wind',        fld: 4, ci: 4,   unit: 'm/s', lo: 0, hi: 22, stops: ['#0d1438', '#1a59b3', '#26bfa6', '#f2e04d', '#ff8cb3'] },
+  { id: 4, name: 'Wind',        fld: 4, ci: 4,   unit: 'm/s', lo: 0, hi: 15, stops: ['#0d1438', '#1a59b3', '#26bfa6', '#f2e04d', '#ff8cb3'] },
   { id: 5, name: 'Rain',        fld: 5, ci: 2,   unit: 'mm/d', lo: 0, hi: 16, stops: ['#12171f', '#194d94', '#1ab8d1', '#edf261', '#ff59d9'] },
   { id: 6, name: 'Jet stream',   fld: 6, ci: 10,  unit: 'm/s', lo: 0, hi: 75, stops: ['#0a0f33', '#264dbf', '#33ccd1', '#ffe659', '#ff59a6'] },
   { id: 7, name: 'Polar vortex',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
@@ -141,7 +141,7 @@ class Renderer {
         P.pdraw.use().set({ uVP: this.VP, uCam: this.eye, tP: set.P[set.c], tV: set.V[set.c], uR: R, uTrail: trail, uPx: px, uPxScale: pxScale, uJet: jet });
         gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nPart);
       };
-      drawSet(this.parts[0], 1.0185, 10000, 0.75 * (this.dpr || 1), 0);
+      drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
       if (o.jet) drawSet(this.parts[1], 1.0445, 9000, 1.1 * (this.dpr || 1), 1);
     }
     // atmosphere rim

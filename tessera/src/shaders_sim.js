@@ -267,7 +267,10 @@ void main(){
   if(land){
     float evmm = dEv*5.1;
     soiln = soil + (pmm*(Tg > 273.15 ? 1.0 : 0.0) - evmm*1.0)/260.0;
-    float melt = Tg > 273.15 ? min(snow, (Tg-273.15)*uDt/86400.0*7.0) : 0.0;
+    // melt is driven by the energy the bare ground would receive (sun + warm air), not by the 0 °C snow surface itself
+    float Tbare = tgBase(qn*0.78*(1.0-0.5*cfr)/0.76) - 6.5e-3*elev;
+    float meltPot = max(Tbare - 271.0, 0.0)*4.0 + max(T1 - 14.0 - 271.0, 0.0)*3.0;     // mm/day
+    float melt = min(snow, meltPot*uDt/86400.0);
     soiln += melt/260.0;
     snown = snow - melt + (Tg <= 273.15 ? pmm : 0.0);
     // evaporation/sublimation off snow-free soil only; slow runoff when saturated
@@ -280,14 +283,23 @@ void main(){
   oA = vec4(T1, T3, X, q);
   oS = vec4(Tgn, cl, soiln, snown);
   oR = vec4(prate, sig, conv, dEv*5.1*86400.0/uDt);
-  oRD = vec4(dyn1, dyn3, 0.0, 0.0);
+  oRD = vec4(dyn1, dyn3, D1, D3);
 }`;
 
 /* ── pass 2: momentum (backward step: uses the already updated T and pressure) ── */
 const GLSL_MOM = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tC;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tRD;
 uniform isampler2D tNbr;
-uniform float uDt, uKV, uOro, uFric, uFricU;
+uniform float uDt, uKV, uOro, uFric, uFricU, uKD, uUz, uSD, uNB;
+uniform sampler2D tZon;
+// climatological zonal-mean winds (m/s): trades, westerlies, polar easterlies; jet aloft. Shifts with the season.
+vec2 uTarget(float latd, float sD){
+  float L = latd - 7.0*sD/0.398, aL = abs(L);
+  float win = 1.0 + 0.3*clamp(-sign(latd)*sD/0.398, -1.0, 1.0);
+  float u1 = -10.0*exp(-pow((aL-13.0)/10.0, 2.0)) + 8.0*win*exp(-pow((aL-47.0)/11.0, 2.0)) - 3.5*exp(-pow((aL-73.0)/8.0, 2.0));
+  float u3 = 30.0*win*exp(-pow((aL-40.0)/13.0, 2.0)) + 10.0*win*exp(-pow((aL-62.0)/9.0, 2.0)) - 4.0*exp(-pow(L/12.0, 2.0));
+  return vec2(u1, u3);
+}
 layout(location=0) out vec4 oB; layout(location=1) out vec4 oC;
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
@@ -324,6 +336,23 @@ void main(){
   float th = 2.0*OM*p.z*uDt, ct = cos(th), st = sin(th);
   V1n = V1n*ct - cross(p, V1n)*st;
   V3n = V3n*ct - cross(p, V3n)*st;
+  // zonal-mean wind nudging (eddies untouched): keeps steady trades, westerlies and jets
+  if(uUz > 0.0){
+    float latd = asin(clamp(p.z,-1.0,1.0));
+    float fb = (latd/3.14159265+0.5)*uNB - 0.5; float b0 = clamp(floor(fb), 0.0, uNB-1.0), b1 = min(b0+1.0, uNB-1.0), fw = clamp(fb-b0, 0.0, 1.0);
+    vec4 z0 = texelFetch(tZon, ivec2(int(b0),0), 0), z1 = texelFetch(tZon, ivec2(int(b1),0), 0);
+    vec2 ub = mix(z0.zw/max(z0.y,1e-9), z1.zw/max(z1.y,1e-9), fw);
+    vec2 ut = uTarget(latd*57.29578, uSD);
+    vec3 eh = vec3(-p.y, p.x, 0.0)/max(length(p.xy), 1e-4);
+    float taper = smoothstep(0.995, 0.97, abs(p.z));
+    V1n += eh*(uDt*uUz*(ut.x - ub.x)*taper);
+    V3n += eh*(uDt*uUz*0.35*(ut.y - ub.y)*taper);
+  }
+  // divergence damping: removes the spurious cellular (honeycomb) divergent circulations
+  { float dm2 = pow((length(e0)+length(e1)+length(e2))*(RE/3.0), 2.0);
+    vec4 r0 = texelFetch(tRD, u0, 0), r1 = texelFetch(tRD, u1, 0), r2 = texelFetch(tRD, u2, 0);
+    V1n += uKD*dm2*(r0.z*g0 + r1.z*g1 + r2.z*g2)/RE;
+    V3n += uKD*dm2*(r0.w*g0 + r1.w*g1 + r2.w*g2)/RE; }
   // momentum diffusion
   V1n += uKV*((V10+V11+V12)/3.0 - V1); V3n += uKV*((V30+V31+V32)/3.0 - V3);
   V1n = proj(V1n, p); V3n = proj(V3n, p);
@@ -444,14 +473,16 @@ void main(){
 /* ── zonal-mean scatter: additive point splat of (x·a, a) into NB latitude bins ── */
 const GLSL_ZVS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
-uniform sampler2D tA, tG0, tPos; uniform int uMask, uShift, uN; uniform float uNB;
+uniform sampler2D tA, tG0, tPos, tB, tC; uniform int uMask, uShift, uN; uniform float uNB;
 out vec4 vV;
 void main(){
   int i = gl_VertexID; ivec2 c = ivec2(i & uMask, i >> uShift);
   float a = texelFetch(tG0, c, 0).w; float z = texelFetch(tPos, c, 0).z;
   float b = floor((asin(clamp(z,-1.0,1.0))/3.14159265 + 0.5)*uNB); b = min(b, uNB-1.0);
   float x = texelFetch(tA, c, 0).z;
-  vV = vec4(x*a, a, 0.0, 0.0);
+  vec3 p = texelFetch(tPos, c, 0).xyz; vec2 eh = vec2(-p.y, p.x)/max(length(p.xy), 1e-4);
+  float u1 = dot(texelFetch(tB, c, 0).xy, eh), u3 = dot(texelFetch(tC, c, 0).xy, eh);
+  vV = vec4(x*a, a, u1*a, u3*a);
   gl_Position = vec4((b+0.5)/uNB*2.0-1.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0;
 }`;
 const GLSL_ZFS = `#version 300 es

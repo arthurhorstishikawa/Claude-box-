@@ -37,7 +37,7 @@ vec3 colorize(float f, int m){
   if(m == 1) return turbo(0.04 + 0.92*(f+40.0)/80.0);
   if(m == 2) return pal5(vec3(0.16,0.28,0.80), vec3(0.45,0.70,0.92), vec3(0.93,0.94,0.90), vec3(0.95,0.62,0.30), vec3(0.78,0.14,0.16), (f-982.0)/56.0);
   if(m == 3) return pal5(vec3(0.50,0.36,0.20), vec3(0.80,0.72,0.50), vec3(0.78,0.90,0.88), vec3(0.20,0.58,0.80), vec3(0.06,0.14,0.55), f/1.05);
-  if(m == 4) return pal5(vec3(0.05,0.08,0.22), vec3(0.10,0.35,0.70), vec3(0.15,0.75,0.65), vec3(0.95,0.88,0.30), vec3(1.0,0.55,0.70), f/22.0);
+  if(m == 4) return pal5(vec3(0.05,0.08,0.22), vec3(0.10,0.35,0.70), vec3(0.15,0.75,0.65), vec3(0.95,0.88,0.30), vec3(1.0,0.55,0.70), f/15.0);
   if(m == 5) return pal5(vec3(0.07,0.09,0.15), vec3(0.10,0.30,0.58), vec3(0.10,0.72,0.82), vec3(0.93,0.95,0.38), vec3(1.0,0.35,0.85), sqrt(clamp(f/16.0,0.0,1.0)));
   if(m == 6) return pal5(vec3(0.04,0.06,0.20), vec3(0.15,0.30,0.75), vec3(0.20,0.80,0.80), vec3(1.0,0.90,0.35), vec3(1.0,0.35,0.65), f/75.0);
   if(m == 7) return pal5(vec3(0.10,0.30,0.85), vec3(0.45,0.72,0.95), vec3(0.12,0.12,0.16), vec3(0.98,0.65,0.25), vec3(0.95,0.20,0.25), (f+4.5)/9.0);
@@ -268,7 +268,7 @@ void main(){
   int id = gl_VertexID; float side = (id & 1) == 0 ? -1.0 : 1.0; float head = id >= 2 ? 1.0 : 0.0;
   vec3 dir = sp > 1e-3 ? V.xyz/sp : vec3(0.0, 0.0, 1.0);
   float dcam = length(uCam);
-  float len = max(sp*uTrail/6.371e6*clamp((dcam-1.0)/2.2, 0.28, 1.0), 0.0009);
+  float len = min(0.022 + sp*uTrail*2.4e-7, 0.11)*clamp((dcam-1.0)/2.2, 0.25, 1.0);
   vec3 pp = normalize(p - dir*len*(1.0-head));
   vec3 w = pp*uR;
   vec3 sdv = normalize(cross(p, dir));
@@ -276,13 +276,13 @@ void main(){
   w += sdv*side*uPx*dist*uPxScale*(0.35 + 0.65*head);
   gl_Position = uVP*vec4(w, 1.0);
   float fade = sin(3.14159265*clamp(P.w, 0.0, 1.0));
-  vA = fade*clamp((dcam-1.0)/1.6, 0.4, 1.0)*smoothstep(1.5, 9.0, sp)*(P.w < 1.0 ? 1.0 : 0.0)*(0.1 + 0.9*head); vT = sp;
+  vA = fade*clamp((dcam-1.0)/1.6, 0.4, 1.0)*smoothstep(0.4, 4.0, sp)*(P.w < 1.0 ? 1.0 : 0.0)*(0.1 + 0.9*head); vT = sp;
 }`;
 const GLSL_PART_FS = GLSL_HEAD + `
 uniform float uJet; in float vA; in float vT; out vec4 o;
 void main(){
   vec3 c = uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.75,0.88,1.0), vec3(1.0,1.0,1.0), smoothstep(5.0, 20.0, vT));
-  o = vec4(c, vA*(uJet > 0.5 ? 0.8 : 0.34));
+  o = vec4(c, vA*(uJet > 0.5 ? 0.8 : 0.62));
 }`;
 
 /* ── sky: stars, nebula glow, atmosphere rim ── */
