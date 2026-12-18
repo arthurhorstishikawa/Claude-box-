@@ -30,7 +30,7 @@ float field(ivec2 c, int m){
   if(m == 4){ return length(texelFetch(tB, c, 0).xyz); }
   if(m == 5){ return texelFetch(tR, c, 0).x; }
   if(m == 6){ return length(texelFetch(tC, c, 0).xyz); }
-  if(m == 7){ float sg = texelFetch(tPos, c, 0).z >= 0.0 ? 1.0 : -1.0; return texelFetch(tD1, c, 0).y*sg*1.0e5; }
+  if(m == 7){ float z = texelFetch(tPos, c, 0).z, sg = sign(z)*smoothstep(0.0, 0.26, abs(z));  /* cyclonic positive in both hemispheres, fading to zero across the equator: no hard seam */ return texelFetch(tD1, c, 0).y*sg*1.0e5; }
   return 0.0;
 }
 vec3 colorize(float f, int m){
