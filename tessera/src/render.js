@@ -34,6 +34,7 @@ const MODES = [
   { id: 6, name: 'Jet stream',   fld: 6, ci: 10,  unit: 'm/s', lo: 0, hi: 75, stops: ['#0a0f33', '#264dbf', '#33ccd1', '#ffe659', '#ff59a6'] },
   { id: 7, name: 'Polar vortex',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
   { id: 8, name: 'Ocean',       fld: 8, ci: 2,   unit: '°C', lo: -2, hi: 30, stops: ['#30123b', '#4686fb', '#1be5b5', '#a4fc3c', '#fbb938', '#e4460a'] },
+  { id: 9, name: 'Carbon',      fld: 2, ci: 4,   unit: '' },
 ];
 
 class Renderer {
@@ -77,7 +78,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, m = MODES[o.mode];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fCol.f); gl.viewport(0, 0, s.W, s.H); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
-      tOm: s.Ocur, tAe: s.Aer, uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
+      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   sample() {

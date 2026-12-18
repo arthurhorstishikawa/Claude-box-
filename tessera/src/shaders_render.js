@@ -6,7 +6,7 @@
    5. SKY     : star field and the analytic atmosphere rim                                                          */
 
 const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe;
+uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe, tCiv;
 uniform isampler2D tNbr;
 uniform int uMode, uFld; uniform float uCInt, uOV;
 layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
@@ -91,6 +91,15 @@ void main(){
     else col = mix(colorize(S.x - 273.15, 8), vec3(0.80,0.85,0.90), sst(0.0, 35.0, S.w));
   }
   else { col = colorize(field(fc, uMode), uMode); if(!land) col *= 0.93; }
+  vec4 cv = texelFetch(tCiv, fc, 0);
+  if(uMode == 9){                 // carbon: algae on the sea (stepped by temperature), forest on land
+    if(land){ col = mix(vec3(0.42,0.36,0.27), vec3(0.06,0.42,0.12), E.z); col = mix(col, vec3(0.86,0.88,0.92), snowc*0.8); }
+    else { float a = algaeF(S.x - 273.15, S.w); col = mix(vec3(0.04,0.06,0.15), vec3(0.15,0.95,0.55), a*a); }
+  }
+  if(land && cv.a > 0.0 && (uMode == 0 || uMode == 9)){        // civilisations: farmland, then the civ's own colour
+    col = mix(col, vec3(0.80,0.67,0.36), 0.75*cv.a);
+    col = mix(col, cv.rgb, 0.42 + 0.3*step(0.95, cv.a));
+  }
   if(uMode == 0){                // volcanic veil: a dusty ochre haze over the living planet
     float ae = texelFetch(tAe, fc, 0).x;
     col = mix(col, vec3(0.62,0.54,0.45), 0.8*(1.0 - exp(-4.0*ae)));

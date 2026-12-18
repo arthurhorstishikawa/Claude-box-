@@ -39,7 +39,11 @@
   async function load() {
     S.ready = false; cancelAnimationFrame(S.raf);
     if (S.sim) { S.sim.dispose(); freeRes(gl, mark); S.sim = null; if (S.rend.wallBuf) { gl.deleteBuffer(S.rend.wallBuf); } }
-    $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null; if (S.sim) clearStations();
+    $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null; clearStations(); if (SV.id) closeSV();
+    if (CIV) { CIV.list = []; civMarks(); }
+    const tryResume = S.tryResume !== false; S.tryResume = false;
+    const save = tryResume ? await loadSave() : null;
+    if (save) { S.seed = save.seed; S.wtype = save.wtype; S.yearDays = save.yearDays; syncWorld(); $('#seg-y').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === S.yearDays)); }
     $('#skip').style.display = 'none';
     bootShow('Raising continents…', 0.02);
     const labels = { mesh: 'Tiling the sphere…', terrain: S.wtype === 'classic' ? 'Raising continents…' : 'Drifting tectonic plates…', index: 'Indexing cells…', done: 'Uploading…' };
@@ -55,11 +59,18 @@
       rend.partCount = Math.round(256 * 128 * S.partDensity); rend.initParticles(rend.partCount);
     } catch (e) { console.error(e); return fatal('GPU setup failed: ' + e.message); }
     $('#sub').textContent = (WNAME[S.wtype] || 'World') + ' · ' + world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
+    if (save) {
+      S.hinted = true; await warmup(0, true);
+      try { applySave(save); const ct = clockText(); toast('Welcome back — your planet carried on from ' + ct.date + ', ' + ct.sub.split(' · ').slice(0, 2).join(' · '), 6000); return; }
+      catch (e) { console.warn('resume failed, starting fresh', e); }
+    }
     await warmup(S.L >= 7 ? 4 : 6);
+    // a fresh world: balanced carbon cycle, first tribes, then save it straight away
+    carbonReset(); civReset(); carbonTick(true); if (CIV.on) civSpawn(spawnCount()); civUpload(true); saveGame('new');
   }
 
-  async function warmup(targetDays) {
-    const sim = S.sim; let chunk = 6; const t0 = performance.now(); let skip = false;
+  async function warmup(targetDays, resume) {
+    const sim = S.sim; let chunk = 6; const t0 = performance.now(); let skip = !!resume;
     $('#skip').style.display = 'block'; $('#skip').onclick = () => { skip = true; };
     if (window.__TESSERA_TEST) skip = true;
     while (!skip && sim.days < targetDays) {
@@ -72,7 +83,7 @@
       await new Promise(r => setTimeout(r, 0));
     }
     // then spin the oceans up (45 days of ocean-only steps) so the gyres are already flowing when the planet appears
-    for (let done = 0, total = 4320, ch = 96; done < total && !(skip && !window.__TESSERA_TEST);) {
+    for (let done = 0, total = 4320, ch = 96; done < total && !resume && !(skip && !window.__TESSERA_TEST);) {
       const a = performance.now(); done += sim.spinOcean(Math.min(ch, total - done)); sim.readCell(sim.Ocur, 0);
       ch = Math.max(8, Math.min(960, Math.round(ch * (45 / Math.max(performance.now() - a, 4)))));
       bootShow('Spinning up the oceans… ' + Math.round(done / 96) + ' / 45 days', 0.9 + 0.1 * done / total);
@@ -167,6 +178,8 @@
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
+      ...((() => { const o = CIV && CIV.owner[i]; const c = o >= 0 ? civByID(o) : null; return c && c.alive ? [['Belongs to', ERAS[c.era][1] + ' the ' + c.name + ' (' + ERAS[c.era][0].toLowerCase() + ')']] : []; })()),
+      ...(land ? [] : [['Algae', Math.round(100 * algaeJS(Sg[0] - 273.15, Sg[3])) + '% productive']]),
       ...((() => { const ae = snap.Ae[0]; return ae > 0.02 ? [['Volcanic haze', 'blocks ' + Math.round(100 * (1 - Math.exp(-0.8 * ae))) + '% of the sunlight']] : []; })()),
       ...(land ? [] : [(() => { const O = snap.O, w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = snap.O[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
       land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
@@ -445,6 +458,7 @@
     { m: 6, name: 'Jet stream',   on: ['jet', 'winds', ] },
     { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
     { m: 8, name: 'Ocean',        on: ['winds'] },
+    { m: 9, name: 'Carbon',       on: [] },
   ];
   const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
   const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate. Grey ice is new; white ice is thick; blue ice is melting.',
@@ -453,6 +467,7 @@
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
     5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
     6: 'Wind speed ~8 km up. The bright ribbons are the jet streams, meandering around the planet.',
+    9: 'Where CO₂ is taken up. Sea: algae, bright green where the water is 5–24 °C, dimmer in 10% steps for each degree outside, dark under ice. Land: forest density. Coloured land belongs to civilisations; tan is farmland.',
     8: 'Sea-surface temperature and ocean currents (streaks, sped up). Winds spin the oceans into great gyres; warm currents race along the western edges of oceans, and cold deep water wells up off some coasts. Switch to ↕ to see water rising and sinking.',
     7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex. When it collapses, the cap breaks into lobes and Arctic air spills toward the mid-latitudes.' };
   const modeBox = $('#modes'), layBox = $('#layers');
@@ -480,7 +495,9 @@
   }
   function drawLegend() {
     const m = MODES[rend.opt.mode], lg = $('#legend');
-    if (m.id === 0) {
+    if (m.id === 9) {
+      lg.innerHTML = '<div class="sw">' + [['#0d1229', 'No algae'], ['#1f5a52', '40%'], ['#25a370', '70%'], ['#26f28c', '100%'], ['#6b5c45', 'Bare land'], ['#0f6b1f', 'Forest'], ['#c7a95c', 'Farmland']].map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
+    } else if (m.id === 0) {
       const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
       lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
     } else if (m.id === 8 && rend.opt.ocnV) {
@@ -550,7 +567,7 @@
   }
 
   /* ── settings ── */
-  const closeSheets = except => { ['#panel', '#tour', '#news', '#stations'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
+  const closeSheets = except => { ['#panel', '#tour', '#news', '#stations', '#civs'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
   const toggleSheet = id => { closeSheets(id); $(id).classList.toggle('open'); };
   $('#gear').onclick = () => toggleSheet('#panel');
   const seg = (id, cb) => { const el = $(id); el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); }); };
@@ -570,7 +587,7 @@
   function syncWorld() { $('#seg-w').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.wtype)); $('#w-note').textContent = WNOTE[S.wtype] || ''; }
   $('#seg-w').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.v === S.wtype) return; S.wtype = b.dataset.v; try { localStorage.setItem('tessera.world', S.wtype); } catch (er) { } syncWorld(); S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
   syncWorld();
-  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; s.yr = {}; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); } };
+  $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; s.yr = {}; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); carbonReset(); civReset(); carbonTick(true); if (CIV.on) civSpawn(spawnCount()); civUpload(true); saveGame('restart'); } };
   $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-p button[data-v="' + S.partDensity + '"]')?.classList.add('on');
   $('#exag').dispatchEvent(new Event('input'));
   $('#fs').onclick = () => { const d = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else { try { const r = (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); if (r && r.catch) r.catch(() => {}); } catch (e) {} } };
@@ -896,6 +913,206 @@
     return { date: MONTHS[mi] + ' ' + (doy + 1), sub: 'Year ' + yr + ' · day ' + sim.days.toFixed(0) + ' · ' + ['winter', 'spring', 'summer', 'autumn'][Math.floor(((mi + 1) % 12) / 3)] + ' in the north' };
   }
 
+  /* ══════════ Carbon cycle ══════════
+     One global CO2 level (ppm). Balanced at the start: natural outgassing S0 equals what forests and algae take up.
+       dC/dt = civilisations + S0 − forests − algae − ocean
+     forests ∝ global vegetation (farms and cities replace forest), algae ∝ sea-temperature productivity
+     (100% at 5–24 °C, 10% less per degree outside, none under ice), both a little stronger at high CO2.
+     ocean = k · open water · (C − C_eq): water dissolves CO2 while the air holds more than it can balance;
+     warmer water holds less (+4%/K raises C_eq) and the dissolved pool slowly fills (buffering).
+     Greenhouse push = 3 K per doubling; snow/ice albedo and the rest of the climate respond on their own. */
+  const CO2_0 = 280, S0C = 0.6, K_OCN = 1 / 300;
+  const smt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const algaeJS = (c, iceCm) => iceCm > 5 ? 0 : Math.max(0, 1 - 0.1 * Math.ceil(Math.max(5 - c, 0) + Math.max(c - 24, 0) - 1e-4));
+  let CB;
+  function carbonReset() { CB = { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C }, said: {} }; if (S.sim) S.sim.ghk = 0; }
+  carbonReset();
+  let EX = null;                                   // last climate readback (E texture), shared with the civilisations
+  function carbonTick(force) {
+    const sim = S.sim, d = sim.days; if (CB.lastT < 0) CB.lastT = d;
+    const dt = d - CB.lastT; if (!force && dt < 1) return; CB.lastT = d;
+    const m = sim.mesh, Ex = EX = sim.readTex(sim.E[sim.ce]), Sx = sim.readTex(sim.S[sim.cur]), el = sim.terr.elev;
+    let F = 0, A = 0, ow = 0, oa = 0, ts = 0;
+    for (let i = 0; i < m.N; i++) {
+      const w = m.area[i]; if (el[i] > 0) { F += Ex[i*4+2] * w; continue; }
+      oa += w; const c = Sx[i*4] - 273.15, ice = Sx[i*4+3]; A += algaeJS(c, ice) * w; if (ice <= 5) { ow += w; ts += c * w; }
+    }
+    const Tsea = ts / Math.max(ow, 1e-9), open = ow / Math.max(oa, 1e-9);
+    // baselines: averaged over the first year (so the seasons don't bias them), then frozen
+    if (CB.base0 < 0) CB.base0 = d;
+    if (d - CB.base0 < S.yearDays || !CB.n0) { const n = ++CB.n0; CB.F0 += (F - CB.F0) / n; CB.A0 += (A - CB.A0) / n; CB.T0 += (Tsea - CB.T0) / n; CB.O0 += (open - CB.O0) / n; }
+    CB.F = F / Math.max(CB.F0, 1e-9); CB.A = A / Math.max(CB.A0, 1e-9); CB.Tsea = Tsea; CB.open = open;
+    const civ = civEmissions(), steps = Math.max(1, Math.ceil(dt / 2)), h = dt / steps;
+    for (let k = 0; k < steps; k++) {
+      const fert = Math.pow(CB.C / CO2_0, 0.4), forest = S0C * 0.5 * CB.F * fert, algae = S0C * 0.5 * CB.A * fert;
+      const Ceq = CO2_0 * (1 + 0.042 * (Tsea - CB.T0)) + 0.15 * CB.D, ocean = K_OCN * (open / Math.max(CB.O0, 1e-6)) * (CB.C - Ceq);
+      CB.C = Math.min(5000, Math.max(100, CB.C + h * (civ + S0C - forest - algae - ocean))); CB.D += h * ocean;
+      CB.flux = { civ, forest, algae, ocean, nat: S0C };
+    }
+    sim.ghk = 3.0 * Math.log2(CB.C / CO2_0);
+    CB.hist.push([d, CB.C]); if (CB.hist.length > 1500) CB.hist = CB.hist.filter((_, i) => i % 2 === 0);
+    const say = (k, icon, t) => { if (!CB.said[k]) { CB.said[k] = 1; post(icon, t); } };
+    for (const [lvl, t] of [[350, 'CO₂ passes 350 ppm'], [400, 'CO₂ passes 400 ppm — the planet is warming'], [450, 'CO₂ passes 450 ppm: heat records are getting common'], [560, 'CO₂ has doubled (560 ppm): about +3 °C of greenhouse push before feedbacks'], [800, 'CO₂ at 800 ppm: a hothouse world is coming']]) if (CB.C > lvl) say('c' + lvl, '🏭', t);
+    if (CB.C < 230) say('low', '🧊', 'CO₂ has fallen to ' + Math.round(CB.C) + ' ppm — the planet is cooling toward an ice age');
+    if (CB.n0 > S.yearDays && CB.A < 0.8) say('a80', '🦠', 'Algae are dying back in warming seas: ocean plankton down ' + Math.round(100 * (1 - CB.A)) + '%');
+    if (CB.n0 > S.yearDays && CB.A < 0.6) say('a60', '🦠', 'Plankton collapse: algae at ' + Math.round(100 * CB.A) + '% — the sea absorbs less CO₂');
+    if (CB.n0 > S.yearDays && CB.F < 0.8) say('f80', '🌲', 'Forests have shrunk ' + Math.round(100 * (1 - CB.F)) + '% — less CO₂ is being taken up on land');
+    civHabit();
+  }
+  function setCO2(v) { CB.C = v; if (S.sim) S.sim.ghk = 3.0 * Math.log2(CB.C / CO2_0); CB.said = {}; }
+
+  /* ══════════ Civilisations ══════════
+     Tribes settle the most liveable land (mild, wet, near the coast) and grow toward what their land can feed.
+     They spread cell by cell, clear forest for farms (the climate sees that: less vegetation, brighter land, less
+     CO2 uptake), and advance: tribe → farming → kingdom → industrial → modern. Industry burns fuel (CO2);
+     when CO2 gets high, modern nations switch to clean energy. A climate that turns against them shrinks them. */
+  const ERAS = [['Tribe', '⛺'], ['Farming', '🌾'], ['Kingdom', '🏰'], ['Industrial', '🏭'], ['Modern', '🏙️']];
+  const CAPC = [3, 12, 40, 120, 200], FOOT = [0.12, 0.42, 0.58, 0.72, 0.78];
+  const CCOL = ['#ff6b6b', '#ffd93d', '#59c9ff', '#b28dff', '#ff9f43', '#4be3a0', '#ff7ad9', '#d7f06b'];
+  let CIV;
+  function civReset() { CIV = { list: [], owner: new Int16Array(S.sim ? S.sim.mesh.N : 1).fill(-1), h: null, lastT: -1, dirty: true, upT: 0, next: 0, on: CIV ? CIV.on : true }; civMarks(); if (S.sim) civUpload(true); }
+  const SYL = ['ka', 'ru', 'mi', 'to', 'sa', 'el', 'an', 'or', 've', 'li', 'zu', 'ta', 'no', 'qu', 'ar', 'en', 'is', 'ba', 'do', 'ry', 'th', 'ul', 'ma', 'ke'];
+  function civName(r) { const n = 2 + (r() < 0.45 ? 1 : 0); let s = ''; for (let i = 0; i < n; i++) s += SYL[(r() * SYL.length) | 0]; return s[0].toUpperCase() + s.slice(1) + (r() < 0.5 ? 'i' : r() < 0.5 ? 'an' : 'ans'); }
+  function civHabit() {
+    if (!EX || !S.sim) return; const m = S.sim.mesh, el = S.sim.terr.elev, N = m.N, h = CIV.h && CIV.h.length === N ? CIV.h : (CIV.h = new Float32Array(N));
+    for (let i = 0; i < N; i++) {
+      if (el[i] <= 0 || Math.abs(m.pos[i*3+2]) > 0.93) { h[i] = 0; continue; }
+      const Tc = EX[i*4] - 273.15, P = EX[i*4+1];
+      let v = smt(-6, 10, Tc) * (1 - smt(27, 38, Tc)) * smt(120, 800, P) * (el[i] > 2500 ? 0.3 : 1);
+      for (let k = 0; k < 3; k++) if (el[m.nbr[i*3+k]] <= 0) { v = v * 1.25 + 0.04; break; }
+      h[i] = Math.min(1, v);
+    }
+  }
+  function civSpawn(n) {
+    if (!S.sim || !CIV.h) return; const m = S.sim.mesh, h = CIV.h, r = Math.random, picks = [];
+    const cand = []; for (let i = 0; i < m.N; i++) if (h[i] > 0.35 && CIV.owner[i] < 0) cand.push(i);
+    for (let t = 0; t < 400 && picks.length < n && cand.length; t++) {
+      const i = cand[(r() * cand.length) | 0]; if (r() > h[i]) continue;
+      const p = [m.pos[i*3], m.pos[i*3+1], m.pos[i*3+2]];
+      if (picks.some(j => p[0]*m.pos[j*3] + p[1]*m.pos[j*3+1] + p[2]*m.pos[j*3+2] > Math.cos(0.42))) continue;
+      if (CIV.list.some(c => c.alive && p[0]*m.pos[c.cap*3] + p[1]*m.pos[c.cap*3+1] + p[2]*m.pos[c.cap*3+2] > Math.cos(0.42))) continue;
+      picks.push(i);
+    }
+    for (const i of picks) {
+      const id = CIV.next++, c = { id, name: civName(r), col: CCOL[id % CCOL.length], cap: i, cells: [i], pop: 2, peak: 2, tech: 0, era: 0, green: 0, emis: 0, alive: true, born: S.sim.days, said: {} };
+      CIV.owner[i] = id; CIV.list.push(c);
+      post('⛺', 'A tribe, the ' + c.name + ', settles at ' + where(Math.asin(m.pos[i*3+2]), Math.atan2(m.pos[i*3+1], m.pos[i*3]), true), Math.asin(m.pos[i*3+2]), Math.atan2(m.pos[i*3+1], m.pos[i*3]));
+    }
+    CIV.dirty = true; civMarks();
+  }
+  const civByID = id => CIV.list.find(c => c.id === id);
+  function civTick() {
+    if (!S.sim || !CIV.h) return; const d = S.sim.days; if (CIV.lastT < 0) CIV.lastT = d;
+    const dt = d - CIV.lastT; if (dt < 0.5) return; CIV.lastT = d;
+    const m = S.sim.mesh, el = S.sim.terr.elev, h = CIV.h, own = CIV.owner, lat = i => Math.asin(m.pos[i*3+2]), lon = i => Math.atan2(m.pos[i*3+1], m.pos[i*3]);
+    for (const c of CIV.list) {
+      if (!c.alive) continue;
+      let K = 0.5; for (const i of c.cells) K += h[i] * CAPC[c.era];
+      c.pop = Math.max(0, c.pop + dt * 0.03 * c.pop * (1 - c.pop / K)); c.peak = Math.max(c.peak, c.pop);
+      c.tech += dt * 0.0052 * (1 + Math.log10(1 + c.pop));
+      const era = Math.min(4, Math.floor(c.tech));
+      if (era > c.era) { c.era = era; CIV.dirty = true; civMarks();
+        const msg = ['', 'The ' + c.name + ' learn to farm — forests start giving way to fields', 'The ' + c.name + ' found a kingdom', 'Industrial revolution: the ' + c.name + ' start burning coal', 'The ' + c.name + ' enter the modern age'][era];
+        post(ERAS[era][1], msg, lat(c.cap), lon(c.cap)); }
+      // spread when crowded
+      if (c.pop > 0.7 * K) {
+        const tries = 1 + c.era; let met = null;
+        for (let t = 0; t < tries; t++) {
+          let best = -1, bh = 0.08;
+          for (const i of c.cells) for (let k = 0; k < 3; k++) { const j = m.nbr[i*3+k]; if (own[j] >= 0) { if (own[j] !== c.id) met = own[j]; continue; } if (el[j] <= 0) continue; const v = h[j] + 0.05 * Math.random(); if (v > bh) { bh = v; best = j; } }
+          if (best < 0) break; own[best] = c.id; c.cells.push(best); CIV.dirty = true;
+          if (c.era >= 1 && EX) CB.C += 0.02 * EX[best*4+2];                                // clearing forest releases its carbon
+        }
+        if (met !== null && !c.said['m' + met]) { const o = civByID(met); if (o && o.alive) { c.said['m' + met] = 1; o.said['m' + c.id] = 1; post('🤝', 'The ' + c.name + ' and the ' + o.name + ' meet at their borders', lat(c.cap), lon(c.cap)); } }
+      }
+      // clean energy once CO2 is clearly too high
+      if (c.era >= 4 && CB.C > 450) { if (!c.said.g0) { c.said.g0 = 1; post('🔋', 'The ' + c.name + ' begin switching to clean energy', lat(c.cap), lon(c.cap)); } c.green = Math.min(1, c.green + dt * 0.004); if (c.green > 0.95 && !c.said.g1) { c.said.g1 = 1; post('☀️', 'The ' + c.name + ' now run almost entirely on clean energy', lat(c.cap), lon(c.cap)); } }
+      c.emis = c.tech >= 3 ? 0.0006 * Math.pow(c.pop, 0.8) * Math.min(1.5, c.tech - 2.8) * (1 - 0.9 * c.green) : 0;
+      // hard times: the climate no longer feeds them
+      if (c.pop < 0.62 * c.peak && c.peak > 5 && !c.said.f) { c.said.f = 1; post('🥀', 'Hard times for the ' + c.name + ': heat and failed harvests — population down ' + Math.round(100 * (1 - c.pop / c.peak)) + '%', lat(c.cap), lon(c.cap)); }
+      if (c.pop > 0.9 * c.peak) c.said.f = 0;
+      if (c.pop < 0.3 && d - c.born > 20) { c.alive = false; for (const i of c.cells) own[i] = -1; c.cells = []; CIV.dirty = true; civMarks(); post('💀', 'The ' + c.name + ' civilisation has collapsed', lat(c.cap), lon(c.cap)); }
+    }
+  }
+  function civEmissions() { let e = 0; if (CIV) for (const c of CIV.list) if (c.alive) e += c.emis; return e; }
+  function civUpload(force) {
+    if (!S.sim || (!CIV.dirty && !force)) return; const now = performance.now(); if (!force && now - CIV.upT < 500) return; CIV.upT = now; CIV.dirty = false;
+    const sim = S.sim, W = sim.W, buf = new Uint8Array(W * sim.H * 4), own = CIV.owner;
+    const rgb = {}; for (const c of CIV.list) rgb[c.id] = [parseInt(c.col.slice(1, 3), 16), parseInt(c.col.slice(3, 5), 16), parseInt(c.col.slice(5, 7), 16), Math.round(255 * FOOT[c.era]), c.cap];
+    for (let i = 0; i < own.length; i++) { const o = own[i]; if (o < 0) continue; const q = rgb[o]; if (!q) continue; const k = i * 4; buf[k] = q[0]; buf[k+1] = q[1]; buf[k+2] = q[2]; buf[k+3] = i === q[4] ? 255 : q[3]; }
+    sim.setCiv(buf);
+  }
+  // capital markers
+  let civEls = [];
+  function civMarks() {
+    civEls.forEach(e => e.remove()); civEls = []; if (!CIV) return;
+    for (const c of CIV.list) { if (!c.alive) continue; const e = document.createElement('div'); e.className = 'civ'; e.style.setProperty('--c', c.col); e.innerHTML = '<i>' + ERAS[c.era][1] + '</i><span>' + c.name + '</span>'; e.onclick = () => openCivs(); e._c = c; $('#hud').appendChild(e); civEls.push(e); }
+  }
+  function placeCivs() {
+    if (!civEls.length || !S.sim) return; const m = S.sim.mesh, show = rend.opt.mode === 0 || rend.opt.mode === 9;
+    for (const e of civEls) { const i = e._c.cap, q = project([m.pos[i*3], m.pos[i*3+1], m.pos[i*3+2]], 1.02); if (!show || !q.vis) { e.style.display = 'none'; continue; } e.style.display = 'block'; e.style.left = q.x + '%'; e.style.top = q.y + '%'; }
+  }
+
+  /* ── the Carbon & civilisations sheet ── */
+  function openCivs() { closeSheets('#civs'); $('#civs').classList.add('open'); drawCivs(); }
+  function drawCivs() {
+    if (!$('#civs').classList.contains('open') || !CB) return;
+    const f = CB.flux, r2 = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2);
+    $('#co2-v').textContent = Math.round(CB.C); $('#co2-d').textContent = 'greenhouse push ' + (S.sim.ghk > -0.05 ? '+' : '−') + Math.abs(S.sim.ghk).toFixed(1) + ' °C (before feedbacks)';
+    $('#co2-flux').innerHTML = '<div><span>🏭 Civilisations</span><b>' + r2(f.civ) + '</b></div><div><span>🌋 Natural outgassing</span><b>' + r2(f.nat) + '</b></div><div><span>🌲 Forests (' + Math.round(100 * CB.F) + '%)</span><b>' + r2(-f.forest) + '</b></div><div><span>🦠 Algae (' + Math.round(100 * CB.A) + '%)</span><b>' + r2(-f.algae) + '</b></div><div><span>🌊 Ocean water' + (f.ocean < 0 ? ' (releasing)' : '') + '</span><b>' + r2(-f.ocean) + '</b></div><div class="tot"><span>Net, ppm per day</span><b>' + r2(f.civ + f.nat - f.forest - f.algae - f.ocean) + '</b></div>';
+    if (document.activeElement !== $('#co2-set')) { $('#co2-set').value = Math.round(CB.C); } $('#co2-sv').textContent = Math.round(+$('#co2-set').value) + ' ppm';
+    // CO2 history
+    const cv = $('#co2-cv'), dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
+    if (W) { if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } const c = cv.getContext('2d'); c.clearRect(0, 0, W, H); const hs = CB.hist;
+      if (hs.length > 1) { let lo = Math.min(...hs.map(x => x[1]), 270), hi = Math.max(...hs.map(x => x[1]), 300); const t0 = hs[0][0], t1 = hs[hs.length - 1][0], X = t => (t - t0) / Math.max(t1 - t0, 1e-6) * W, Y = v => H - 4 * dpr - (v - lo) / (hi - lo) * (H - 14 * dpr);
+        c.strokeStyle = 'rgba(255,255,255,.12)'; c.setLineDash([3 * dpr, 3 * dpr]); c.beginPath(); c.moveTo(0, Y(280)); c.lineTo(W, Y(280)); c.stroke(); c.setLineDash([]);
+        c.beginPath(); hs.forEach((p, i) => i ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1]))); c.strokeStyle = '#ffb070'; c.lineWidth = 1.8 * dpr; c.stroke();
+        c.fillStyle = 'rgba(220,230,255,.6)'; c.font = (10 * dpr) + 'px system-ui'; c.fillText(Math.round(hi) + ' ppm', 4 * dpr, 11 * dpr); c.fillText('280 = start', 4 * dpr, Y(280) - 3 * dpr); }
+      else { const c = cv.getContext('2d'); c.fillStyle = 'rgba(220,230,255,.5)'; c.font = (10 * dpr) + 'px system-ui'; c.fillText('Collecting…', 6 * dpr, H / 2); } }
+    const live = CIV.list.filter(c => c.alive).sort((a, b) => b.pop - a.pop), dead = CIV.list.filter(c => !c.alive);
+    const fmtP = p => p >= 1000 ? (p / 1000).toFixed(1) + 'M' : Math.round(p * 1000).toLocaleString();
+    const html = live.map(c => '<div class="cv" data-id="' + c.id + '"><i style="background:' + c.col + '"></i><b>' + ERAS[c.era][1] + ' ' + c.name + '</b><span>' + ERAS[c.era][0] + (c.green > 0.05 ? ' · ' + Math.round(100 * c.green) + '% clean' : '') + '</span><span>' + fmtP(c.pop) + ' people · ' + c.cells.length + ' cells' + (c.emis > 0.001 ? ' · ' + c.emis.toFixed(2) + ' ppm/day' : '') + '</span></div>').join('')
+      + (dead.length ? '<p class="note">Collapsed: ' + dead.map(c => c.name).join(', ') + '</p>' : '') + (live.length ? '' : '<p class="note">' + (CIV.on ? 'No civilisations right now.' : 'Civilisations are switched off.') + '</p>');
+    const L = $('#civ-list'); if (L._h !== html) { L.innerHTML = html; L._h = html; }
+    $('#civ-on').textContent = CIV.on ? 'Switch off' : 'Switch on';
+  }
+  $('#civbtn').onclick = () => $('#civs').classList.contains('open') ? closeSheets() : openCivs();
+  $('#co2-set').oninput = e => { $('#co2-sv').textContent = e.target.value + ' ppm'; };
+  $('#co2-set').onchange = e => { setCO2(+e.target.value); post('🎚️', 'You set CO₂ to ' + e.target.value + ' ppm'); drawCivs(); };
+  $('#civ-list').onclick = e => { const r = e.target.closest('.cv'); if (!r) return; const c = civByID(+r.dataset.id); if (!c) return; const m = S.sim.mesh; closeSheets(); setView(0, true); goTo(Math.asin(m.pos[c.cap*3+2]), Math.atan2(m.pos[c.cap*3+1], m.pos[c.cap*3]), 2.2); };
+  $('#civ-on').onclick = () => { CIV.on = !CIV.on; if (!CIV.on) { const keep = CIV.on; civReset(); CIV.on = keep; post('🏳️', 'Civilisations switched off'); } else { civSpawn(spawnCount()); } drawCivs(); };
+  $('#civ-new').onclick = () => { CIV.on = true; civSpawn(3); drawCivs(); };
+  const spawnCount = () => ({ earth: 5, pangaea: 6, islands: 4, ocean: 3, dry: 6, classic: 5 })[S.wtype] || 5;
+
+  /* ══════════ Save & resume (IndexedDB on this device) ══════════ */
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('tessera', 1); r.onupgradeneeded = () => r.result.createObjectStore('saves'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const idbDo = (mode, fn) => idb().then(db => new Promise((res, rej) => { const tx = db.transaction('saves', mode), st = tx.objectStore('saves'); let out; const q = fn(st); if (q) q.onsuccess = () => { out = q.result; }; tx.oncomplete = () => { db.close(); res(out); }; tx.onerror = () => { db.close(); rej(tx.error); }; }));
+  const SAVE = { t: 0, ok: null, busy: false };
+  async function saveGame(why) {
+    if (!S.ready || !S.sim || SAVE.busy) return; SAVE.busy = true;
+    try {
+      const data = { v: 1, at: Date.now(), L: S.L, seed: S.seed, wtype: S.wtype, yearDays: S.yearDays, sim: S.sim.snapshot(),
+        carbon: JSON.parse(JSON.stringify(CB)), civ: { list: CIV.list.map(c => Object.assign({}, c)), owner: CIV.owner, next: CIV.next, on: CIV.on },
+        st: { next: ST.next, list: ST.list.map(s => ({ id: s.id, name: s.name, cell: s.cell, lat: s.lat, lon: s.lon, land: s.land, t: s.t, d: s.d, yr: s.yr, rec: s.rec })) },
+        ev: { rec: EV.rec, news: EV.news, said: EV.said || null } };
+      await idbDo('readwrite', st => st.put(data, 'auto')); SAVE.t = Date.now(); SAVE.ok = true;
+    } catch (e) { console.warn('save failed', e); SAVE.ok = false; }
+    SAVE.busy = false; saveNote();
+  }
+  function saveNote() { const el = $('#save-note'); if (!el) return; el.textContent = SAVE.ok === false ? 'This browser won’t let the page save here, so the planet resets when you close it.' : SAVE.t ? '💾 Saved automatically · ' + new Date(SAVE.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' — closing the page keeps your planet.' : '💾 Your planet saves automatically.'; }
+  async function loadSave() { try { const d = await idbDo('readonly', st => st.get('auto')); return d && d.v === 1 && d.L === S.L ? d : null; } catch (e) { SAVE.ok = false; return null; } }
+  function applySave(d) {
+    S.sim.restore(d.sim);
+    CB = Object.assign({}, d.carbon); S.sim.ghk = 3.0 * Math.log2(CB.C / CO2_0);
+    CIV = { list: d.civ.list, owner: d.civ.owner, h: null, lastT: -1, dirty: true, upT: 0, next: d.civ.next, on: d.civ.on };
+    ST.next = d.st.next; for (const s of d.st.list) { const pin = document.createElement('div'); pin.className = 'pin'; pin.textContent = s.id; pin.onclick = () => openSV(s.id); $('#hud').appendChild(pin); ST.list.push(Object.assign(s, { pin })); }
+    syncStBtn(); EV.rec = d.ev.rec; EV.news = d.ev.news || []; renderNews(); $('#newsbtn').textContent = EV.news.length;
+    CB.lastT = -1; carbonTick(true); civUpload(true); civMarks();
+  }
+  setInterval(() => { if (S.ready && !document.hidden) saveGame('auto'); }, 45000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame('hide'); });
+  window.addEventListener('pagehide', () => saveGame('hide'));
+
   /* ── main loop ── */
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2) * S.rscale, w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
@@ -928,8 +1145,9 @@
     rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
+    if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
     placeHL(); placePins();
-    if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); if (SV.id) renderSV(); }
+    if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); if (SV.id) renderSV(); drawCivs(); }
     // dynamic render resolution: keep the frame rate up on slow GPUs
     if (now - (S.rsT || 0) > 1500) {          // (fpsAvg is the mean frame time in ms)
       S.rsT = now; const pf = rend.pFrac || 1;
@@ -951,7 +1169,7 @@
     if (now - uiT > 250) {
       uiT = now; const ct = clockText(); $('#date').textContent = ct.date; $('#datesub').textContent = ct.sub;
       if (now - S.tMark > 1000) { S.simRate = (sim.days - S.daysAtMark) / ((now - S.tMark) / 1000); S.daysAtMark = sim.days; S.tMark = now; }
-      $('#stat').textContent = (S.paused ? 'paused' : S.simRate.toFixed(1) + ' days/s') + ' · ' + Math.round(1000 / fpsAvg) + ' fps';
+      $('#stat').textContent = (S.paused ? 'paused' : S.simRate.toFixed(1) + ' days/s') + ' · ' + Math.round(1000 / fpsAvg) + ' fps · CO₂ ' + Math.round(CB.C);
     }
   }
   window.addEventListener('resize', resize);

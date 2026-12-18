@@ -60,6 +60,8 @@ float tAir(float Tg, float T1){ return 0.4*Tg + 0.6*(T1 + 14.0); }   // ~2 m air
 float sst(float a, float b, float x){ float t = clamp((x-a)/(b-a), 0.0, 1.0); return t*t*(3.0-2.0*t); }
 // open, near-freezing sea under much colder air: the chilled surface water turns dense and sinks (0..1)
 float deepSink(float Tg, float Ta, float iceCm){ return sst(276.0, 272.5, Tg)*sst(4.0, 18.0, Tg - Ta)*(1.0 - sst(10.0, 60.0, iceCm)); }
+// algae productivity from sea temperature: 100% inside 5–24 °C, 10% less per degree outside, none under sea ice
+float algaeF(float sstC, float iceCm){ if(iceCm > 5.0) return 0.0; float d = max(5.0 - sstC, 0.0) + max(sstC - 24.0, 0.0); return clamp(1.0 - 0.1*ceil(d - 1e-4), 0.0, 1.0); }
 `;
 
 /* ── initial condition: thermal-wind-balanced zonal jets + seeded baroclinic perturbations ── */
@@ -240,7 +242,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
 uniform isampler2D tNbr;
-uniform float uUpw;
+uniform float uUpw, uGHK;     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
@@ -347,6 +349,7 @@ void main(){
     if(Tgeq > 299.0) Tgeq = 299.0 + (Tgeq-299.0)*0.35;
     Tgeq = mix(Tgeq, 272.0 + uSeaSST*cphi*cphi, (0.42 + 0.33*sst(0.6, 0.95, abs(sphi)))*(1.0-ice));   // polar seas mix deep: summer sun barely warms them   // ice insulates the sea from ocean heat
   }
+  Tgeq += uGHK;      // extra CO2 traps outgoing heat (ice/snow albedo and vapour then amplify it on their own)
   float tauG = land ? 3.5*86400.0 : mix(40.0, 2.5, ice)*86400.0;   // ice has a thin, fast-responding surface
   float ratio = land ? 0.75 : mix(0.05, 0.75, ice);
   float tauSH = land ? 1.1*86400.0 : 1.6*86400.0;
@@ -355,7 +358,7 @@ void main(){
   Tgn = clamp(Tgn, 180.0, 330.0);
 
   // ── radiative relaxation + surface sensible heat ──
-  float Teq1 = teq1f(qn*(1.0 - mix(0.6, 0.78, glac)*max(snowc, ice)));   // snow and ice reflect sunlight and keep the air above them cold
+  float Teq1 = teq1f(qn*(1.0 - mix(0.6, 0.78, glac)*max(snowc, ice))) + uGHK;   // snow and ice reflect sunlight and keep the air above them cold
   float Teq3 = teq3f(qn);
   // sudden stratospheric warming descends into the upper polar troposphere
   float stw = 0.35*uCpl*texelFetch(tSt, ivec2(p.z >= 0.0 ? 0 : 1, 0), 0).y*sst(0.72, 0.92, abs(p.z));   // about a third of the stratospheric warming reaches ~8 km
@@ -582,7 +585,7 @@ void main(){
 
 /* ── slow climate: running means of temperature / precipitation, vegetation ── */
 const GLSL_CLIM = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tS, tR, tE;
+uniform sampler2D tPos, tA, tS, tR, tE, tCiv;
 uniform float uDtc, uTau, uTauV;
 layout(location=0) out vec4 oE;
 void main(){
@@ -597,6 +600,7 @@ void main(){
   float TmC = Tm - 273.15;
   float cap = (Pm/(Pm+420.0))*sst(-9.0, 12.0, TmC);
   float vt = cap*sst(0.04, 0.35, S.z)*sst(266.0, 281.0, Ts);
+  vt *= 1.0 - 0.85*texelFetch(tCiv, fc, 0).a;      // farms and cities replace forest (brighter land, less CO2 uptake)
   float av = clamp(uDtc/uTauV, 0.0, 1.0);
   float veg = elev > 0.0 ? mix(E.z, vt, vt > E.z ? av : av*0.6) : 0.0;
   oE = vec4(Tm, Pm, veg, 0.0);
