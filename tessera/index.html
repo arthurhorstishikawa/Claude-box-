@@ -2605,35 +2605,68 @@ class Renderer {
 
   /* ── explore (guided scenes) ── */
   /* ── cinematic mode: letterboxed camera tour, three looks only ── */
-  const CINE = { on: false, i: 0, k: 0 };
+  const CINE = S.cine = { on: false, i: 0, k: 0 };
   const CLOOKS = [{ m: 0, name: 'The living planet' }, { m: 1, name: 'Air temperature' }, { m: 8, name: 'Sea temperature' }];
-  const CSHOTS = ['orbit', 'glide', 'horizon', 'pole', 'glide', 'horizon'];
-  function cineStart() {
+    function cineStart() {
     if (!S.ready) return;
     CINE.on = true; CINE.prev = { opt: Object.assign({}, rend.opt), dist: cam.dist, lat: cam.lat, lon: cam.lon };
     closeSheets(); $('#probe').hidden = true; S.probe = null; setTool('look'); S.hunt = null;
     document.body.classList.add('cine'); if (S.paused || S.speed < 2) setSpeed(2);
     cam.auto = false; cam.goto = null; $('#cine-hint').style.opacity = 1; setTimeout(() => { $('#cine-hint').style.opacity = 0; }, 3500);
-    cineShot(performance.now());
+    cineLock(); cineShot(performance.now());
   }
+  // keep the phone screen on while the film plays (where the browser allows it)
+  function cineLock() { try { if (navigator.wakeLock && !CINE.lock) navigator.wakeLock.request('screen').then(l => { CINE.lock = l; l.addEventListener('release', () => { CINE.lock = null; }); }).catch(() => {}); } catch (e) { } }
+  document.addEventListener('visibilitychange', () => { if (CINE.on && document.visibilityState === 'visible') { cineLock(); CINE.shot && (CINE.shot.t0 = performance.now()); } });
   function cineStop() {
     if (!CINE.on) return; CINE.on = false; document.body.classList.remove('cine');
+    if (CINE.lock) { CINE.lock.release().catch(() => {}); CINE.lock = null; }
     cam.tgt = null; cam.up = null; Object.assign(rend.opt, CINE.prev.opt); cam.dist = CINE.prev.dist; cam.lat = Math.max(-1.45, Math.min(1.45, cam.lat)); cam.vlat = cam.vlon = 0;
     $('#cine-fade').style.opacity = 0; syncChips();
   }
+  // every shot is drawn fresh: a random look (never the same twice in a row), a random kind of camera move,
+  // random length, height, speed and heading, and a target that is often something worth seeing
+  const CKINDS = ['orbit', 'glide', 'horizon', 'pole', 'rise', 'dive', 'sweep', 'drift'];
+  const rr = (a, b) => a + Math.random() * (b - a), pickOther = (n, last) => { let k; do { k = (Math.random() * n) | 0; } while (n > 1 && k === last); return k; };
+  function cineTarget(look) {
+    const sim = S.sim, m = sim.mesh, N = m.N;
+    if (Math.random() < 0.3) return [rr(-1.1, 1.1), rr(0, 6.283)];           // sometimes just somewhere
+    const c = sim.cur, Sx = sim.readTex(sim.S[c]), Ax = look === 1 ? sim.readTex(sim.A[c]) : null, Ox = look === 8 ? sim.readTex(sim.Ocur) : null;
+    const tA = i => 0.4 * Sx[i*4] + 0.6 * (Ax[i*4] + 14), mode = (Math.random() * 3) | 0;
+    let best = 0, bs = -1e9;
+    for (let n = 0; n < 700; n++) {
+      const i = (Math.random() * N) | 0, land = sim.terr.elev[i] > 0; let sc = Math.random();
+      if (look === 1) { const nb = m.nbr; let g = 0; for (let k = 0; k < 3; k++) g = Math.max(g, Math.abs(tA(i) - tA(nb[i*3+k])));
+        sc += mode === 0 ? g : mode === 1 ? (tA(i) - 290) / 6 : (250 - tA(i)) / 6; }                                  // a front, a hot spot or a cold pool
+      else if (look === 8) { if (land) continue; const sp = Math.hypot(Ox[i*4], Ox[i*4+1], Ox[i*4+2]), ice = Sx[i*4+3];
+        sc += mode === 0 ? sp * 8 : mode === 1 ? (ice > 5 && ice < 120 ? 3 : 0) : (Sx[i*4] - 295) / 3; }               // a fast current, an ice edge or warm water
+      else { if (!land && Math.random() < 0.85) continue; const snow = Sx[i*4+3]; sc += mode === 0 ? (snow > 2 && snow < 150 ? 2 : 0) : mode === 1 ? sim.terr.elev[i] / 1500 : 0; }   // a snow line, mountains, or anywhere
+      if (sc > bs) { bs = sc; best = i; }
+    }
+    return [Math.asin(m.pos[best*3+2]), Math.atan2(m.pos[best*3+1], m.pos[best*3])];
+  }
   function cineShot(now) {
-    const look = CLOOKS[CINE.k++ % CLOOKS.length], kind = CSHOTS[CINE.i++ % CSHOTS.length], rnd = Math.random;
+    const li = pickOther(CLOOKS.length, CINE.lastLook), look = CLOOKS[li]; CINE.lastLook = li; CINE.k++;
+    const ki = pickOther(CKINDS.length, CINE.lastKind), kind = CKINDS[ki]; CINE.lastKind = ki;
     rend.opt.mode = look.m; for (const [k] of LAYERS) rend.opt[k] = false; rend.opt.winds = true; rend.opt.ocnV = false; syncChips();
-    const lat0 = (rnd() * 2 - 1) * (kind === 'pole' ? 0 : 0.75), lon0 = rnd() * 6.283, dir = rnd() < 0.5 ? -1 : 1;
-    const sh = { kind, t0: now, dur: kind === 'horizon' ? 13000 : 11000, look, lat0, lon0, dir };
-    if (kind === 'orbit') Object.assign(sh, { d0: 2.9, d1: 2.25, dlat: 0.18 * dir, dlon: 0.55 * dir });
-    if (kind === 'glide') Object.assign(sh, { d0: 1.75, d1: 1.6, dlat: 0.35 * dir, dlon: 0.35, ahead: 0.22 });
-    if (kind === 'horizon') Object.assign(sh, { d0: 1.2, d1: 1.17, dlat: 0.05, dlon: 0.32 * dir, ahead: 0.36 });
-    if (kind === 'pole') { const ns = rnd() < 0.5 ? 1 : -1; Object.assign(sh, { lat0: 1.0 * ns, d0: 2.3, d1: 1.9, dlat: 0.25 * ns, dlon: 0.8 * dir }); }
+    let [tl, tn] = cineTarget(look.m); tl = Math.max(-1.25, Math.min(1.25, tl));
+    const dir = Math.random() < 0.5 ? -1 : 1, sp = rr(0.75, 1.35), sh = { kind, t0: now, dur: rr(9000, 16000), look, dir };
+    if (kind === 'orbit') Object.assign(sh, { d0: rr(2.6, 3.2), d1: rr(2.1, 2.5), dlat: rr(-0.3, 0.3), dlon: 0.55 * dir * sp });
+    if (kind === 'glide') Object.assign(sh, { d0: rr(1.6, 1.85), d1: rr(1.5, 1.7), dlat: rr(0.15, 0.4) * dir, dlon: rr(0.2, 0.4) * sp, ahead: rr(0.15, 0.3) });
+    if (kind === 'horizon') Object.assign(sh, { d0: rr(1.17, 1.26), d1: rr(1.15, 1.22), dlat: rr(-0.08, 0.08), dlon: 0.32 * dir * sp, ahead: rr(0.3, 0.42) });
+    if (kind === 'pole') { const ns = Math.random() < 0.5 ? 1 : -1; tl = rr(0.9, 1.15) * ns; Object.assign(sh, { d0: rr(2.1, 2.5), d1: rr(1.8, 2.0), dlat: 0.25 * ns, dlon: 0.8 * dir * sp }); }
+    if (kind === 'rise') Object.assign(sh, { d0: 1.2, d1: rr(2.4, 3.0), dlat: rr(-0.2, 0.2), dlon: 0.3 * dir * sp, ahead: 0.38, ahead1: 0 });     // lift off the surface into orbit
+    if (kind === 'dive') Object.assign(sh, { d0: rr(2.6, 3.0), d1: 1.22, dlat: rr(-0.2, 0.2), dlon: 0.3 * dir * sp, ahead: 0, ahead1: 0.36 });   // fall from orbit to the horizon
+    if (kind === 'sweep') Object.assign(sh, { d0: rr(1.9, 2.2), d1: rr(1.9, 2.2), dlat: rr(-0.25, 0.25), dlon: rr(1.1, 1.5) * dir, ahead: rr(0.05, 0.15) });   // a fast pass along a latitude
+    if (kind === 'drift') Object.assign(sh, { d0: rr(1.35, 1.5), d1: rr(1.3, 1.45), dlat: rr(-0.06, 0.06), dlon: 0.08 * dir, ahead: rr(0.1, 0.2) });   // nearly still: watch the weather move
+    // centre the move on the target
+    sh.lat0 = Math.max(-1.35, Math.min(1.35, tl - sh.dlat / 2)); sh.lon0 = tn - sh.dlon / 2;
+    if (sh.ahead || sh.ahead1) { const a = Math.max(sh.ahead || 0, sh.ahead1 || 0) * 0.5, hd = Math.atan2(sh.dlat, sh.dlon * Math.cos(tl)); sh.lat0 -= a * Math.sin(hd); sh.lon0 -= a * Math.cos(hd) / Math.max(Math.cos(tl), 0.3); }
     CINE.shot = sh; tagEl().classList.remove('show');
     const cap = $('#cine-cap'); cap.classList.remove('show');
     cap.querySelector('b').textContent = look.name; { const c = clockText(); cap.querySelector('span').textContent = c.date + ' · ' + c.sub; }
-    setTimeout(() => { if (CINE.on) cap.classList.add('show'); }, 900); setTimeout(() => cap.classList.remove('show'), sh.dur - 2600);
+    clearTimeout(CINE.t1); clearTimeout(CINE.t2);
+    CINE.t1 = setTimeout(() => { if (CINE.on) cap.classList.add('show'); }, 900); CINE.t2 = setTimeout(() => cap.classList.remove('show'), sh.dur - 2600);
     $('#cine-fade').style.opacity = 0;
   }
   /* data callout: one visible cell per shot, pinned on screen, its numbers live */
@@ -2641,7 +2674,7 @@ class Renderer {
   function cinePick(sh) {
     const sim = S.sim, c = sim.cur, m = sim.mesh, Sx = sim.readTex(sim.S[c]), Ax = sim.readTex(sim.A[c]), look = sh.look.m;
     const tAir = i => 0.4 * Sx[i*4] + 0.6 * (Ax[i*4] + 14) - 273.15;
-    let best = -1, bs = -1e9; const want = CINE.k % 2;          // alternate: the warmest / coldest spot in frame
+    let best = -1, bs = -1e9; const want = Math.random() < 0.5 ? 1 : 0;          // alternate: the warmest / coldest spot in frame
     for (let n = 0; n < 900; n++) {
       const i = (Math.random() * m.N) | 0, p = [m.pos[i*3], m.pos[i*3+1], m.pos[i*3+2]], q = project(p, 1.02);
       if (!q.vis || q.x < 24 || q.x > 76 || q.y < 26 || q.y > 66) continue;
@@ -2682,12 +2715,16 @@ class Renderer {
     if (u > (sh.dur - 900) / sh.dur) $('#cine-fade').style.opacity = 1;
     const e = u * u * (3 - 2 * u), lat = sh.lat0 + sh.dlat * e, lon = sh.lon0 + sh.dlon * u, d = sh.d0 + (sh.d1 - sh.d0) * e;
     cam.lat = lat; cam.lon = lon; cam.dist = d;
-    if (sh.ahead) {
-      // look at a point ahead along the direction of travel: an oblique, horizon-revealing shot
-      const hd = Math.atan2(sh.dlat, sh.dlon * Math.cos(lat)), a = sh.ahead;
-      const tl = lat + a * Math.sin(hd), tn = lon + a * Math.cos(hd) / Math.max(Math.cos(lat), 0.2);
-      cam.tgt = [Math.cos(tl) * Math.cos(tn), Math.cos(tl) * Math.sin(tn), Math.sin(tl)];
-      cam.up = [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)];
+    const amax = Math.max(sh.ahead || 0, sh.ahead1 || 0);
+    if (amax > 0) {
+      // look at a point ahead along the direction of travel (an oblique, horizon-revealing shot); rise/dive blend
+      // between that and looking straight down, turning "up" from the sky to the heading so the view never flips
+      const w = sh.ahead1 !== undefined ? (sh.ahead + (sh.ahead1 - sh.ahead) * e) / amax : 1;
+      const hd = Math.atan2(sh.dlat, sh.dlon * Math.cos(lat)), cl = Math.cos(lat), sl = Math.sin(lat), co = Math.cos(lon), so = Math.sin(lon);
+      const tl = lat + amax * Math.sin(hd), tn = lon + amax * Math.cos(hd) / Math.max(cl, 0.2);
+      const rad = [cl * co, cl * so, sl], hv = [Math.sin(hd) * -sl * co - Math.cos(hd) * so, Math.sin(hd) * -sl * so + Math.cos(hd) * co, Math.sin(hd) * cl];
+      cam.tgt = [Math.cos(tl) * Math.cos(tn) * w, Math.cos(tl) * Math.sin(tn) * w, Math.sin(tl) * w];
+      const up = rad.map((r, j) => r * w + hv[j] * (1 - w) + 1e-4), ul = Math.hypot(...up); cam.up = up.map(x => x / ul);
     } else { cam.tgt = null; cam.up = null; }
   }
   window.addEventListener('pointerdown', ev => { if (CINE.on) { ev.stopPropagation(); ev.preventDefault(); cineStop(); } }, true);
