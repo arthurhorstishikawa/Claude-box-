@@ -127,7 +127,10 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass;
 uniform isampler2D tNbr;
-uniform sampler2D tZon; uniform float uNB; uniform vec4 uPoke, uPA;
+uniform sampler2D tZon; uniform float uNB; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
+float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash13(i+vec3(0,0,1)), hash13(i+vec3(1,0,1)), f.x), mix(hash13(i+vec3(0,1,1)), hash13(i+vec3(1,1,1)), f.x), f.y), f.z); }
 uniform float uDt, uSD, uCD, uAlphaX, uStab, uKS, uSeaSST, uWarm, uEvap, uConv, uMfix, uEfix, uTauR, uLat, uXr, uXz;
 layout(location=0) out vec4 oA; layout(location=1) out vec4 oS; layout(location=2) out vec4 oR; layout(location=3) out vec4 oRD;
 void main(){
@@ -182,7 +185,8 @@ void main(){
   float sphi = p.z, cphi = sqrt(max(1.0-sphi*sphi,1e-6));
   float qn = insolQ(sphi, cphi, uSD, uCD);
   float Tg = S.x, soil = S.z, snow = S.w;
-  float snowc = land ? sst(2.0, 40.0, snow) : 0.0;
+  float glac = (land && abs(p.z) > 0.91 && elev > 600.0) ? 1.0 : 0.0;   // permanent polar ice sheet
+  float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;
   float ice = land ? 0.0 : clamp((271.4-Tg)/1.2, 0.0, 1.0);
   float alb = land ? mix(0.22 + 0.06*(1.0-E.z), 0.64, snowc) : mix(0.07, 0.62, ice);
   float ps1 = 800.0*exp(X);
@@ -218,12 +222,22 @@ void main(){
   dEv = min(dEv, 1.2);
   q += dEv;
 
+  // ── stochastic heating: slowly evolving large patches (~1500 km) so waves of many sizes compete ──
+  if(uNoise > 0.0){
+    float tn = uDay/2.5;
+    float nz = vn3(p*4.2 + vec3(0.0, 0.0, floor(tn)*17.3)), nz2 = vn3(p*4.2 + vec3(0.0, 0.0, (floor(tn)+1.0)*17.3));
+    float nn = (mix(nz, nz2, smoothstep(0.0, 1.0, fract(tn))) - 0.5)*2.0;
+    T1 += uNoise*uDt/86400.0*nn; T3 += 0.5*uNoise*uDt/86400.0*nn;
+  }
   // ── orographic uplift: moist lower air forced up slopes condenses, windward side rains ──
   float precip = 0.0;      // g/kg removed this step
   if(land){
     float he0 = max(P0.w,0.0), he1 = max(P1.w,0.0), he2 = max(P2.w,0.0);
     vec3 gh = (he0*g0 + he1*g1 + he2*g2)/RE;
     float wo = dot(V1, gh);
+    // forced ascent cools the windward side, descent warms the lee (foehn): mountains bend the flow
+    float wc = clamp(wo, -0.02, 0.04), kc = wc > 0.0 ? 0.0025 : 0.001;
+    T1 -= uOroT*uDt*wc*kc; T3 -= uOroT*uDt*wc*kc*0.4;
     if(wo > 0.0){
       float dq = q*(1.0 - exp(-0.55*wo/2000.0*uDt))*0.8;
       q -= dq; precip += dq; T1 += uLat*0.5*2.49*dq; T3 += uLat*0.5*2.49*dq;
@@ -274,7 +288,7 @@ void main(){
     soiln += melt/260.0;
     snown = snow - melt + (Tg <= 273.15 ? pmm : 0.0);
     // evaporation/sublimation off snow-free soil only; slow runoff when saturated
-    soiln = clamp(soiln, 0.0, 1.0); snown = clamp(snown, 0.0, 800.0);
+    soiln = clamp(soiln, 0.0, 1.0); snown = clamp(max(snown, glac*60.0), 0.0, 800.0);
     // snow melt cools the ground (latent buffer)
     if(snow > 1.0 && Tgn > 273.15) Tgn = mix(Tgn, 273.15, 0.5*clamp(snow/20.0,0.0,1.0));
   }
@@ -320,7 +334,7 @@ void main(){
   vec3 gT1 = (A0.x*g0 + A1.x*g1 + A2.x*g2)/RE;
   vec3 gT3 = (A0.y*g0 + A1.y*g1 + A2.y*g2)/RE;
   vec3 gX  = (A0.z*g0 + A1.z*g1 + A2.z*g2)/RE;
-  vec3 gPh = (max(P0.w,0.0)*g0 + max(P1.w,0.0)*g1 + max(P2.w,0.0)*g2)*(GR*uOro/RE);
+  vec3 gPh = vec3(0.0);
   float T1 = A.x, T3 = A.y;
   vec3 F1 = -A1C*gT1 - RG*T1*gX - (1.0 - T1/TREF)*gPh;
   vec3 F3 = -(A1C + 0.5*A3C)*gT1 - 0.5*A3C*gT3 - RG*T3*gX - (1.0 - T3/TREF)*gPh;
@@ -336,6 +350,13 @@ void main(){
   float th = 2.0*OM*p.z*uDt, ct = cos(th), st = sin(th);
   V1n = V1n*ct - cross(p, V1n)*st;
   V3n = V3n*ct - cross(p, V3n)*st;
+  // mountains block the lower layer: the upslope component of the wind is partly removed, so air flows around ranges
+  if(uOro > 0.0 && P.w > 0.0){
+    vec3 gh = (max(P0.w,0.0)*g0 + max(P1.w,0.0)*g1 + max(P2.w,0.0)*g2)/RE;
+    float sl = length(gh);
+    if(sl > 1e-5){ vec3 nh = gh/sl; float up = dot(V1n, nh);
+      if(up > 0.0) V1n -= nh*up*clamp(sl*90.0, 0.0, 0.7)*min(1.0, uDt/1800.0); }
+  }
   // zonal-mean wind nudging (eddies untouched): keeps steady trades, westerlies and jets
   if(uUz > 0.0){
     float latd = asin(clamp(p.z,-1.0,1.0));
@@ -344,9 +365,9 @@ void main(){
     vec2 ub = mix(z0.zw/max(z0.y,1e-9), z1.zw/max(z1.y,1e-9), fw);
     vec2 ut = uTarget(latd*57.29578, uSD);
     vec3 eh = vec3(-p.y, p.x, 0.0)/max(length(p.xy), 1e-4);
-    float taper = smoothstep(0.995, 0.97, abs(p.z));
+    float taper = smoothstep(0.62, 0.42, abs(p.z));          // only equatorward of ~30°: trades stay steady, jets run free
     V1n += eh*(uDt*uUz*(ut.x - ub.x)*taper);
-    V3n += eh*(uDt*uUz*0.35*(ut.y - ub.y)*taper);
+    V3n += eh*(uDt*uUz*0.25*(ut.y - ub.y)*taper);
   }
   // divergence damping: removes the spurious cellular (honeycomb) divergent circulations
   { float dm2 = pow((length(e0)+length(e1)+length(e2))*(RE/3.0), 2.0);

@@ -139,7 +139,7 @@ class Renderer {
       const pxScale = 2 * Math.tan(this.fov / 2) / this.vh;
       const drawSet = (set, R, trail, px, jet) => {
         P.pdraw.use().set({ uVP: this.VP, uCam: this.eye, tP: set.P[set.c], tV: set.V[set.c], uR: R, uTrail: trail, uPx: px, uPxScale: pxScale, uJet: jet });
-        gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nPart);
+        gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, jet ? Math.floor(this.nPart / 5) : this.nPart);
       };
       drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
       if (o.jet) drawSet(this.parts[1], 1.0445, 9000, 1.1 * (this.dpr || 1), 1);

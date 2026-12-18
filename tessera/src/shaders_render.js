@@ -71,7 +71,7 @@ void main(){
   vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0);
   float RH = clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2);
   float cf = max(1.0-exp(-S.y/0.03), 0.65*sst(0.72, 1.0, RH));
-  float snowc = land ? sst(2.0, 40.0, S.w) : 0.0;
+  float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.91 && elev > 600.0) ? 1.0 : 0.0) : 0.0;
   float ice = land ? 0.0 : clamp((271.4-S.x)/1.2, 0.0, 1.0);
   vec3 col;
   if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, ice);
@@ -208,7 +208,7 @@ void main(){
     float dl = 0.42 + 0.66*smoothstep(-0.3, 0.9, dot(pc, uL)); col *= dl; a *= 0.88;
   } else if(uKind == 1){
     float sp = length(texelFetch(tC, c, 0).xyz);
-    a = oo.g*0.62; r = 1.046 + 0.0018*floor(sp/10.0);
+    a = oo.g*0.3; r = 1.046 + 0.0018*floor(sp/10.0);
     col = mix(vec3(0.10,0.85,0.95), vec3(1.0,0.93,0.45), smoothstep(30.0, 56.0, sp));
     col = mix(col, vec3(1.0,0.45,0.78), smoothstep(62.0, 90.0, sp));
   } else {
@@ -282,7 +282,7 @@ const GLSL_PART_FS = GLSL_HEAD + `
 uniform float uJet; in float vA; in float vT; out vec4 o;
 void main(){
   vec3 c = uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.75,0.88,1.0), vec3(1.0,1.0,1.0), smoothstep(5.0, 20.0, vT));
-  o = vec4(c, vA*(uJet > 0.5 ? 0.8 : 0.62));
+  o = vec4(c, vA*(uJet > 0.5 ? 0.55 : 0.62));
 }`;
 
 /* ── sky: stars, nebula glow, atmosphere rim ── */
