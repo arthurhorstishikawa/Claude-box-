@@ -123,6 +123,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 #st-list .st-now{font-size:11px;color:var(--dim);margin:4px 0}
 #st-list canvas{display:block;width:100%;height:120px;border-radius:10px;background:rgba(0,0,0,.22)}
 #st-list .empty{font-size:12px;color:var(--dim)}
+#legend .vx-b button.on{background:rgba(111,208,255,.18);border-color:rgba(111,208,255,.55)}
 </style>
 </head>
 <body>
@@ -443,6 +444,8 @@ float xProfile(float lat){
 }
 float tAir(float Tg, float T1){ return 0.4*Tg + 0.6*(T1 + 14.0); }   // ~2 m air temperature from ground and the lower model layer
 float sst(float a, float b, float x){ float t = clamp((x-a)/(b-a), 0.0, 1.0); return t*t*(3.0-2.0*t); }
+// open, near-freezing sea under much colder air: the chilled surface water turns dense and sinks (0..1)
+float deepSink(float Tg, float Ta, float iceCm){ return sst(276.0, 272.5, Tg)*sst(4.0, 18.0, Tg - Ta)*(1.0 - sst(10.0, 60.0, iceCm)); }
 `;
 
 /* ── initial condition: thermal-wind-balanced zonal jets + seeded baroclinic perturbations ── */
@@ -562,6 +565,28 @@ void main(){
   oO = vec4(O.xyz, clamp(eta, -400.0, 400.0));
 }`;
 
+// running mean of the current (~2 days) and the vertical motion of the sea, w [m/day]: + upwelling, - sinking
+//   wind-driven: divergent surface flow is replaced from below (upwelling), convergent flow is pushed down (downwelling)
+//   deep sinking: open polar water chilled by bitter winter air turns dense and sinks, drawing warmer deep water up around it
+const GLSL_OCN_M = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tO, tOm, tPos, tG0, tG1, tS, tA; uniform isampler2D tNbr; uniform float uA;
+layout(location=0) out vec4 oM;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  vec4 m = texelFetch(tOm, fc, 0), P = texelFetch(tPos, fc, 0);
+  if(idx >= uN || P.w > 0.0){ oM = vec4(0); return; }
+  vec3 U = mix(m.xyz, texelFetch(tO, fc, 0).xyz, uA);
+  ivec4 nb = texelFetch(tNbr, fc, 0); ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  bool l0 = texelFetch(tPos, u0, 0).w > 0.0, l1 = texelFetch(tPos, u1, 0).w > 0.0, l2 = texelFetch(tPos, u2, 0).w > 0.0;
+  vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec3 m0 = texelFetch(tOm, u0, 0).xyz, m1 = texelFetch(tOm, u1, 0).xyz, m2 = texelFetch(tOm, u2, 0).xyz;
+  float D = ((l0 ? 0.0 : dot(0.5*(m.xyz+m0), g0)) + (l1 ? 0.0 : dot(0.5*(m.xyz+m1), g1)) + (l2 ? 0.0 : dot(0.5*(m.xyz+m2), g2)))/RE;
+  float w = D*100.0*86400.0;                                  // through the base of a ~100 m wind-mixed layer
+  vec4 S = texelFetch(tS, fc, 0); float Ta = tAir(S.x, texelFetch(tA, fc, 0).x);
+  w -= 8.0*deepSink(S.x, Ta, S.w);
+  oM = vec4(U, mix(m.w, clamp(w, -12.0, 12.0), uA*4.0));
+}`;
+
 /* ── pass 1: advection + thermodynamics + moisture + surface ── */
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO;
@@ -647,8 +672,11 @@ void main(){
     Tg = ad(S.x, la ? S.x : Sa.x, lb ? S.x : Sb.x, lc ? S.x : Sc.x, wo);
     snow = max(ad(S.w, la ? S.w : Sa.w, lb ? S.w : Sb.w, lc ? S.w : Sc.w, wo), 0.0);
     // divergent surface water is replaced from below by cold deep water (equatorial and coastal upwelling)
-    float D = ((la ? 0.0 : dot(0.5*(Oc.xyz+Oa.xyz), g0)) + (lb ? 0.0 : dot(0.5*(Oc.xyz+Ob.xyz), g1)) + (lc ? 0.0 : dot(0.5*(Oc.xyz+Ocn.xyz), g2)))/RE;
-    upw = uUpw*max(D, 0.0)*max(Tg - 276.0, 0.0);
+    float wv = Oc.w;                                                       // m/day, + up
+    upw = uUpw*max(wv, 0.0)/(100.0*86400.0)*max(Tg - 276.0, 0.0);
+    // deep sinking: the sunk water is replaced by warmer (~3 °C) deep water, which keeps the spot open longer
+    float ds = deepSink(Tg, T1 + 14.0, snow);
+    upw -= ds*(276.5 - Tg)/(8.0*86400.0);
   }
   float glac = (land && (abs(p.z) > 0.966 || (abs(p.z) > 0.9 && elev > 150.0))) ? 1.0 : 0.0;   // permanent ice sheet: all land poleward of 75°, high ground poleward of 64°   // permanent polar ice sheet
   float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;
@@ -1086,9 +1114,9 @@ void main(){
    5. SKY     : star field and the analytic atmosphere rim                                                          */
 
 const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2;
+uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm;
 uniform isampler2D tNbr;
-uniform int uMode, uFld; uniform float uCInt;
+uniform int uMode, uFld; uniform float uCInt, uOV;
 layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
 
 vec3 turbo(float x){
@@ -1163,6 +1191,11 @@ void main(){
   else if(uMode == 8){
     // ocean view: sea-surface temperature, ice on top; land muted so the currents stand out
     if(land) col = mix(landCol(E.x, E.y, E.z, elev, snowc), vec3(0.32), 0.55)*0.62;
+    else if(uOV > 0.5){            // vertical motion: purple sinks, green wells up
+      float w = texelFetch(tOm, fc, 0).w;
+      col = pal5(vec3(0.62,0.25,0.95), vec3(0.36,0.20,0.62), vec3(0.10,0.13,0.22), vec3(0.10,0.55,0.62), vec3(0.35,0.98,0.62), 0.5 + 0.5*sign(w)*sqrt(min(abs(w)/2.5, 1.0)));   // square-root scale: gentle gyre motion still shows
+      col = mix(col, vec3(0.70,0.75,0.82), 0.6*sst(0.0, 35.0, S.w));
+    }
     else col = mix(colorize(S.x - 273.15, 8), vec3(0.80,0.85,0.90), sst(0.0, 35.0, S.w));
   }
   else { col = colorize(field(fc, uMode), uMode); if(!land) col *= 0.93; }
@@ -1373,7 +1406,7 @@ const GLSL_PART_FS = GLSL_HEAD + `
 uniform float uJet; in float vA; in float vT; out vec4 o;
 void main(){
   vec3 c = uJet > 1.5 ? mix(vec3(0.55,0.85,1.0), vec3(1.0,1.0,1.0), smoothstep(2.0, 12.0, vT)) : uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.50,0.78,0.95), vec3(0.82,0.96,1.0), smoothstep(5.0, 20.0, vT));
-  o = vec4(c, vA*(uJet > 1.5 ? 0.62 : uJet > 0.5 ? 0.55 : 0.5));
+  o = vec4(c, vA*(uJet > 1.5 ? 0.42 : uJet > 0.5 ? 0.55 : 0.5));
 }`;
 
 /* ── sky: stars, nebula glow, atmosphere rim ── */
@@ -1787,7 +1820,8 @@ class Sim {
     const T = () => mkTex(gl, W, H, 'f32');
     this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
-    this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];   // ocean: O[0] is current; O[1] is scratch
+    this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];
+    this.Om = [T(), T()]; this.fOm = [mkFBO(gl, [this.Om[0]]), mkFBO(gl, [this.Om[1]])]; this.om = 0;   // smoothed current   // ocean: O[0] is current; O[1] is scratch
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
     this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
     this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
@@ -1805,7 +1839,7 @@ class Sim {
     const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
     this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
     this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD0 = mk('diag0', GLSL_DIAG0); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
-    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat'); this.pOU = mk('ocnU', GLSL_OCN_U); this.pOH = mk('ocnH', GLSL_OCN_H);
+    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat'); this.pOU = mk('ocnU', GLSL_OCN_U); this.pOH = mk('ocnH', GLSL_OCN_H); this.pOM = mk('ocnM', GLSL_OCN_M);
   }
   massFix() {
     const gl = this.gl, c = this.cur; let first = true;
@@ -1829,7 +1863,9 @@ class Sim {
     const P = this.par, u = { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tB: this.B[n], uDt: this.dt, uGH: P.oGH, uHo: P.oH, uRo: P.oR / 86400, uKo: P.oK, uTau: P.oTau };
     this.pass(this.pOU, this.fO[1], Object.assign({ tO: this.O[0] }, u));
     this.pass(this.pOH, this.fO[0], Object.assign({ tO: this.O[1] }, u));
+    const m = 1 - this.om; this.pass(this.pOM, this.fOm[m], { tO: this.O[0], tOm: this.Om[this.om], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tS: this.S[n], tA: this.A[n], uA: this.dt / (2 * 86400) }); this.om = m;
   }
+  get Ocur() { return this.Om[this.om]; }
   strat() {
     const gl = this.gl, P = this.par, n = 1 - this.cs, dt = this.simSec - (this.stT || 0); this.stT = this.simSec;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fSt[n].f); gl.viewport(0, 0, 2, 2); gl.disable(gl.BLEND);
@@ -1872,14 +1908,14 @@ class Sim {
     const [sD, cD] = this.decl();
     this.pass(this.pInit, this.fInit, { tPos: this.tPos, uSD: sD, uCD: cD, uWaves: new Float32Array(waves) });
     this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });
-    for (const f of this.fO) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); }
+    for (const f of this.fO.concat(this.fOm)) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); }
     this.initStrat();
     this.diag();
   }
   step() {
     const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
     if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) { this.zonal(); this.strat(); } }
-    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.O[0], uUpw: P.upw, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
@@ -1993,7 +2029,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, m = MODES[o.mode];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fCol.f); gl.viewport(0, 0, s.W, s.H); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
-      uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
+      tOm: s.Ocur, uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   sample() {
@@ -2012,7 +2048,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, n = Math.min(16, cells.length); if (!n) return [];
     const u = new Float32Array(16); for (let i = 0; i < n; i++) u[i] = cells[i];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fStn.f); gl.viewport(0, 0, 16, 1); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.O[0], uC: u });
+    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.Ocur, uC: u });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     const a = new Float32Array(64), b = new Float32Array(64);
     gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, a);
@@ -2029,7 +2065,7 @@ class Renderer {
       this.progs.pupd.use().set(s.common()).set({ tP: set.P[set.c], tIdx: this.tIdx, tPos: s.tPos, tW: tex, uIdxSize: [this.IW, this.IH], uVis: dtVis, uFrame: this.frame % 997, uMinSp: minSp, uLife: life, uJet: jet, uVScale: vs || 1 });
       gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); set.c = n;
     };
-    if (this.opt.mode === 8) run(this.parts[0], s.O[0], 0.5, 2, 260, 40);     // ocean view: streaks follow the currents (sped up ×30)
+    if (this.opt.mode === 8) run(this.parts[0], s.Ocur, 0.5, 2, 260, 40);     // ocean view: streaks follow the currents (sped up ×30)
     else run(this.parts[0], s.B[c], 0.0, 0, 200);
     if (this.opt.jet) run(this.parts[1], s.C[c], 26.0, 1, 170);
   }
@@ -2074,7 +2110,7 @@ class Renderer {
         P.pdraw.use().set({ uVP: this.VP, uCam: this.eye, tP: set.P[set.c], tV: set.V[set.c], uR: R, uTrail: trail, uPx: px, uPxScale: pxScale, uJet: jet });
         gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, jet === 1 ? Math.floor(this.nPart / 5) : this.nPart);
       };
-      if (o.mode === 8) drawSet(this.parts[0], 1.012, 16000, 1.2 * (this.dpr || 1), 2);
+      if (o.mode === 8) drawSet(this.parts[0], 1.012, 3200, 1.2 * (this.dpr || 1), 2);
       else drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
       if (o.jet) drawSet(this.parts[1], 1.0445, 9000, 1.1 * (this.dpr || 1), 1);
     }
@@ -2246,7 +2282,7 @@ class Renderer {
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
-      ...(land ? [] : [(() => { const O = sim.readCell(sim.O[0], i), w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })()]),
+      ...(land ? [] : [(() => { const O = sim.readCell(sim.Ocur, i), w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = sim.readCell(sim.Ocur, i)[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
       land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
       ['Climate mean', tC(E[0]) + ' · ' + Math.round(E[1]) + ' mm/yr'],
     ];
@@ -2374,7 +2410,7 @@ class Renderer {
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
     5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
     6: 'Wind speed ~8 km up. The bright ribbons are the jet streams, meandering around the planet.',
-    8: 'Sea-surface temperature and ocean currents (streaks, sped up). Winds spin the oceans into great gyres; warm currents race along the western edges of oceans, and cold deep water wells up along the equator and some coasts.',
+    8: 'Sea-surface temperature and ocean currents (streaks, sped up). Winds spin the oceans into great gyres; warm currents race along the western edges of oceans, and cold deep water wells up off some coasts. Switch to ↕ to see water rising and sinking.',
     7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex. When it collapses, the cap breaks into lobes and Arctic air spills toward the mid-latitudes.' };
   const modeBox = $('#modes'), layBox = $('#layers');
   VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
@@ -2395,11 +2431,17 @@ class Renderer {
     if (m.id === 0) {
       const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
       lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
+    } else if (m.id === 8 && rend.opt.ocnV) {
+      lg.innerHTML = '<div class="lab"><span>sinking</span><div class="bar" style="background:linear-gradient(90deg,#9e40f2,#5c339e,#1a2138,#1a8c9e,#59fa9e)"></div><span>upwelling</span></div>';
     } else {
       const g = m.stops.map((c, i) => c + ' ' + Math.round(i / (m.stops.length - 1) * 100) + '%').join(',');
       lg.innerHTML = '<div class="lab"><span>' + m.lo + '</span><div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><span>' + m.hi + ' ' + m.unit + '</span></div>';
     }
-    lg.innerHTML += '<div class="desc">' + (DESC[m.id] || '') + '</div>';
+    lg.innerHTML += '<div class="desc">' + (m.id === 8 && rend.opt.ocnV ? 'Water moving up or down (sped-up streaks show the currents). Green: cold deep water wells up where currents pull apart — off coasts where wind drags surface water away, and in places along the equator. Purple: water sinks where currents pile it up (gyre centres), and bright purple marks deep sinking, where winter air chills open polar sea until it turns dense and plunges.' : (DESC[m.id] || '')) + '</div>';
+    if (m.id === 8) {
+      lg.innerHTML += '<div class="vx"><div class="vx-b"><button id="ov-t"' + (rend.opt.ocnV ? '' : ' class="on"') + '>🌡 Surface temperature</button><button id="ov-v"' + (rend.opt.ocnV ? ' class="on"' : '') + '>↕ Upwelling & sinking</button></div></div>';
+      $('#ov-t').onclick = () => { rend.opt.ocnV = false; syncChips(); }; $('#ov-v').onclick = () => { rend.opt.ocnV = true; syncChips(); };
+    }
     if (m.id === 7) {
       lg.innerHTML += '<div class="vx"><div class="vx-m"><span id="vx-lab">Polar vortex</span><div class="vx-bar"><i id="vx-fill"></i></div><b id="vx-val">–</b></div>' +
         '<div class="vx-b"><button id="vx-kill">💥 Collapse it</button><button id="vx-hunt">' + (S.hunt ? '■ Stop search' : '🔎 Find a natural collapse') + '</button></div></div>';

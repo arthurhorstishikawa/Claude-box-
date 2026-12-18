@@ -32,7 +32,8 @@ class Sim {
     const T = () => mkTex(gl, W, H, 'f32');
     this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
-    this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];   // ocean: O[0] is current; O[1] is scratch
+    this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];
+    this.Om = [T(), T()]; this.fOm = [mkFBO(gl, [this.Om[0]]), mkFBO(gl, [this.Om[1]])]; this.om = 0;   // smoothed current   // ocean: O[0] is current; O[1] is scratch
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
     this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
     this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
@@ -50,7 +51,7 @@ class Sim {
     const gl = this.gl, mk = (n, fs) => new Prog(gl, GLSL_FS_VERT, fs, n);
     this.pInit = mk('init', GLSL_INIT); this.pInitE = mk('initE', GLSL_INIT_E); this.pTh = mk('thermo', GLSL_THERMO);
     this.pMom = mk('mom', GLSL_MOM); this.pClim = mk('clim', GLSL_CLIM); this.pD0 = mk('diag0', GLSL_DIAG0); this.pD1 = mk('diag1', GLSL_DIAG1); this.pD2 = mk('diag2', GLSL_DIAG2); this.pR0 = mk('red0', GLSL_RED0); this.pR = mk('red', GLSL_RED);
-    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat'); this.pOU = mk('ocnU', GLSL_OCN_U); this.pOH = mk('ocnH', GLSL_OCN_H);
+    this.vao = gl.createVertexArray(); this.pZ = new Prog(gl, GLSL_ZVS, GLSL_ZFS, 'zon'); this.pSt = new Prog(gl, GLSL_FS_VERT, GLSL_STRAT, 'strat'); this.pOU = mk('ocnU', GLSL_OCN_U); this.pOH = mk('ocnH', GLSL_OCN_H); this.pOM = mk('ocnM', GLSL_OCN_M);
   }
   massFix() {
     const gl = this.gl, c = this.cur; let first = true;
@@ -74,7 +75,9 @@ class Sim {
     const P = this.par, u = { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tB: this.B[n], uDt: this.dt, uGH: P.oGH, uHo: P.oH, uRo: P.oR / 86400, uKo: P.oK, uTau: P.oTau };
     this.pass(this.pOU, this.fO[1], Object.assign({ tO: this.O[0] }, u));
     this.pass(this.pOH, this.fO[0], Object.assign({ tO: this.O[1] }, u));
+    const m = 1 - this.om; this.pass(this.pOM, this.fOm[m], { tO: this.O[0], tOm: this.Om[this.om], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tS: this.S[n], tA: this.A[n], uA: this.dt / (2 * 86400) }); this.om = m;
   }
+  get Ocur() { return this.Om[this.om]; }
   strat() {
     const gl = this.gl, P = this.par, n = 1 - this.cs, dt = this.simSec - (this.stT || 0); this.stT = this.simSec;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fSt[n].f); gl.viewport(0, 0, 2, 2); gl.disable(gl.BLEND);
@@ -117,14 +120,14 @@ class Sim {
     const [sD, cD] = this.decl();
     this.pass(this.pInit, this.fInit, { tPos: this.tPos, uSD: sD, uCD: cD, uWaves: new Float32Array(waves) });
     this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });
-    for (const f of this.fO) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); }
+    for (const f of this.fO.concat(this.fOm)) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); }
     this.initStrat();
     this.diag();
   }
   step() {
     const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
     if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK) { this.zonal(); this.strat(); } }
-    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.O[0], uUpw: P.upw, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });

@@ -58,6 +58,8 @@ float xProfile(float lat){
 }
 float tAir(float Tg, float T1){ return 0.4*Tg + 0.6*(T1 + 14.0); }   // ~2 m air temperature from ground and the lower model layer
 float sst(float a, float b, float x){ float t = clamp((x-a)/(b-a), 0.0, 1.0); return t*t*(3.0-2.0*t); }
+// open, near-freezing sea under much colder air: the chilled surface water turns dense and sinks (0..1)
+float deepSink(float Tg, float Ta, float iceCm){ return sst(276.0, 272.5, Tg)*sst(4.0, 18.0, Tg - Ta)*(1.0 - sst(10.0, 60.0, iceCm)); }
 `;
 
 /* ── initial condition: thermal-wind-balanced zonal jets + seeded baroclinic perturbations ── */
@@ -177,6 +179,28 @@ void main(){
   oO = vec4(O.xyz, clamp(eta, -400.0, 400.0));
 }`;
 
+// running mean of the current (~2 days) and the vertical motion of the sea, w [m/day]: + upwelling, - sinking
+//   wind-driven: divergent surface flow is replaced from below (upwelling), convergent flow is pushed down (downwelling)
+//   deep sinking: open polar water chilled by bitter winter air turns dense and sinks, drawing warmer deep water up around it
+const GLSL_OCN_M = GLSL_HEAD + GLSL_SIMLIB + `
+uniform sampler2D tO, tOm, tPos, tG0, tG1, tS, tA; uniform isampler2D tNbr; uniform float uA;
+layout(location=0) out vec4 oM;
+void main(){
+  ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
+  vec4 m = texelFetch(tOm, fc, 0), P = texelFetch(tPos, fc, 0);
+  if(idx >= uN || P.w > 0.0){ oM = vec4(0); return; }
+  vec3 U = mix(m.xyz, texelFetch(tO, fc, 0).xyz, uA);
+  ivec4 nb = texelFetch(tNbr, fc, 0); ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
+  bool l0 = texelFetch(tPos, u0, 0).w > 0.0, l1 = texelFetch(tPos, u1, 0).w > 0.0, l2 = texelFetch(tPos, u2, 0).w > 0.0;
+  vec3 g0 = texelFetch(tG0, fc, 0).xyz, g1 = texelFetch(tG1, fc, 0).xyz, g2 = -g0-g1;
+  vec3 m0 = texelFetch(tOm, u0, 0).xyz, m1 = texelFetch(tOm, u1, 0).xyz, m2 = texelFetch(tOm, u2, 0).xyz;
+  float D = ((l0 ? 0.0 : dot(0.5*(m.xyz+m0), g0)) + (l1 ? 0.0 : dot(0.5*(m.xyz+m1), g1)) + (l2 ? 0.0 : dot(0.5*(m.xyz+m2), g2)))/RE;
+  float w = D*100.0*86400.0;                                  // through the base of a ~100 m wind-mixed layer
+  vec4 S = texelFetch(tS, fc, 0); float Ta = tAir(S.x, texelFetch(tA, fc, 0).x);
+  w -= 8.0*deepSink(S.x, Ta, S.w);
+  oM = vec4(U, mix(m.w, clamp(w, -12.0, 12.0), uA*4.0));
+}`;
+
 /* ── pass 1: advection + thermodynamics + moisture + surface ── */
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO;
@@ -262,8 +286,11 @@ void main(){
     Tg = ad(S.x, la ? S.x : Sa.x, lb ? S.x : Sb.x, lc ? S.x : Sc.x, wo);
     snow = max(ad(S.w, la ? S.w : Sa.w, lb ? S.w : Sb.w, lc ? S.w : Sc.w, wo), 0.0);
     // divergent surface water is replaced from below by cold deep water (equatorial and coastal upwelling)
-    float D = ((la ? 0.0 : dot(0.5*(Oc.xyz+Oa.xyz), g0)) + (lb ? 0.0 : dot(0.5*(Oc.xyz+Ob.xyz), g1)) + (lc ? 0.0 : dot(0.5*(Oc.xyz+Ocn.xyz), g2)))/RE;
-    upw = uUpw*max(D, 0.0)*max(Tg - 276.0, 0.0);
+    float wv = Oc.w;                                                       // m/day, + up
+    upw = uUpw*max(wv, 0.0)/(100.0*86400.0)*max(Tg - 276.0, 0.0);
+    // deep sinking: the sunk water is replaced by warmer (~3 °C) deep water, which keeps the spot open longer
+    float ds = deepSink(Tg, T1 + 14.0, snow);
+    upw -= ds*(276.5 - Tg)/(8.0*86400.0);
   }
   float glac = (land && (abs(p.z) > 0.966 || (abs(p.z) > 0.9 && elev > 150.0))) ? 1.0 : 0.0;   // permanent ice sheet: all land poleward of 75°, high ground poleward of 64°   // permanent polar ice sheet
   float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;

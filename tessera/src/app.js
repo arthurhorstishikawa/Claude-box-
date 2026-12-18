@@ -159,7 +159,7 @@
       ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
-      ...(land ? [] : [(() => { const O = sim.readCell(sim.O[0], i), w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })()]),
+      ...(land ? [] : [(() => { const O = sim.readCell(sim.Ocur, i), w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = sim.readCell(sim.Ocur, i)[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
       land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
       ['Climate mean', tC(E[0]) + ' · ' + Math.round(E[1]) + ' mm/yr'],
     ];
@@ -287,7 +287,7 @@
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
     5: 'Rain and snowfall. The tropical rain belt follows the sun; the mid-latitude belts follow the jet stream.',
     6: 'Wind speed ~8 km up. The bright ribbons are the jet streams, meandering around the planet.',
-    8: 'Sea-surface temperature and ocean currents (streaks, sped up). Winds spin the oceans into great gyres; warm currents race along the western edges of oceans, and cold deep water wells up along the equator and some coasts.',
+    8: 'Sea-surface temperature and ocean currents (streaks, sped up). Winds spin the oceans into great gyres; warm currents race along the western edges of oceans, and cold deep water wells up off some coasts. Switch to ↕ to see water rising and sinking.',
     7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex. When it collapses, the cap breaks into lobes and Arctic air spills toward the mid-latitudes.' };
   const modeBox = $('#modes'), layBox = $('#layers');
   VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
@@ -308,11 +308,17 @@
     if (m.id === 0) {
       const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
       lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
+    } else if (m.id === 8 && rend.opt.ocnV) {
+      lg.innerHTML = '<div class="lab"><span>sinking</span><div class="bar" style="background:linear-gradient(90deg,#9e40f2,#5c339e,#1a2138,#1a8c9e,#59fa9e)"></div><span>upwelling</span></div>';
     } else {
       const g = m.stops.map((c, i) => c + ' ' + Math.round(i / (m.stops.length - 1) * 100) + '%').join(',');
       lg.innerHTML = '<div class="lab"><span>' + m.lo + '</span><div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><span>' + m.hi + ' ' + m.unit + '</span></div>';
     }
-    lg.innerHTML += '<div class="desc">' + (DESC[m.id] || '') + '</div>';
+    lg.innerHTML += '<div class="desc">' + (m.id === 8 && rend.opt.ocnV ? 'Water moving up or down (sped-up streaks show the currents). Green: cold deep water wells up where currents pull apart — off coasts where wind drags surface water away, and in places along the equator. Purple: water sinks where currents pile it up (gyre centres), and bright purple marks deep sinking, where winter air chills open polar sea until it turns dense and plunges.' : (DESC[m.id] || '')) + '</div>';
+    if (m.id === 8) {
+      lg.innerHTML += '<div class="vx"><div class="vx-b"><button id="ov-t"' + (rend.opt.ocnV ? '' : ' class="on"') + '>🌡 Surface temperature</button><button id="ov-v"' + (rend.opt.ocnV ? ' class="on"' : '') + '>↕ Upwelling & sinking</button></div></div>';
+      $('#ov-t').onclick = () => { rend.opt.ocnV = false; syncChips(); }; $('#ov-v').onclick = () => { rend.opt.ocnV = true; syncChips(); };
+    }
     if (m.id === 7) {
       lg.innerHTML += '<div class="vx"><div class="vx-m"><span id="vx-lab">Polar vortex</span><div class="vx-bar"><i id="vx-fill"></i></div><b id="vx-val">–</b></div>' +
         '<div class="vx-b"><button id="vx-kill">💥 Collapse it</button><button id="vx-hunt">' + (S.hunt ? '■ Stop search' : '🔎 Find a natural collapse') + '</button></div></div>';

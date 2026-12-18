@@ -6,9 +6,9 @@
    5. SKY     : star field and the analytic atmosphere rim                                                          */
 
 const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2;
+uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm;
 uniform isampler2D tNbr;
-uniform int uMode, uFld; uniform float uCInt;
+uniform int uMode, uFld; uniform float uCInt, uOV;
 layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
 
 vec3 turbo(float x){
@@ -83,6 +83,11 @@ void main(){
   else if(uMode == 8){
     // ocean view: sea-surface temperature, ice on top; land muted so the currents stand out
     if(land) col = mix(landCol(E.x, E.y, E.z, elev, snowc), vec3(0.32), 0.55)*0.62;
+    else if(uOV > 0.5){            // vertical motion: purple sinks, green wells up
+      float w = texelFetch(tOm, fc, 0).w;
+      col = pal5(vec3(0.62,0.25,0.95), vec3(0.36,0.20,0.62), vec3(0.10,0.13,0.22), vec3(0.10,0.55,0.62), vec3(0.35,0.98,0.62), 0.5 + 0.5*sign(w)*sqrt(min(abs(w)/2.5, 1.0)));   // square-root scale: gentle gyre motion still shows
+      col = mix(col, vec3(0.70,0.75,0.82), 0.6*sst(0.0, 35.0, S.w));
+    }
     else col = mix(colorize(S.x - 273.15, 8), vec3(0.80,0.85,0.90), sst(0.0, 35.0, S.w));
   }
   else { col = colorize(field(fc, uMode), uMode); if(!land) col *= 0.93; }
@@ -293,7 +298,7 @@ const GLSL_PART_FS = GLSL_HEAD + `
 uniform float uJet; in float vA; in float vT; out vec4 o;
 void main(){
   vec3 c = uJet > 1.5 ? mix(vec3(0.55,0.85,1.0), vec3(1.0,1.0,1.0), smoothstep(2.0, 12.0, vT)) : uJet > 0.5 ? mix(vec3(0.35,0.95,1.0), vec3(1.0,0.82,0.45), smoothstep(30.0, 70.0, vT)) : mix(vec3(0.50,0.78,0.95), vec3(0.82,0.96,1.0), smoothstep(5.0, 20.0, vT));
-  o = vec4(c, vA*(uJet > 1.5 ? 0.62 : uJet > 0.5 ? 0.55 : 0.5));
+  o = vec4(c, vA*(uJet > 1.5 ? 0.42 : uJet > 0.5 ? 0.55 : 0.5));
 }`;
 
 /* ── sky: stars, nebula glow, atmosphere rim ── */

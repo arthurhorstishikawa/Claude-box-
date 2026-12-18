@@ -77,7 +77,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, m = MODES[o.mode];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fCol.f); gl.viewport(0, 0, s.W, s.H); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
-      uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
+      tOm: s.Ocur, uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   sample() {
@@ -96,7 +96,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, n = Math.min(16, cells.length); if (!n) return [];
     const u = new Float32Array(16); for (let i = 0; i < n; i++) u[i] = cells[i];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fStn.f); gl.viewport(0, 0, 16, 1); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.O[0], uC: u });
+    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.Ocur, uC: u });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     const a = new Float32Array(64), b = new Float32Array(64);
     gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, a);
@@ -113,7 +113,7 @@ class Renderer {
       this.progs.pupd.use().set(s.common()).set({ tP: set.P[set.c], tIdx: this.tIdx, tPos: s.tPos, tW: tex, uIdxSize: [this.IW, this.IH], uVis: dtVis, uFrame: this.frame % 997, uMinSp: minSp, uLife: life, uJet: jet, uVScale: vs || 1 });
       gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); set.c = n;
     };
-    if (this.opt.mode === 8) run(this.parts[0], s.O[0], 0.5, 2, 260, 40);     // ocean view: streaks follow the currents (sped up ×30)
+    if (this.opt.mode === 8) run(this.parts[0], s.Ocur, 0.5, 2, 260, 40);     // ocean view: streaks follow the currents (sped up ×30)
     else run(this.parts[0], s.B[c], 0.0, 0, 200);
     if (this.opt.jet) run(this.parts[1], s.C[c], 26.0, 1, 170);
   }
@@ -158,7 +158,7 @@ class Renderer {
         P.pdraw.use().set({ uVP: this.VP, uCam: this.eye, tP: set.P[set.c], tV: set.V[set.c], uR: R, uTrail: trail, uPx: px, uPxScale: pxScale, uJet: jet });
         gl.bindVertexArray(this.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, jet === 1 ? Math.floor(this.nPart / 5) : this.nPart);
       };
-      if (o.mode === 8) drawSet(this.parts[0], 1.012, 16000, 1.2 * (this.dpr || 1), 2);
+      if (o.mode === 8) drawSet(this.parts[0], 1.012, 3200, 1.2 * (this.dpr || 1), 2);
       else drawSet(this.parts[0], 1.0185, 16000, 1.15 * (this.dpr || 1), 0);
       if (o.jet) drawSet(this.parts[1], 1.0445, 9000, 1.1 * (this.dpr || 1), 1);
     }
