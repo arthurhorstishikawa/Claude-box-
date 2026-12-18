@@ -2478,15 +2478,24 @@ class Renderer {
     7: 'Spin of the upper air. The red cap over the winter pole is the polar vortex. When it collapses, the cap breaks into lobes and Arctic air spills toward the mid-latitudes.' };
   const modeBox = $('#modes'), layBox = $('#layers');
   VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => setView(i, true); modeBox.appendChild(b); });
-  LAYERS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { rend.opt[k] = !rend.opt[k]; syncChips(); }; layBox.appendChild(b); });
+  LAYERS.forEach(([k, name]) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { rend.opt[k] = !rend.opt[k]; syncChips(); saveViewPrefs(); }; layBox.appendChild(b); });
   function syncChips() {
     [...modeBox.children].forEach((c, i) => c.classList.toggle('on', VIEWS[i].m === rend.opt.mode));
     [...layBox.children].forEach((c, i) => c.classList.toggle('on', !!rend.opt[LAYERS[i][0]]));
     drawLegend(); if (S.ready) rend.colorPass();
   }
   function winterPole() { const ph = ((S.sim.days / S.yearDays + S.sim.opt.startPhase) % 1 + 1) % 1; return Math.sin(ph * 2 * Math.PI) < 0 ? 1.3 : -1.3; }
-  function setView(i, fly) {
-    const v = VIEWS[i]; rend.opt.mode = v.m; for (const [k] of LAYERS) rend.opt[k] = v.on.includes(k);
+  // the layers you switch on or off are remembered per view (and kept on this device between visits)
+  const PREF_KEY = 'tessera.viewLayers.v1';
+  let PREFS = {}; try { PREFS = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { PREFS = {}; }
+  function saveViewPrefs() {
+    if (S.view === undefined || CINE.on) return;
+    PREFS[S.view] = LAYERS.map(([k]) => k).filter(k => rend.opt[k]);
+    try { localStorage.setItem(PREF_KEY, JSON.stringify(PREFS)); } catch (e) { /* storage blocked: still remembered for this visit */ }
+  }
+  function setView(i, fly, useSaved = fly) {
+    const v = VIEWS[i], on = (useSaved && Array.isArray(PREFS[i])) ? PREFS[i] : v.on;
+    S.view = i; rend.opt.mode = v.m; for (const [k] of LAYERS) rend.opt[k] = on.includes(k);
     syncChips();
     if (fly && v.pole && S.sim) goTo(winterPole(), cam.lon, 2.7);
   }
@@ -2811,7 +2820,7 @@ class Renderer {
     });
   }
   resetEvents();
-  setView(0);
+  setView(0, false, true);
 
   function clockText() {
     const sim = S.sim, yd = S.yearDays, ph = ((sim.days / yd + sim.opt.startPhase) % 1 + 1) % 1;
