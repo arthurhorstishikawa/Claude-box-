@@ -9,27 +9,28 @@
   gl.getExtension('EXT_float_blend'); gl.getExtension('OES_texture_float_linear');
 
   const S = {
-    L: +(new URLSearchParams(location.search).get('L') || 5), seed: 20240617, yearDays: 120, speed: 1.5, paused: false,
+    L: +(new URLSearchParams(location.search).get('L') || 5), seed: 20240617, wtype: (() => { const q = new URLSearchParams(location.search).get('world'); if (q) return q; try { return localStorage.getItem('tessera.world') || 'earth'; } catch (e) { return 'earth'; } })(), yearDays: 120, speed: 1.5, paused: false,
     cam: { lat: 0.42, lon: 2.4, dist: 3.9, vlat: 0, vlon: 0, auto: true }, world: null, sim: null, rend: null, ready: false,
     probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: 1, rscale: 1,
   };
   const rend = S.rend = new Renderer(gl, canvas);
+  const WNAME = { earth: 'Earthlike', pangaea: 'Supercontinent', islands: 'Archipelago', ocean: 'Water world', dry: 'Dry world', classic: 'Classic' };
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], MD = [31,28,31,30,31,30,31,31,30,31,30,31];
   const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : Math.round(n / 1000) + 'K';
 
   /* ── world building (worker) ── */
   let worker = null, mark = 0;
   function srcOf(id) { return document.getElementById(id).textContent; }
-  function buildWorldAsync(L, seed, onProg) {
+  function buildWorldAsync(L, seed, onProg, type) {
     return new Promise((res, rej) => {
       try {
         const blob = new Blob([srcOf('src-worker')], { type: 'text/javascript' });
         const w = new Worker(URL.createObjectURL(blob));
         w.onmessage = e => { if (e.data.done) { res(e.data.world); w.terminate(); } else onProg(e.data.progress, e.data.f); };
-        w.onerror = ev => { w.terminate(); setTimeout(() => { try { res(buildWorld(L, seed, onProg)); } catch (e2) { rej(e2); } }, 30); };
-        w.postMessage({ L, seed });
+        w.onerror = ev => { w.terminate(); setTimeout(() => { try { res(buildWorld(L, seed, onProg, type)); } catch (e2) { rej(e2); } }, 30); };
+        w.postMessage({ L, seed, type });
       } catch (err) {
-        setTimeout(() => { try { res(buildWorld(L, seed, onProg)); } catch (e2) { rej(e2); } }, 30);
+        setTimeout(() => { try { res(buildWorld(L, seed, onProg, type)); } catch (e2) { rej(e2); } }, 30);
       }
     });
   }
@@ -41,9 +42,9 @@
     $('#probe').hidden = true; $('#marker').style.display = 'none'; S.probe = null; if (S.sim) clearStations();
     $('#skip').style.display = 'none';
     bootShow('Raising continents…', 0.02);
-    const labels = { mesh: 'Tiling the sphere…', terrain: 'Raising continents…', index: 'Indexing cells…', done: 'Uploading…' };
+    const labels = { mesh: 'Tiling the sphere…', terrain: S.wtype === 'classic' ? 'Raising continents…' : 'Drifting tectonic plates…', index: 'Indexing cells…', done: 'Uploading…' };
     let world;
-    try { world = await buildWorldAsync(S.L, S.seed, (st, f) => bootShow(labels[st] || st, f * 0.45)); }
+    try { world = await buildWorldAsync(S.L, S.seed, (st, f) => bootShow(labels[st] || st, f * 0.45), S.wtype); }
     catch (e) { return fatal('World generation failed: ' + e.message); }
     S.world = world;
     await new Promise(r => setTimeout(r, 20));
@@ -53,7 +54,7 @@
       rend.attach(S.sim, world.idx, world.IW, world.IH, world.terr.walls);
       rend.partCount = Math.round(256 * 128 * S.partDensity); rend.initParticles(rend.partCount);
     } catch (e) { console.error(e); return fatal('GPU setup failed: ' + e.message); }
-    $('#sub').textContent = world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
+    $('#sub').textContent = (WNAME[S.wtype] || 'World') + ' · ' + world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
     await warmup(S.L >= 7 ? 4 : 6);
   }
 
@@ -559,6 +560,16 @@
   S.setSpeed = setSpeed; $('#speedbar').querySelectorAll('button').forEach(b => b.onclick = () => setSpeed(+b.dataset.s)); setSpeed(2);
   $('#exag').oninput = e => { rend.opt.exag = +e.target.value; $('#exag-v').textContent = '×' + e.target.value; };
   $('#newworld').onclick = () => { S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
+  // world types: picking one builds a fresh world of that kind (and is remembered on this device)
+  const WNOTE = { earth: 'Drifting plates: continents with mountain belts where they collide, trenches and island arcs where oceans dive, ridges where they split.',
+    pangaea: 'All the land fused into one supercontinent, ringed by a world ocean. Expect a vast, dry interior.',
+    islands: 'Mostly ocean with small continents, volcanic island arcs and hotspot chains.',
+    ocean: '95% ocean: only island arcs and volcanic peaks break the surface.',
+    dry: 'Land covers most of the planet; the seas are small and inland.',
+    classic: 'The original noise-based continents.' };
+  function syncWorld() { $('#seg-w').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.wtype)); $('#w-note').textContent = WNOTE[S.wtype] || ''; }
+  $('#seg-w').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.v === S.wtype) return; S.wtype = b.dataset.v; try { localStorage.setItem('tessera.world', S.wtype); } catch (er) { } syncWorld(); S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
+  syncWorld();
   $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; s.yr = {}; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); } };
   $('#seg-y button[data-v="120"]').classList.add('on'); $('#seg-p button[data-v="' + S.partDensity + '"]')?.classList.add('on');
   $('#exag').dispatchEvent(new Event('input'));

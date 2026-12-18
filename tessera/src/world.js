@@ -31,11 +31,11 @@ function buildIndexMap(mesh, IW, IH) {
   }
   return out;
 }
-function buildWorld(L, seed, progress) {
+function buildWorld(L, seed, progress, type) {
   progress && progress('mesh', 0.0);
   const mesh = buildMesh(L);
   progress && progress('terrain', 0.2);
-  const terr = genTerrain(mesh, seed, 0.31);
+  const terr = (!type || type === 'classic') ? genTerrain(mesh, seed, 0.31) : genTerrainPlates(mesh, seed, type);
   progress && progress('index', 0.85);
   const IW = L >= 8 ? 2048 : 1024, IH = IW >> 1;
   const idx = buildIndexMap(mesh, IW, IH);
@@ -44,8 +44,8 @@ function buildWorld(L, seed, progress) {
 }
 if (typeof self !== 'undefined' && typeof document === 'undefined') {
   self.onmessage = e => {
-    const { L, seed } = e.data;
-    const w = buildWorld(L, seed, (s, f) => self.postMessage({ progress: s, f }));
+    const { L, seed, type } = e.data;
+    const w = buildWorld(L, seed, (s, f) => self.postMessage({ progress: s, f }), type);
     const m = w.mesh, tr = w.terr;
     const tl = [m.tv.buffer, m.vp.buffer, m.nbr.buffer, m.pos.buffer, m.g.buffer, m.area.buffer, tr.elev.buffer, tr.lvl.buffer, tr.walls.buffer, w.idx.buffer];
     self.postMessage({ done: true, world: w }, tl);

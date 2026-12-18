@@ -172,3 +172,5 @@ body.stv-open #hud{visibility:hidden}
 #stv .yr span{color:var(--dim);text-align:right}#stv .yr .hi{color:#ff9e8a}#stv .yr .lo{color:#8cc4ff}
 #stv .yr.sa{border-color:#ffb070;background:rgba(255,176,112,.08)}#stv .yr.sb{border-color:#6fc3ff;background:rgba(111,195,255,.08)}
 #stv .stv-hint{font-size:11.5px;color:var(--dim);line-height:1.45}
+#panel .seg.wrap{flex-wrap:wrap}#panel .seg.wrap button{flex:1 1 30%}
+#panel .note{font-size:11px;color:var(--dim);line-height:1.4;margin:6px 0 10px}
