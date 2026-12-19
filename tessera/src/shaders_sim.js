@@ -242,7 +242,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
 uniform isampler2D tNbr;
-uniform float uUpw, uGHK;     // uGHK: greenhouse push from CO2 [K], before feedbacks
+uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
@@ -314,13 +314,14 @@ void main(){
   float qn = insolQ(sphi, cphi, uSD, uCD);
   qn *= exp(-0.8*texelFetch(tAe, fc, 0).x);      // volcanic veil: sulfate droplets reflect sunlight back to space
   float Tg = S.x, soil = S.z, snow = S.w;
-  float upw = 0.0;
+  float upw = 0.0, nbW = 0.0;      // nbW: warmest open-water neighbour [K] (warm water melting the ice edge)
   if(!land){
     // ocean currents carry heat and sea ice; coasts are walls (a land neighbour contributes this cell's own value)
     vec4 Oc = texelFetch(tO, fc, 0), Oa = texelFetch(tO, u0, 0), Ob = texelFetch(tO, u1, 0), Ocn = texelFetch(tO, u2, 0);
     vec4 Sa = texelFetch(tS, u0, 0), Sb = texelFetch(tS, u1, 0), Sc = texelFetch(tS, u2, 0);
     bool la = P0.w > 0.0, lb = P1.w > 0.0, lc = P2.w > 0.0;
     vec4 wo = slw(-Oc.xyz*k, p, e0, e1, e2);
+    if(!la && Sa.w < 5.0) nbW = max(nbW, Sa.x); if(!lb && Sb.w < 5.0) nbW = max(nbW, Sb.x); if(!lc && Sc.w < 5.0) nbW = max(nbW, Sc.x);
     Tg = ad(S.x, la ? S.x : Sa.x, lb ? S.x : Sb.x, lc ? S.x : Sc.x, wo);
     snow = max(ad(S.w, la ? S.w : Sa.w, lb ? S.w : Sb.w, lc ? S.w : Sc.w, wo), 0.0);
     // divergent surface water is replaced from below by cold deep water (equatorial and coastal upwelling)
@@ -347,7 +348,7 @@ void main(){
     if(Tgeq > 306.0) Tgeq = 306.0 + (Tgeq-306.0)*0.55;
   } else {
     if(Tgeq > 299.0) Tgeq = 299.0 + (Tgeq-299.0)*0.35;
-    Tgeq = mix(Tgeq, 272.0 + uSeaSST*cphi*cphi, (0.42 + 0.33*sst(0.6, 0.95, abs(sphi)))*(1.0-ice));   // polar seas mix deep: summer sun barely warms them   // ice insulates the sea from ocean heat
+    Tgeq = mix(Tgeq, 272.0 + uSeaSST*cphi*cphi, (0.42 + (0.33 + uSeaW)*sst(0.6, 0.95, abs(sphi)))*(1.0-ice));   // polar seas mix deep: summer sun barely warms them   // ice insulates the sea from ocean heat
   }
   Tgeq += uGHK;      // extra CO2 traps outgoing heat (ice/snow albedo and vapour then amplify it on their own)
   float tauG = land ? 3.5*86400.0 : mix(40.0, 2.5, ice)*86400.0;   // ice has a thin, fast-responding surface
@@ -469,8 +470,9 @@ void main(){
       float Tie = tgBase(qn*(1.0-0.55)*(1.0-0.5*cfr)/0.76);               // what a ponded ice top would warm to
       float top = max(Tie - 273.15, 0.0)*0.0021 + max(Ta - 273.15, 0.0)*0.003;   // m/day
       float Tocn = 272.0 + uSeaSST*cphi*cphi;
-      float bot = max(Tocn - TF, 0.0)*0.0006 + 0.0003;                    // ocean heat from below
-      h += (grow - top - bot)*dd;
+      float bot = (max(Tocn - TF, 0.0)*uIceB + 0.0003)*(0.25 + 1.5*sst(0.15, 0.9, qn));   // ocean heat from below: mostly summer sun soaking in through leads                    // ocean heat from below
+      float lat = max(nbW - TF, 0.0)*uIceL;                               // warm open water next door melts the edge (sides and underside)
+      h += (grow - top - bot - lat)*dd*uIceF;
       if(h > 0.0) Tgn = min(Tgn, 273.15);                                 // a melting ice top holds 0 °C
       else Tgn = max(Tgn, TF + 0.2);                                      // just-opened water starts near freezing
       h += snowing ? pmm*0.0015 : 0.0;                                    // snow on the pack
