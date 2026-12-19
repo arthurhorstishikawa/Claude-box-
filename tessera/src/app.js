@@ -1101,7 +1101,7 @@
       }
       // emissions rise with industry, peak, then fall as efficiency improves; clean energy cuts the rest
       const inten = smt(2.8, 3.4, c.tech) * (1 - 0.5 * smt(3.8, 5.5, c.tech));
-      c.emis = 0.00012 * Math.pow(c.pop, 0.8) * inten * (1 - c.green) - (c.era >= 4 && c.green > 0.9 ? (0.03 + 0.00002 * Math.pow(c.pop, 0.8)) * smt(290, 340, CB.C) : 0);   // capture winds down once CO2 is back near pre-industrial
+      c.emis = 0.000046 * Math.pow(c.pop, 0.8) * inten * (1 - c.green) - (c.era >= 4 && c.green > 0.9 ? (0.009 + 0.000006 * Math.pow(c.pop, 0.8)) * smt(290, 340, CB.C) : 0);   // capture winds down once CO2 is back near pre-industrial
       // hard times: the climate no longer feeds them
       if (c.pop < 0.62 * c.peak && c.peak > 5 && !c.said.f) { c.said.f = 1; post('🥀', 'Hard times for the ' + c.name + ': heat and failed harvests — population down ' + Math.round(100 * (1 - c.pop / c.peak)) + '%', lat(c.cap), lon(c.cap)); }
       if (c.pop > 0.9 * c.peak) c.said.f = 0;
