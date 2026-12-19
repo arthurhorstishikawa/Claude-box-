@@ -3949,8 +3949,9 @@ class Renderer {
     civAccord();
     // room to grow: all nations together stop at ~40% of the land (on Earth farms and cities cover about that much),
     // and green modern nations protect what is left of the wild
-    if (!CIV.landN) { CIV.landN = 0; for (let i = 0; i < m.N; i++) if (el[i] > 0) CIV.landN++; }
-    let ownN = 0; for (const c of CIV.list) if (c.alive) ownN += c.cells.length;
+    if (!CIV.landN || !CIV.tropN) { CIV.landN = 0; CIV.tropN = 0; for (let i = 0; i < m.N; i++) if (el[i] > 0) { CIV.landN++; if (Math.abs(m.pos[i*3+2]) < 0.26) CIV.tropN++; } }
+    let ownN = 0, ownT = 0; for (const c of CIV.list) if (c.alive) { ownN += c.cells.length; for (const i of c.cells) if (Math.abs(m.pos[i*3+2]) < 0.26) ownT++; }
+    const tropFull = ownT >= 0.3 * Math.max(1, CIV.tropN);   // leave most of the rainforest belt standing
     const room = 1 - Math.min(1, ownN / (0.4 * CIV.landN));
     for (const c of CIV.list) {
       if (!c.alive) continue;
@@ -3968,7 +3969,7 @@ class Renderer {
         const tries = 1 + c.era; let met = null;
         for (let t = 0; t < tries; t++) {
           let best = -1, bh = 0.08;
-          for (const i of c.cells) for (let k = 0; k < 3; k++) { const j = m.nbr[i*3+k]; if (own[j] >= 0) { if (own[j] !== c.id) met = own[j]; continue; } if (el[j] <= 0) continue; const v = h[j] + 0.05 * Math.random(); if (v > bh) { bh = v; best = j; } }
+          for (const i of c.cells) for (let k = 0; k < 3; k++) { const j = m.nbr[i*3+k]; if (own[j] >= 0) { if (own[j] !== c.id) met = own[j]; continue; } if (el[j] <= 0 || (tropFull && Math.abs(m.pos[j*3+2]) < 0.26)) continue; const v = h[j] + 0.05 * Math.random(); if (v > bh) { bh = v; best = j; } }
           if (best < 0) break; own[best] = c.id; c.cells.push(best); CIV.dirty = true;
         }
         if (met !== null && !c.said['m' + met]) { const o = civByID(met); if (o && o.alive) { c.said['m' + met] = 1; o.said['m' + c.id] = 1; post('🤝', 'The ' + c.name + ' and the ' + o.name + ' meet at their borders', lat(c.cap), lon(c.cap)); } }
