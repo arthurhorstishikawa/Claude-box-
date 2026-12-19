@@ -249,8 +249,9 @@ void main(){
 
 /* ── pass 1: advection + thermodynamics + moisture + surface ── */
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
+uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe, tEn;
 uniform isampler2D tNbr;
+uniform float uEnso;
 uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge, uStormIn;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
@@ -373,6 +374,7 @@ void main(){
     if(Tgeq > 299.0) Tgeq = 299.0 + (Tgeq-299.0)*0.35;
     Tgeq = mix(Tgeq, 272.0 + uSeaSST*cphi*cphi, (0.42 + (0.33 + uSeaW)*sst(0.6, 0.95, abs(sphi)))*(1.0-ice));   // polar seas mix deep: summer sun barely warms them   // ice insulates the sea from ocean heat
   }
+  if(!land) Tgeq += uEnso*texelFetch(tEn, fc, 0).x*(1.0-ice);   // El Niño warms (La Niña cools) the eastern half of the widest tropical ocean
   Tgeq += uGHK;      // extra CO2 traps outgoing heat (ice/snow albedo and vapour then amplify it on their own)
   float tauG = land ? 3.5*86400.0 : mix(40.0, 2.5, ice)*86400.0;   // ice has a thin, fast-responding surface
   float ratio = land ? 0.75 : mix(0.05, 0.75, ice);

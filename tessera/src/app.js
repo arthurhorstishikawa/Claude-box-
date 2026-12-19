@@ -947,7 +947,8 @@
   const smt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const algaeJS = (c, iceCm) => iceCm > 5 ? 0 : Math.max(0, 1 - 0.1 * Math.ceil(Math.max(5 - c, 0) + Math.max(c - 24, 0) - 1e-4));
   let CB;
-  function carbonReset() { CB = cbFresh(); if (S.sim) S.sim.ghk = 0; }
+  let ENSO = { T: 0, h: 0, phase: null, sim: null, lastD: -1, mn: 0, mx: 0, lon: 0, since: 0 };
+  function carbonReset() { CB = cbFresh(); if (S.sim) S.sim.ghk = 0; ENSO = { T: 0, h: 0, phase: null, sim: null, lastD: -1, mn: 0, mx: 0, lon: 0, since: 0 }; }
   function cbFresh() { return { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C }, Ds0: 0, desert: 0, said: {} }; }
   carbonReset();
   let EX = null, VX = null;                        // last climate + biome readbacks (E and V textures), shared with civs and the probe
@@ -1180,7 +1181,7 @@
       const data = { v: 1, tv: SAVE_TV, at: Date.now(), L: S.L, seed: S.seed, wtype: S.wtype, yearDays: S.yearDays, sim: S.sim.snapshot(),
         carbon: JSON.parse(JSON.stringify(CB)), civ: { list: CIV.list.map(c => Object.assign({}, c)), owner: CIV.owner, next: CIV.next, on: CIV.on, accord: !!CIV.accord },
         st: { next: ST.next, list: ST.list.map(s => ({ id: s.id, name: s.name, cell: s.cell, lat: s.lat, lon: s.lon, land: s.land, t: s.t, d: s.d, yr: s.yr, rec: s.rec })) },
-        ev: { rec: EV.rec, news: EV.news, said: EV.said || null } };
+        ev: { rec: EV.rec, news: EV.news, said: EV.said || null }, enso: { T: ENSO.T, h: ENSO.h, phase: ENSO.phase } };
       await idbDo('readwrite', st => st.put(data, 'auto')); SAVE.t = Date.now(); SAVE.ok = true;
     } catch (e) { console.warn('save failed', e); SAVE.ok = false; }
     SAVE.busy = false; saveNote();
@@ -1197,6 +1198,7 @@
     CIV = { list: d.civ.list, owner: d.civ.owner, h: null, lastT: -1, dirty: true, upT: 0, next: d.civ.next, on: d.civ.on, accord: !!d.civ.accord };
     ST.next = d.st.next; for (const s of d.st.list) { const pin = document.createElement('div'); pin.className = 'pin'; pin.textContent = s.id; pin.onclick = () => openSV(s.id); $('#hud').appendChild(pin); ST.list.push(Object.assign(s, { pin })); }
     syncStBtn(); EV.rec = d.ev.rec; EV.news = d.ev.news || []; renderNews(); $('#newsbtn').textContent = EV.news.length;
+    ENSO = Object.assign({ T: 0, h: 0, phase: null, sim: null, lastD: -1, mn: 0, mx: 0, lon: 0, since: 0 }, d.enso || {}); ENSO.sim = null; ENSO.lastD = -1;
     CB.lastT = -1; carbonTick(true); civUpload(true); civMarks();
   }
   setInterval(() => { if (S.ready && !document.hidden) saveGame('auto'); }, 45000);
@@ -1205,7 +1207,51 @@
 
   /* ── test monitor: one row of global numbers per sim year, to copy out after a long run ── */
   const MON = { rows: [], lastY: -1, run: false };
-  const MON_COLS = ['year', 'CO2', 'civ', 'land', 'algae', 'water', 'deepD', 'Tglob', 'Tland', 'SST', 'iceN%', 'iceS%', 'trees', 'grass', 'tropRain', 'desert%', 'civs', 'eras', 'green%', 'civLand%', 'civTrop%', 'days/s', 'fps'];
+
+  /* ── El Niño: a slow see-saw of the widest tropical ocean. A damped oscillator (heat piling up in the warm west, then
+     sloshing east) with random kicks gives warm (El Niño) and cool (La Niña) phases every 2–7 years. The pattern warms
+     or cools the eastern half of that ocean; the rain belt and the droughts then follow the warm water on their own. ── */
+  function ensoBuild() {
+    const sim = S.sim, m = sim.mesh, el = sim.terr.elev, N = m.N, NX = 120, NY = 60, D = 360 / NX;
+    const land = new Float32Array(NX * NY), cnt = new Float32Array(NX * NY), bin = new Int32Array(N);
+    for (let i = 0; i < N; i++) { const la = Math.asin(m.pos[i*3+2]) * 180 / Math.PI, lo = Math.atan2(m.pos[i*3+1], m.pos[i*3]) * 180 / Math.PI;
+      const r = Math.min(NY - 1, Math.floor((la + 90) / 3)), c = Math.min(NX - 1, Math.floor((lo + 180) / D)), b = r * NX + c; bin[i] = b; cnt[b]++; if (el[i] > 0) land[b]++; }
+    const isL = (r, c) => { c = ((c % NX) + NX) % NX; for (let k = 0; k < NX; k++) { const b = r * NX + ((c + k) % NX); if (cnt[b]) return land[b] / cnt[b] > 0.5; if (k > 2) break; } return false; };
+    const run = (r, c) => { let e = 0, w = 0; while (e < NX && !isL(r, c + e + 1)) e++; while (w < NX && !isL(r, c - w - 1)) w--; return [w, e]; };   // sea bins west (≤0) and east of c
+    // the widest basin along the equator
+    const r0 = NY >> 1; let best = null;
+    for (const rr of [r0 - 1, r0]) for (let c = 0; c < NX; c++) { if (isL(rr, c)) continue; const [w, e] = run(rr, c); const wd = e - w + 1; if (!best || wd > best.wd) best = { wd, west: c + w, east: c + e }; }
+    const out = new Float32Array(sim.W * sim.H * 4);
+    if (best && best.wd * D >= 50) {
+      const wd = Math.min(best.wd, NX);
+      for (let i = 0; i < N; i++) { if (el[i] > 0) continue; const la = Math.asin(m.pos[i*3+2]) * 180 / Math.PI; if (Math.abs(la) > 16) continue;
+        const c = bin[i] % NX; const f = (((c - best.west) % NX) + NX) % NX / Math.max(1, wd - 1); if (f > 1.02) continue;     // outside the basin
+        const ty = Math.max(0, 1 - (la / 14) * (la / 14));
+        const pat = smt(0.35, 0.9, f) - 0.35 * smt(0.4, 0.05, f);
+        out[i*4] = 1.6 * ty * pat; }
+      ENSO.lon = ((best.west + wd * 0.75) * D - 180) * Math.PI / 180;
+    }
+    sim.setEnso(out); ENSO.sim = sim; ENSO.ok = !!(best && best.wd * D >= 50);
+  }
+  function ensoTick() {
+    const sim = S.sim; if (!sim) return; if (ENSO.sim !== sim) ensoBuild(); if (!ENSO.ok) { sim.enso = 0; return; }
+    const d = sim.days; if (ENSO.lastD < 0 || d < ENSO.lastD) ENSO.lastD = d; let dt = d - ENSO.lastD; if (dt < 0.25) return; ENSO.lastD = d;
+    const Y = S.yearDays, w = 2 * Math.PI / (4 * Y), del = 1 / (2.2 * Y), sig = Math.sqrt(2 * del) * 1.05;
+    while (dt > 0) { const h = Math.min(dt, 2); dt -= h;
+      const ph = 2 * Math.PI * ((d - dt) / Y), lock = 1 + 0.5 * Math.cos(ph - 2 * Math.PI * 0.92);   // kicks are strongest late in the year: events peak around then
+      let g = 0; for (let k = 0; k < 6; k++) g += Math.random(); g = (g - 3) * Math.SQRT2;
+      const T = ENSO.T; ENSO.T += h * (-del * T + w * ENSO.h) + sig * Math.sqrt(h) * lock * g; ENSO.h += h * (-w * T - del * ENSO.h); }
+    ENSO.T = Math.max(-3, Math.min(3.5, ENSO.T));
+    ENSO.mn = Math.min(ENSO.mn, ENSO.T); ENSO.mx = Math.max(ENSO.mx, ENSO.T);
+    sim.enso = ENSO.T > 0 ? 1.35 * ENSO.T : ENSO.T;            // El Niños run warmer than La Niñas run cold
+    const T = ENSO.T, lat = 0, lon = ENSO.lon;
+    if (d - ENSO.since > 0.25 * Y) {
+      if (T > 0.9 && ENSO.phase !== 'n') { ENSO.phase = 'n'; ENSO.since = d; post('🌊', T > 1.8 ? 'A strong El Niño: the eastern tropical ocean runs hot — rain moves east, droughts hit the western shores' : 'El Niño: the eastern tropical ocean warms and the rain belt drifts east with it', lat, lon); }
+      else if (T < -0.9 && ENSO.phase !== 'a') { ENSO.phase = 'a'; ENSO.since = d; post('🌀', 'La Niña: cold water wells up in the eastern tropical ocean — the west turns wetter, the east drier', lat, lon); }
+      else if (Math.abs(T) < 0.3 && ENSO.phase) { post('〰️', (ENSO.phase === 'n' ? 'El Niño' : 'La Niña') + ' fades: the tropical ocean is back to normal', lat, lon); ENSO.phase = null; ENSO.since = d; }
+    }
+  }
+  const MON_COLS = ['year', 'CO2', 'civ', 'land', 'algae', 'water', 'deepD', 'Tglob', 'Tland', 'SST', 'iceN%', 'iceS%', 'trees', 'grass', 'tropRain', 'desert%', 'civs', 'eras', 'green%', 'civLand%', 'civTrop%', 'enso', 'ensoMin', 'ensoMax', 'days/s', 'fps'];
   function monSample() {
     const sim = S.sim; if (!sim || !CB) return; const m = sim.mesh, el = sim.terr.elev, N = m.N;
     const Sx = sim.readTex(sim.S[sim.cur]), Vx = sim.readTex(sim.V[sim.ce]), Ex = sim.readTex(sim.E[sim.ce]);
@@ -1220,7 +1266,9 @@
       (T / w).toFixed(2), (Tl / wl).toFixed(2), (Ts / Math.max(ws, 1e-9)).toFixed(2), (100 * iN / oN).toFixed(1), (100 * iS / oS).toFixed(1), (tr / wl).toFixed(3), (gr / wl).toFixed(3),
       P.length ? P[P.length >> 1].toFixed(0) : '-', (100 * (CB.desert || 0)).toFixed(1), L.length, L.map(c => c.era).join(''), L.length ? Math.round(100 * L.reduce((s, c) => s + (c.green || 0), 0) / L.length) : 0,
       ...(() => { let own = 0, lc = 0, ot = 0, lt = 0; const O = CIV && CIV.owner; for (let i = 0; i < N; i++) if (el[i] > 0) { lc++; const t = Math.abs(m.pos[i*3+2]) < 0.26; if (t) lt++; if (O && O[i] >= 0) { own++; if (t) ot++; } } return [(100 * own / lc).toFixed(1), (100 * ot / Math.max(lt, 1)).toFixed(1)]; })(),
+      ENSO.T.toFixed(2), ENSO.mn.toFixed(2), ENSO.mx.toFixed(2),
       (S.simRate || 0).toFixed(2), Math.round(1000 / fpsAvg)];
+    ENSO.mn = ENSO.mx = ENSO.T;
     MON.rows.push(r); monDraw();
   }
   function monDraw() {
@@ -1284,7 +1332,7 @@
     S.fc = (S.fc || 0) + 1; if (!(S.lite && !S.paused && S.speed > 1 && !pointers.size && !cam.goto && !CINE.on && (S.fc & 1))) rend.draw();   // lite: draw every other frame while time runs fast
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
-    if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
+    if (!S.paused) { try { ensoTick(); } catch (er) { console.error(er); } } if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
     try { monTick(); } catch (er) { console.error(er); }
     placeHL(); placePins();
     if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); if (SV.id) renderSV(); drawCivs(); }
