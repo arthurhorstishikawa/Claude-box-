@@ -200,7 +200,7 @@ class Renderer {
       P.wall.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tNbr: s.tNbr, tCol: this.tCol });
       gl.bindVertexArray(this.wallVao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.nWalls);
     }
-    if (o.rivers && this.nRiv) {
+    if (o.rivers && this.nRiv && !this.lite) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       P.river.use().set({ uVP: this.VP, uCam: this.eye, uStepR: stepR, uCell: this.rivCellAng, uPxScale: 2 * Math.tan(this.fov / 2) / this.vh, uPx: 1.1 * (this.dpr || 1), uThr: 1.6 });
       gl.bindVertexArray(this.rivVao); gl.drawArrays(gl.TRIANGLES, 0, this.nRiv);

@@ -367,7 +367,7 @@ void main(){
   float qabs = qn*(1.0-alb)*(1.0-0.50*cfr)/0.76;
   float Tgeq = tgBase(qabs);
   if(land){
-    Tgeq -= 6.5e-3*elev + 14.0*glac; Tgeq += uWarm*(1.0-soil)*(1.0-snowc)*sst(0.2,0.9,qn);
+    Tgeq -= 6.5e-3*elev + 14.0*glac; Tgeq += uWarm*(1.0-0.75*soil)*(1.0-snowc)*sst(0.2,0.9,qn);   // dry ground heats most, but humid air over wet ground traps heat too
     if(Tgeq > 306.0) Tgeq = 306.0 + (Tgeq-306.0)*0.55;
   } else {
     if(Tgeq > 299.0) Tgeq = 299.0 + (Tgeq-299.0)*0.35;

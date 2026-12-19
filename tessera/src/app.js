@@ -1232,6 +1232,9 @@
     if (y !== MON.lastY) { MON.lastY = y; monSample(); }
     if (MON.run && S.sim.days / S.yearDays >= MON.until) { MON.run = false; setSpeed(0); toast('Test finished: copy the results and paste them to Claude.', 6000); }
   }
+  function setLite(on) { S.lite = !!on; rend.lite = S.lite; if (!S.lite && rend.pFrac < 0.5) rend.pFrac = 0.5; try { localStorage.setItem('tessera.lite', S.lite ? '1' : '0'); } catch (e) {} $('#seg-g').querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.v === 'lite') === S.lite)); }
+  $('#seg-g').onclick = e => { const b = e.target.closest('button'); if (b) setLite(b.dataset.v === 'lite'); };
+  setLite((() => { try { return localStorage.getItem('tessera.lite') === '1'; } catch (e) { return false; } })());
   $('#monbtn').onclick = () => { closeSheets(); $('#mon').hidden = false; if ($('#mon-seed')) $('#mon-seed').value = S.seed; if ($('#mon-storm') && S.sim) $('#mon-storm').value = String(S.sim.par.stormIn); if (!MON.rows.length) { MON.lastY = Math.floor(S.sim.days / S.yearDays); monSample(); } else monDraw(); };
   $('#mon-x').onclick = () => { $('#mon').hidden = true; };
   $('#mon-now').onclick = () => monSample();
@@ -1247,7 +1250,7 @@
 
   /* ── main loop ── */
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2) * S.rscale, w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2) * (S.lite ? Math.min(S.rscale, 0.6) : S.rscale), w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     rend.dpr = dpr;
   }
@@ -1277,7 +1280,8 @@
     S.fcount = (S.fcount || 0) + 1;
     if ((stepped > 0 && now - (S.colT || 0) > 45) || S.fcount % 4 === 0) { S.colT = now; if (rend.opt.fronts || rend.opt.mode === 7) sim.diag(); rend.colorPass(); }   // diagnostics only feed fronts and the vortex view
     rend.updateParticles(2600 * Math.max(0.35, Math.min(1.3, cam.dist / 3.9)));
-    rend.setCamera(cam, canvas.width, canvas.height); rend.draw();
+    rend.setCamera(cam, canvas.width, canvas.height);
+    S.fc = (S.fc || 0) + 1; if (!(S.lite && !S.paused && S.speed > 1 && !pointers.size && !cam.goto && !CINE.on && (S.fc & 1))) rend.draw();   // lite: draw every other frame while time runs fast
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
     if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
@@ -1286,7 +1290,7 @@
     if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); if (SV.id) renderSV(); drawCivs(); }
     // dynamic render resolution: keep the frame rate up on slow GPUs
     if (now - (S.rsT || 0) > 1500) {          // (fpsAvg is the mean frame time in ms)
-      S.rsT = now; const pf = rend.pFrac || 1;
+      S.rsT = now; const pf = rend.pFrac || 1; if (S.lite) rend.pFrac = Math.min(pf, 0.35);
       if (fpsAvg > 30 && S.maxSteps <= 1) { if (pf > 0.5) rend.pFrac = Math.max(0.5, pf - 0.125); else if (S.rscale > 0.55) S.rscale = Math.max(0.55, S.rscale - 0.1); }   // slow: thin the streaks first, then lower the resolution
       else if (fpsAvg < 18) { if (S.rscale < 1) S.rscale = Math.min(1, S.rscale + 0.05); else if (pf < 1) rend.pFrac = Math.min(1, pf + 0.125); }
     }
