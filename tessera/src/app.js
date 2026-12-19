@@ -1232,11 +1232,12 @@
     if (y !== MON.lastY) { MON.lastY = y; monSample(); }
     if (MON.run && S.sim.days / S.yearDays >= MON.until) { MON.run = false; setSpeed(0); toast('Test finished: copy the results and paste them to Claude.', 6000); }
   }
-  $('#monbtn').onclick = () => { closeSheets(); $('#mon').hidden = false; if (!MON.rows.length) { MON.lastY = Math.floor(S.sim.days / S.yearDays); monSample(); } else monDraw(); };
+  $('#monbtn').onclick = () => { closeSheets(); $('#mon').hidden = false; if ($('#mon-seed')) $('#mon-seed').value = S.seed; if (!MON.rows.length) { MON.lastY = Math.floor(S.sim.days / S.yearDays); monSample(); } else monDraw(); };
   $('#mon-x').onclick = () => { $('#mon').hidden = true; };
   $('#mon-now').onclick = () => monSample();
   $('#mon-clr').onclick = () => { MON.rows = []; monDraw(); };
   if ($('#mon-storm')) { $('#mon-storm').value = String(S.sim ? S.sim.par.stormIn : 0); $('#mon-storm').onchange = e => { if (S.sim) S.sim.par.stormIn = +e.target.value; }; }
+  if ($('#mon-go')) $('#mon-go').onclick = () => { const v = parseInt(($('#mon-seed').value || '').replace(/\D/g, ''), 10); if (!isFinite(v)) { toast('Type a seed number first'); return; } S.seed = v | 0; MON.rows = []; MON.run = false; $('#mon').hidden = true; load(); };
   $('#mon-run').onclick = () => { if ($('#mon-storm')) S.sim.par.stormIn = +$('#mon-storm').value; MON.until = Math.floor(S.sim.days / S.yearDays) + +($('#mon-yrs') ? $('#mon-yrs').value : 20); MON.run = true; setSpeed(99); monDraw(); };
   $('#mon-copy').onclick = async () => {
     const txt = 'TESSERA monitor · ' + (WNAME[S.sim.terr.kind] || S.wtype) + ' · seed ' + S.seed + ' · ' + S.yearDays + '-day year · ' + navigator.userAgent.replace(/\s+/g, ' ').slice(0, 120) + '\n' + MON_COLS.join('\t') + '\n' + MON.rows.map(r => r.join('\t')).join('\n');

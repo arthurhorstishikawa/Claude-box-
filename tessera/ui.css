@@ -194,4 +194,4 @@ body.stv-open #hud{visibility:hidden}
 #mon .mon-n{margin:4px 10px;color:var(--dim);font-size:10.5px;line-height:1.35}
 #mon .mon-t{overflow:auto;padding:0 6px 8px}#mon table{border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
 #mon th,#mon td{padding:2px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,.06)}#mon th{position:sticky;top:0;background:#0b1220;color:var(--dim);font-weight:600}
-#mon select{background:#0b1220;color:#e8eefc;border:1px solid var(--line);border-radius:9px;padding:6px}
+#mon select,#mon input{background:#0b1220;color:#e8eefc;border:1px solid var(--line);border-radius:9px;padding:6px}
