@@ -1064,14 +1064,16 @@
     for (const c of CIV.list) {
       if (!c.alive) continue;
       let K = 0.5; for (const i of c.cells) K += h[i] * CAPC[c.era];
-      c.pop = Math.max(0, c.pop + dt * 0.03 * c.pop * (1 - c.pop / K)); c.peak = Math.max(c.peak, c.pop);
-      c.tech += dt * 0.0052 * (1 + Math.log10(1 + c.pop));
+      // history runs on sim YEARS, whatever the year length: tribe → modern takes roughly 10–15 years
+      const yr = dt / S.yearDays;
+      c.pop = Math.max(0, c.pop + Math.min(0.5, yr * 2.5) * c.pop * (1 - c.pop / K)); c.peak = Math.max(c.peak, c.pop);
+      c.tech += yr * 0.16 * (1 + Math.log10(1 + c.pop));
       const era = Math.min(4, Math.floor(c.tech));
       if (era > c.era) { c.era = era; CIV.dirty = true; civMarks();
         const msg = ['', 'The ' + c.name + ' learn to farm — forests start giving way to fields', 'The ' + c.name + ' found a kingdom', 'Industrial revolution: the ' + c.name + ' start burning coal', 'The ' + c.name + ' enter the modern age'][era];
         post(ERAS[era][1], msg, lat(c.cap), lon(c.cap)); }
       // spread when crowded
-      if (c.pop > 0.7 * K) {
+      if (c.pop > 0.7 * K && Math.random() < Math.min(1, yr * 150)) {
         const tries = 1 + c.era; let met = null;
         for (let t = 0; t < tries; t++) {
           let best = -1, bh = 0.08;
@@ -1084,7 +1086,7 @@
       // and faster again once a global accord is signed. Green nations replant forest; the most advanced capture CO2.
       if (c.era >= 3) {
         const aware = smt(330, 450, CB.C) + (c.said.f ? 0.35 : 0) + (CIV.accord ? 0.35 : 0);
-        const rate = (c.era >= 4 ? 0.007 : 0.0028) * aware;
+        const rate = (c.era >= 4 ? 0.35 : 0.12) * aware / S.yearDays;   // per day, from a per-year pace: clean energy takes years to build
         if (rate > 0.0004 && !c.said.g0) { c.said.g0 = 1; post('📜', 'The ' + c.name + ' pass climate laws and start building clean energy', lat(c.cap), lon(c.cap)); }
         c.green = Math.min(1, c.green + dt * rate);
         if (c.green > 0.5 && !c.said.gh) { c.said.gh = 1; post('🌳', 'The ' + c.name + ' are halfway to clean energy and start replanting forests', lat(c.cap), lon(c.cap)); CIV.dirty = true; }
