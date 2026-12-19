@@ -115,7 +115,7 @@ float qs = qsat(T1, 800.0);
    rain and cold, but is shaded out under a closed canopy. ── */
 const GLSL_BIOME = `
 float aridity(float Pm, float TmC){ return Pm/max(160.0, 280.0 + 38.0*TmC); }      // rain ÷ what warm air could evaporate
-float capTrees(float Pm, float TmC){ return sst(0.3, 0.9, aridity(Pm, TmC))*sst(-7.0, 5.0, TmC); }
+float capTrees(float Pm, float TmC){ return sst(0.28, 0.8, aridity(Pm, TmC))*sst(-7.0, 5.0, TmC); }
 float capGrass(float Pm, float TmC){ return sst(0.07, 0.28, aridity(Pm, TmC))*sst(-13.0, 1.0, TmC); }
 `;
 const GLSL_INIT_E = GLSL_HEAD + GLSL_SIMLIB + GLSL_BIOME + `
@@ -393,8 +393,8 @@ void main(){
   // ── evaporation ──
   float spd1 = length(V1);
   float qsg = qsat(Tg, 1000.0*exp(X));
-  float wet = land ? soil*(0.6 + 0.6*E.z)*(1.0-snowc) : (1.0-0.9*ice);   // plants pull water up from deep soil: vegetated land keeps feeding the air
-  float dEv = uEvap*uDt*(spd1+2.5)*max(qsg-q, 0.0)*wet;       // g/kg
+  float wet = land ? min(1.0, soil*(0.6 + 0.6*E.z) + 0.45*E.w*sst(0.08, 0.3, soil))*(1.0-snowc) : (1.0-0.9*ice);   // plants pull water up from deep soil: forests keep feeding the air (rainforests make much of their own rain)
+  float dEv = uEvap*uDt*(spd1+2.5)*max(qsg-q, 0.0)*wet*(1.0 + 0.9*sst(291.0, 300.0, Tg));       // g/kg; warm tropical seas and jungles pour out vapour (the fuel of the rain belt)
   dEv = min(dEv, 1.2);
   q += dEv;
 
@@ -422,9 +422,15 @@ void main(){
 
   // ── convective adjustment: moist lapse-rate relaxation moves heat and moisture upward ──
   RH = clamp(q/qsat(T1, ps1), 0.0, 1.2);
-  float satf = sst(0.55, 0.95, RH);
-  float Gam = 80.0 - 40.0*satf;
-  float ex = max(T1 - T3 - Gam, 0.0) * min(1.0, uDt/(8.0*3600.0)) * uConv;
+  // warm moist air is far less stable than cold air (condensing vapour heats the rising parcel), so in the tropics
+  // convection fires at a gentler lapse rate and lower humidity: the rain belt can live over land as well as sea
+  float wrm = sst(278.0, 290.0, T1);
+  // hot, moist ground: air right at the surface is far more buoyant than the 2 km layer suggests, so land storms
+  // fire in the afternoon heat (most tropical land rain falls this way)
+  float hotL = land ? sst(293.0, 301.0, Tg)*sst(0.15, 0.4, soil) : 0.0;
+  float satf = sst(0.55 - 0.12*wrm - 0.15*hotL, 0.95 - 0.12*wrm - 0.2*hotL, RH);
+  float Gam = 80.0 - 40.0*satf - 9.0*wrm*satf;
+  float ex = max(T1 - T3 + 0.4*hotL*max(Tg - (T1 + 14.0), 0.0) + 4.5*hotL - Gam, 0.0) * min(1.0, uDt/(8.0*3600.0)) * uConv;
   float conv = 0.0;
   if(ex > 0.0){
     float sens = 0.5*ex; T1 -= sens; T3 += sens;
@@ -637,7 +643,7 @@ void main(){
   float cT = capTrees(Pm, TmC)*(1.0 - 0.85*foot), cG = capGrass(Pm, TmC)*(1.0 - 0.6*V.x)*(1.0 - 0.5*foot);
   // trees: seeds come from this cell and its neighbours; growth ~150 days, dieback ~45 days (faster in drought)
   float seed = clamp(2.5*V.x + 1.2*max(V0.x, max(V1.x, V2.x)) + 0.015, 0.0, 1.0);
-  float tr = V.x + dd*(cT > V.x ? seed*drought*(cT - V.x)/150.0 : (cT - V.x)*(1.0 + 2.0*(1.0-drought))/45.0);
+  float tr = V.x + dd*(cT > V.x ? seed*drought*(cT - V.x)/150.0 : (cT - V.x)*(1.0 + 1.5*(1.0-drought))/110.0);
   float gr = V.y + dd*(cG - V.y)/(cG > V.y ? 18.0 : 30.0);
   // leaf-out: green in the warm, moist season, brown or bare in winter and drought (12-day memory)
   float leafT = sst(268.0, 281.0, Ts)*sst(0.03, 0.2, soil);

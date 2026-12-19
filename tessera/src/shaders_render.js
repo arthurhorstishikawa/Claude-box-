@@ -62,7 +62,7 @@ vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc){
   vec3 hotDes = vec3(0.86,0.70,0.40), coldDes = vec3(0.60,0.57,0.50), tundra = vec3(0.52,0.57,0.47);
   vec3 bare = mix(mix(coldDes, tundra, sst(250.0, 650.0, Pm)), hotDes, sst(6.0, 22.0, T)*(1.0-0.45*sst(300.0,900.0,Pm)));
   vec3 forest = mix(vec3(0.10,0.31,0.21), vec3(0.19,0.52,0.17), sst(1.0, 11.0, T));                   // taiga → broadleaf
-  forest = mix(forest, vec3(0.02,0.38,0.12), sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));            // jungle
+  forest = mix(forest, vec3(0.02,0.38,0.12), sst(19.0, 24.0, T)*sst(950.0, 1700.0, Pm));             // jungle
   float decid = sst(-3.0, 4.0, T)*(1.0 - sst(13.0, 19.0, T));                                       // temperate broadleaf drops its leaves
   forest = mix(forest, vec3(0.50,0.36,0.18), 0.65*decid*(1.0 - leaf));                               // autumn and bare winter woods
   vec3 grassG = mix(vec3(0.42,0.56,0.32), vec3(0.50,0.68,0.24), sst(-2.0, 10.0, T));                   // steppe / prairie

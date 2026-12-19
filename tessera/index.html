@@ -21,6 +21,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 #speedbar{position:absolute;left:50%;transform:translateX(-50%);top:var(--top);display:flex;padding:3px;gap:2px;border-radius:999px}
 #speedbar button{border:0;background:none;color:var(--dim);font-size:12px;padding:8px 12px;border-radius:999px;min-width:40px;font-weight:650;letter-spacing:-.08em}
 #speedbar button.on{background:rgba(111,208,255,.22);color:#fff}
+#speedbar button.mx{font-size:10.5px;letter-spacing:.02em;padding:8px 10px}#speedbar button.mx.on{background:rgba(255,170,60,.28)}
 #clock{position:absolute;right:12px;top:var(--top);padding:7px 12px;text-align:right;min-width:112px}
 #date{font-size:19px;font-weight:650}
 #datesub,#stat{color:var(--dim);font-size:10.5px;font-variant-numeric:tabular-nums}
@@ -200,7 +201,7 @@ body.stv-open #hud{visibility:hidden}
 <div id="hud">
   <div id="brand" class="g"><b>TESSERA</b><span id="sub">—</span></div>
   <div id="clock" class="g"><div id="date">—</div><div id="datesub">—</div><div id="stat"></div></div>
-  <div id="speedbar" class="g"><button data-s="0" title="Pause">⏸</button><button data-s="0.5" title="Slow">▶</button><button data-s="2" title="Fast">▶▶</button><button data-s="8" title="Very fast">▶▶▶</button></div>
+  <div id="speedbar" class="g"><button data-s="0" title="Pause">⏸</button><button data-s="0.5" title="Slow">▶</button><button data-s="2" title="Fast">▶▶</button><button data-s="8" title="Very fast">▶▶▶</button><button data-s="99" title="As fast as this device can go" class="mx">MAX</button></div>
   <div id="ctl"><button id="tourbtn" title="Explore">✦</button><button id="brush" title="Weather brush">✎</button><button id="civbtn" title="Carbon &amp; civilisations">🏛</button><button id="gear" title="Settings">⚙</button></div>
   <div id="toast" class="g"></div>
   <div id="tour" class="g sheet"><h4>Explore</h4><div id="tour-list"></div></div>
@@ -784,7 +785,7 @@ float qs = qsat(T1, 800.0);
    rain and cold, but is shaded out under a closed canopy. ── */
 const GLSL_BIOME = `
 float aridity(float Pm, float TmC){ return Pm/max(160.0, 280.0 + 38.0*TmC); }      // rain ÷ what warm air could evaporate
-float capTrees(float Pm, float TmC){ return sst(0.3, 0.9, aridity(Pm, TmC))*sst(-7.0, 5.0, TmC); }
+float capTrees(float Pm, float TmC){ return sst(0.28, 0.8, aridity(Pm, TmC))*sst(-7.0, 5.0, TmC); }
 float capGrass(float Pm, float TmC){ return sst(0.07, 0.28, aridity(Pm, TmC))*sst(-13.0, 1.0, TmC); }
 `;
 const GLSL_INIT_E = GLSL_HEAD + GLSL_SIMLIB + GLSL_BIOME + `
@@ -1062,8 +1063,8 @@ void main(){
   // ── evaporation ──
   float spd1 = length(V1);
   float qsg = qsat(Tg, 1000.0*exp(X));
-  float wet = land ? soil*(0.6 + 0.6*E.z)*(1.0-snowc) : (1.0-0.9*ice);   // plants pull water up from deep soil: vegetated land keeps feeding the air
-  float dEv = uEvap*uDt*(spd1+2.5)*max(qsg-q, 0.0)*wet;       // g/kg
+  float wet = land ? min(1.0, soil*(0.6 + 0.6*E.z) + 0.45*E.w*sst(0.08, 0.3, soil))*(1.0-snowc) : (1.0-0.9*ice);   // plants pull water up from deep soil: forests keep feeding the air (rainforests make much of their own rain)
+  float dEv = uEvap*uDt*(spd1+2.5)*max(qsg-q, 0.0)*wet*(1.0 + 0.9*sst(291.0, 300.0, Tg));       // g/kg; warm tropical seas and jungles pour out vapour (the fuel of the rain belt)
   dEv = min(dEv, 1.2);
   q += dEv;
 
@@ -1091,9 +1092,15 @@ void main(){
 
   // ── convective adjustment: moist lapse-rate relaxation moves heat and moisture upward ──
   RH = clamp(q/qsat(T1, ps1), 0.0, 1.2);
-  float satf = sst(0.55, 0.95, RH);
-  float Gam = 80.0 - 40.0*satf;
-  float ex = max(T1 - T3 - Gam, 0.0) * min(1.0, uDt/(8.0*3600.0)) * uConv;
+  // warm moist air is far less stable than cold air (condensing vapour heats the rising parcel), so in the tropics
+  // convection fires at a gentler lapse rate and lower humidity: the rain belt can live over land as well as sea
+  float wrm = sst(278.0, 290.0, T1);
+  // hot, moist ground: air right at the surface is far more buoyant than the 2 km layer suggests, so land storms
+  // fire in the afternoon heat (most tropical land rain falls this way)
+  float hotL = land ? sst(293.0, 301.0, Tg)*sst(0.15, 0.4, soil) : 0.0;
+  float satf = sst(0.55 - 0.12*wrm - 0.15*hotL, 0.95 - 0.12*wrm - 0.2*hotL, RH);
+  float Gam = 80.0 - 40.0*satf - 9.0*wrm*satf;
+  float ex = max(T1 - T3 + 0.4*hotL*max(Tg - (T1 + 14.0), 0.0) + 4.5*hotL - Gam, 0.0) * min(1.0, uDt/(8.0*3600.0)) * uConv;
   float conv = 0.0;
   if(ex > 0.0){
     float sens = 0.5*ex; T1 -= sens; T3 += sens;
@@ -1306,7 +1313,7 @@ void main(){
   float cT = capTrees(Pm, TmC)*(1.0 - 0.85*foot), cG = capGrass(Pm, TmC)*(1.0 - 0.6*V.x)*(1.0 - 0.5*foot);
   // trees: seeds come from this cell and its neighbours; growth ~150 days, dieback ~45 days (faster in drought)
   float seed = clamp(2.5*V.x + 1.2*max(V0.x, max(V1.x, V2.x)) + 0.015, 0.0, 1.0);
-  float tr = V.x + dd*(cT > V.x ? seed*drought*(cT - V.x)/150.0 : (cT - V.x)*(1.0 + 2.0*(1.0-drought))/45.0);
+  float tr = V.x + dd*(cT > V.x ? seed*drought*(cT - V.x)/150.0 : (cT - V.x)*(1.0 + 1.5*(1.0-drought))/110.0);
   float gr = V.y + dd*(cG - V.y)/(cG > V.y ? 18.0 : 30.0);
   // leaf-out: green in the warm, moist season, brown or bare in winter and drought (12-day memory)
   float leafT = sst(268.0, 281.0, Ts)*sst(0.03, 0.2, soil);
@@ -1535,7 +1542,7 @@ vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc){
   vec3 hotDes = vec3(0.86,0.70,0.40), coldDes = vec3(0.60,0.57,0.50), tundra = vec3(0.52,0.57,0.47);
   vec3 bare = mix(mix(coldDes, tundra, sst(250.0, 650.0, Pm)), hotDes, sst(6.0, 22.0, T)*(1.0-0.45*sst(300.0,900.0,Pm)));
   vec3 forest = mix(vec3(0.10,0.31,0.21), vec3(0.19,0.52,0.17), sst(1.0, 11.0, T));                   // taiga → broadleaf
-  forest = mix(forest, vec3(0.02,0.38,0.12), sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));            // jungle
+  forest = mix(forest, vec3(0.02,0.38,0.12), sst(19.0, 24.0, T)*sst(950.0, 1700.0, Pm));             // jungle
   float decid = sst(-3.0, 4.0, T)*(1.0 - sst(13.0, 19.0, T));                                       // temperate broadleaf drops its leaves
   forest = mix(forest, vec3(0.50,0.36,0.18), 0.65*decid*(1.0 - leaf));                               // autumn and bare winter woods
   vec3 grassG = mix(vec3(0.42,0.56,0.32), vec3(0.50,0.68,0.24), sst(-2.0, 10.0, T));                   // steppe / prairie
@@ -2573,7 +2580,7 @@ class Sim {
   }
   climate() {
     const ce = this.ce, ne = 1 - ce, c = this.cur;
-    const tau = this.opt.yearDays * 0.5 * 86400;
+    const tau = Math.max(this.opt.yearDays * 1.5, 180) * 86400;      // climate memory: biomes see years, not seasons
     this.bioAcc = (this.bioAcc || 0) + this.climAccum;
     const bio = this.bioAcc >= this.opt.yearDays / 12 * 86400, dtB = this.bioAcc; if (bio) { this.bioAcc = 0; this.bioN = (this.bioN || 0) + 1; }
     this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], tCiv: this.tCiv, tV: this.V[ce], tNbr: this.tNbr, uBio: bio ? 1 : 0, uDtB: dtB, uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
@@ -3079,7 +3086,7 @@ class Renderer {
   function syncStBtn() { const b = $('#stbtn'); b.hidden = !ST.list.length; b.textContent = '📍' + (ST.list.length || ''); if (!ST.list.length) $('#stations').classList.remove('open'); }
   function logStations(force) {
     if (!ST.list.length || !S.sim) return;
-    const d = S.sim.days, every = Math.max(0.1, (S.speed || 0) / 15);
+    const d = S.sim.days, every = Math.max(0.1, Math.min(S.speed || 0, 8) / 15);
     if (!force && d - ST.lastT < every) return; ST.lastT = d;
     const v = rend.stations(ST.list.map(s => s.cell));
     ST.list.forEach((s, i) => {
@@ -4050,11 +4057,14 @@ class Renderer {
     resize();
     const sim = S.sim; let stepped = 0;
     if (!S.paused) {
-      S.acc += S.speed * 86400 * dtR / sim.dt;
+      // MAX: as many steps per frame as the device can take while staying around 20 fps; otherwise follow the clock
+      const mx = S.speed >= 99;
+      S.acc = mx ? S.maxSteps : S.acc + S.speed * 86400 * dtR / sim.dt;
       const n = Math.min(Math.floor(S.acc), S.maxSteps); S.acc = Math.min(S.acc - n, 1.0);
       for (let i = 0; i < n; i++) sim.step();
-      if (fpsAvg > 29 && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.8));
-      else if (fpsAvg < 22 && n >= S.maxSteps) S.maxSteps++;
+      const hi = mx ? 52 : 29, lo = mx ? 42 : 22;                     // frame-time window [ms]
+      if (fpsAvg > hi && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.85));
+      else if (fpsAvg < lo && n >= S.maxSteps) S.maxSteps = Math.min(400, S.maxSteps + Math.max(1, Math.floor(S.maxSteps * (mx ? 0.08 : 0)))) ;
       stepped = n;
     }
     if (cam.goto) { const g = cam.goto; let dl = g.lon === undefined ? 0 : ((g.lon - cam.lon + Math.PI * 3) % (2 * Math.PI)) - Math.PI; cam.lat += (g.lat - cam.lat) * 0.07; cam.lon += dl * 0.07; cam.dist += (g.dist - cam.dist) * 0.07; if (Math.abs(g.lat - cam.lat) < 0.004 && Math.abs(dl) < 0.01 && Math.abs(g.dist - cam.dist) < 0.01) cam.goto = null; }
@@ -4091,8 +4101,8 @@ class Renderer {
     }
     if (now - uiT > 250) {
       uiT = now; const ct = clockText(); $('#date').textContent = ct.date; $('#datesub').textContent = ct.sub;
-      if (now - S.tMark > 1000) { S.simRate = (sim.days - S.daysAtMark) / ((now - S.tMark) / 1000); S.daysAtMark = sim.days; S.tMark = now; }
-      $('#stat').textContent = (S.paused ? 'paused' : S.simRate.toFixed(1) + ' days/s') + ' · ' + Math.round(1000 / fpsAvg) + ' fps · CO₂ ' + Math.round(CB.C);
+      if (now - S.tMark > 1000) { { const r = (sim.days - S.daysAtMark) / ((now - S.tMark) / 1000); S.simRate = S.simRate > 0 ? S.simRate * 0.6 + r * 0.4 : r; } S.daysAtMark = sim.days; S.tMark = now; }
+      $('#stat').textContent = (S.paused ? 'paused' : S.simRate.toFixed(S.simRate < 1 ? 2 : 1) + ' days/s') + ' · ' + Math.round(1000 / fpsAvg) + ' fps · CO₂ ' + Math.round(CB.C);
     }
   }
   window.addEventListener('resize', resize);

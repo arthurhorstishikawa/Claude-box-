@@ -228,7 +228,7 @@
   function syncStBtn() { const b = $('#stbtn'); b.hidden = !ST.list.length; b.textContent = '📍' + (ST.list.length || ''); if (!ST.list.length) $('#stations').classList.remove('open'); }
   function logStations(force) {
     if (!ST.list.length || !S.sim) return;
-    const d = S.sim.days, every = Math.max(0.1, (S.speed || 0) / 15);
+    const d = S.sim.days, every = Math.max(0.1, Math.min(S.speed || 0, 8) / 15);
     if (!force && d - ST.lastT < every) return; ST.lastT = d;
     const v = rend.stations(ST.list.map(s => s.cell));
     ST.list.forEach((s, i) => {
@@ -1199,11 +1199,14 @@
     resize();
     const sim = S.sim; let stepped = 0;
     if (!S.paused) {
-      S.acc += S.speed * 86400 * dtR / sim.dt;
+      // MAX: as many steps per frame as the device can take while staying around 20 fps; otherwise follow the clock
+      const mx = S.speed >= 99;
+      S.acc = mx ? S.maxSteps : S.acc + S.speed * 86400 * dtR / sim.dt;
       const n = Math.min(Math.floor(S.acc), S.maxSteps); S.acc = Math.min(S.acc - n, 1.0);
       for (let i = 0; i < n; i++) sim.step();
-      if (fpsAvg > 29 && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.8));
-      else if (fpsAvg < 22 && n >= S.maxSteps) S.maxSteps++;
+      const hi = mx ? 52 : 29, lo = mx ? 42 : 22;                     // frame-time window [ms]
+      if (fpsAvg > hi && S.maxSteps > 1) S.maxSteps = Math.max(1, Math.floor(S.maxSteps * 0.85));
+      else if (fpsAvg < lo && n >= S.maxSteps) S.maxSteps = Math.min(400, S.maxSteps + Math.max(1, Math.floor(S.maxSteps * (mx ? 0.08 : 0)))) ;
       stepped = n;
     }
     if (cam.goto) { const g = cam.goto; let dl = g.lon === undefined ? 0 : ((g.lon - cam.lon + Math.PI * 3) % (2 * Math.PI)) - Math.PI; cam.lat += (g.lat - cam.lat) * 0.07; cam.lon += dl * 0.07; cam.dist += (g.dist - cam.dist) * 0.07; if (Math.abs(g.lat - cam.lat) < 0.004 && Math.abs(dl) < 0.01 && Math.abs(g.dist - cam.dist) < 0.01) cam.goto = null; }
@@ -1240,8 +1243,8 @@
     }
     if (now - uiT > 250) {
       uiT = now; const ct = clockText(); $('#date').textContent = ct.date; $('#datesub').textContent = ct.sub;
-      if (now - S.tMark > 1000) { S.simRate = (sim.days - S.daysAtMark) / ((now - S.tMark) / 1000); S.daysAtMark = sim.days; S.tMark = now; }
-      $('#stat').textContent = (S.paused ? 'paused' : S.simRate.toFixed(1) + ' days/s') + ' · ' + Math.round(1000 / fpsAvg) + ' fps · CO₂ ' + Math.round(CB.C);
+      if (now - S.tMark > 1000) { { const r = (sim.days - S.daysAtMark) / ((now - S.tMark) / 1000); S.simRate = S.simRate > 0 ? S.simRate * 0.6 + r * 0.4 : r; } S.daysAtMark = sim.days; S.tMark = now; }
+      $('#stat').textContent = (S.paused ? 'paused' : S.simRate.toFixed(S.simRate < 1 ? 2 : 1) + ' days/s') + ' · ' + Math.round(1000 / fpsAvg) + ' fps · CO₂ ' + Math.round(CB.C);
     }
   }
   window.addEventListener('resize', resize);

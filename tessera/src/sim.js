@@ -170,7 +170,7 @@ class Sim {
   }
   climate() {
     const ce = this.ce, ne = 1 - ce, c = this.cur;
-    const tau = this.opt.yearDays * 0.5 * 86400;
+    const tau = Math.max(this.opt.yearDays * 1.5, 180) * 86400;      // climate memory: biomes see years, not seasons
     this.bioAcc = (this.bioAcc || 0) + this.climAccum;
     const bio = this.bioAcc >= this.opt.yearDays / 12 * 86400, dtB = this.bioAcc; if (bio) { this.bioAcc = 0; this.bioN = (this.bioN || 0) + 1; }
     this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], tCiv: this.tCiv, tV: this.V[ce], tNbr: this.tNbr, uBio: bio ? 1 : 0, uDtB: dtB, uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
