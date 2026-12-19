@@ -62,6 +62,7 @@
     <p class="note" id="save-note"></p>
     <button class="btn" id="newworld">Generate a new world</button>
     <button class="btn" id="restart">Restart the climate</button>
+    <button class="btn" id="monbtn">📊 Test monitor</button>
   </div>
   <div id="dock" class="g">
     <div id="ticker"><span id="tk-icon"></span><span id="tk-text">Waiting for weather…</span><span id="tk-day"></span><button id="stbtn" title="Weather stations" hidden>📍</button><button id="newsbtn" title="All news">0</button></div>
@@ -72,6 +73,12 @@
 </div>
 <div id="cine"><div class="lb t"></div><div class="lb b"></div><div id="cine-cap"><b></b><span></span></div><div id="cine-hint">Tap anywhere to leave</div><div id="cine-tag"><i></i><div class="tx"></div></div><div id="cine-fade"></div></div>
 <div id="boot"><h1>TESSERA</h1><p id="boot-msg">Starting…</p><div id="boot-bar"><div id="boot-fill"></div></div><button id="skip">Skip spin-up</button></div>
+<div id="mon" hidden>
+  <div class="mon-h"><b>📊 Test monitor</b><span id="mon-st"></span><button id="mon-x" title="Close">✕</button></div>
+  <div class="mon-b"><button id="mon-run">▶ Run 20 years at MAX</button><button id="mon-now">＋ Sample now</button><button id="mon-copy">📋 Copy results</button><button id="mon-clr">Clear</button></div>
+  <p class="mon-n">One row per sim year (and when you tap Sample now). Run it, then copy the results and paste them back to Claude. Keep this tab in front: browsers slow down hidden tabs.</p>
+  <div class="mon-t"><table id="mon-tb"></table></div>
+</div>
 <script type="text/plain" id="src-worker">/*WORKER*/</script>
 <script>/*JS*/</script>
 </body>

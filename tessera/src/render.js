@@ -45,7 +45,7 @@ class Renderer {
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
     mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE); mk('river', GLSL_RIVER_VS, GLSL_RIVER_FS); mk('stn', GLSL_FS_VERT, GLSL_STATION);
     this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray(); this.rivVao = gl.createVertexArray();
-    this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true, rivers: true };
+    this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true, rivers: true, civs: true };
     this.frame = 0;
   }
   attach(sim, idxMap, IW, IH, walls) {
@@ -79,7 +79,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, m = MODES[o.mode];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fCol.f); gl.viewport(0, 0, s.W, s.H); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
-      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, tV: s.V[s.ce], uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
+      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, tV: s.V[s.ce], uOV: o.ocnV ? 1 : 0, uCivs: o.civs ? 1 : 0, uSeas: (() => { const ph = (s.simSec / 86400 / s.opt.yearDays + s.opt.startPhase) * 2 * Math.PI; return [Math.sin(ph), Math.cos(ph)]; })(), uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   sample() {

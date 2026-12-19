@@ -8,7 +8,7 @@
 const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe, tCiv, tV;
 uniform isampler2D tNbr;
-uniform int uMode, uFld; uniform float uCInt, uOV;
+uniform int uMode, uFld; uniform float uCInt, uOV, uCivs; uniform vec2 uSeas;   // uSeas = (sin, cos) of the year phase
 layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
 
 vec3 turbo(float x){
@@ -57,7 +57,7 @@ vec3 oceanCol(float elev, float Tg, float hcm){
 }
 // biomes from the living vegetation: forest and grassland each have their own colours, grass browns in the dry
 // season and winter
-vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc){
+vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc, float z){
   float T = Tm - 273.15, tr = V.x, gr = V.y, leaf = V.w;
   vec3 hotDes = vec3(0.86,0.70,0.40), coldDes = vec3(0.60,0.57,0.50), tundra = vec3(0.52,0.57,0.47);
   vec3 bare = mix(mix(coldDes, tundra, sst(250.0, 650.0, Pm)), hotDes, sst(6.0, 22.0, T)*(1.0-0.45*sst(300.0,900.0,Pm)));
@@ -70,6 +70,18 @@ vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc){
   vec3 grassC = mix(vec3(0.70,0.62,0.38), grassG, leaf);                                               // dry or wintering grass browns
   float cover = clamp(tr + 0.75*gr, 0.0, 1.0), fsh = tr/max(tr + 0.75*gr, 1e-3);
   vec3 c = mix(bare, mix(grassC, forest, fsh), pow(cover, 0.7));
+  // seasons, per hemisphere (fading toward the equator): fresh spring green, deep summer green,
+  // orange-red autumn woods and golden grass, dull grey-brown winter
+  float hs = sign(z)*sst(0.18, 0.5, abs(z));
+  float summ = uSeas.x*hs, rise = uSeas.y*hs;                          // summ: +1 midsummer, −1 midwinter; rise: + spring, − autumn
+  float spring = sst(0.0, 0.6, rise)*(1.0 - sst(0.3, 0.9, summ)), autumn = sst(0.0, 0.6, -rise)*sst(-0.6, 0.2, summ);
+  float summer = sst(0.4, 0.95, summ), winter = sst(0.3, 0.95, -summ);
+  float veg = pow(cover, 0.7)*sst(-6.0, 4.0, T);
+  c = mix(c, vec3(0.44, 0.74, 0.24), 0.32*spring*veg*(0.4 + 0.6*leaf));
+  c = mix(c, c*vec3(0.82, 0.95, 0.80), 0.6*summer*veg*leaf);
+  c = mix(c, vec3(0.86, 0.40, 0.10), 0.7*autumn*veg*fsh*(0.35 + 0.65*decid));
+  c = mix(c, vec3(0.74, 0.62, 0.30), 0.35*autumn*veg*(1.0 - fsh));
+  c = mix(c, vec3(0.46, 0.42, 0.35), 0.35*winter*veg*(1.0 - 0.6*fsh*(1.0 - decid)));    // evergreen forest stays green
   c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*cover));
   return mix(c, vec3(0.80,0.84,0.89), snowc);
 }
@@ -84,10 +96,10 @@ void main(){
   float cf = max(1.0-exp(-S.y/0.03), 0.65*sst(0.72, 1.0, RH));
   float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.966 || (abs(P.z) > 0.9 && elev > 150.0)) ? 1.0 : 0.0) : 0.0;
   vec3 col;
-  if(uMode == 0) col = land ? bioCol(E.x, E.y, V, elev, snowc) : oceanCol(elev, S.x, S.w);
+  if(uMode == 0) col = land ? bioCol(E.x, E.y, V, elev, snowc, P.z) : oceanCol(elev, S.x, S.w);
   else if(uMode == 8){
     // ocean view: sea-surface temperature, ice on top; land muted so the currents stand out
-    if(land) col = mix(bioCol(E.x, E.y, V, elev, snowc), vec3(0.32), 0.55)*0.62;
+    if(land) col = mix(bioCol(E.x, E.y, V, elev, snowc, P.z), vec3(0.32), 0.55)*0.62;
     else if(uOV > 0.5){            // vertical motion: purple sinks, green wells up
       float w = texelFetch(tOm, fc, 0).w;
       col = pal5(vec3(0.62,0.25,0.95), vec3(0.36,0.20,0.62), vec3(0.10,0.13,0.22), vec3(0.10,0.55,0.62), vec3(0.35,0.98,0.62), 0.5 + 0.5*sign(w)*sqrt(min(abs(w)/2.5, 1.0)));   // square-root scale: gentle gyre motion still shows
@@ -101,7 +113,7 @@ void main(){
     if(land){ col = mix(vec3(0.42,0.36,0.27), vec3(0.06,0.42,0.12), E.z); col = mix(col, vec3(0.86,0.88,0.92), snowc*0.8); }
     else { float a = algaeF(S.x - 273.15, S.w); col = mix(vec3(0.04,0.06,0.15), vec3(0.15,0.95,0.55), a*a); }
   }
-  if(land && cv.a > 0.0 && (uMode == 0 || uMode == 9)){        // civilisations: farmland, then the civ's own colour
+  if(land && cv.a > 0.0 && uCivs > 0.5 && (uMode == 0 || uMode == 9)){        // civilisations: farmland, then the civ's own colour
     col = mix(col, vec3(0.80,0.67,0.36), 0.75*cv.a);
     col = mix(col, cv.rgb, 0.42 + 0.3*step(0.95, cv.a));
   }

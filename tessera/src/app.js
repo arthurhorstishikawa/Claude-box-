@@ -462,7 +462,7 @@
 
   /* ── views (each picks its own layers) ── */
   const VIEWS = [
-    { m: 0, name: 'Earth',        on: ['clouds', 'rivers'] },
+    { m: 0, name: 'Earth',        on: ['clouds', 'rivers', 'civs'] },
     { m: 4, name: 'Wind',         on: ['winds'] },
     { m: 1, name: 'Temperature',  on: ['fronts', 'winds', ] },
     { m: 2, name: 'Pressure',     on: ['fronts', 'winds', 'hl', ] },
@@ -470,10 +470,10 @@
     { m: 6, name: 'Jet stream',   on: ['jet', 'winds', ] },
     { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
     { m: 8, name: 'Ocean',        on: ['winds'] },
-    { m: 9, name: 'Carbon',       on: ['rivers'] },
+    { m: 9, name: 'Carbon',       on: ['rivers', 'civs'] },
   ];
-  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows'], ['rivers', 'Rivers']];
-  const DESC = { 0: 'The living planet. Forests and grasslands grow toward what the climate can carry — forests slowly, spreading from their edges — and green up and brown with the seasons. Rivers drain the rain to the sea. Grey sea ice is new, white is thick, blue is melting.',
+  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows'], ['rivers', 'Rivers'], ['civs', 'Nations']];
+  const DESC = { 0: 'The living planet. Forests and grasslands grow toward what the climate can carry — forests slowly, spreading from their edges — and change colour with each hemisphere's seasons: fresh green in spring, deep green in summer, orange woods and golden grass in autumn, dull grey-brown in winter. Rivers drain the rain to the sea. Grey sea ice is new, white is thick, blue is melting.',
     1: 'Air temperature near the ground. Rain showers leave cool pools behind, and snow and sea ice keep the poles cold.',
     4: 'Wind speed near the ground. The streaks show where the air is going.',
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
@@ -494,7 +494,8 @@
   // the layers you switch on or off are remembered per view (and kept on this device between visits)
   const PREF_KEY = 'tessera.viewLayers.v1';
   let PREFS = {}; try { PREFS = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { PREFS = {}; }
-  if (!PREFS.rv) { PREFS.rv = 1; for (const v of [0, 8]) if (Array.isArray(PREFS[v]) && !PREFS[v].includes('rivers')) PREFS[v].push('rivers'); }   // rivers arrived later: show them on views saved before
+  if (!PREFS.rv) { PREFS.rv = 1; for (const v of [0, 8]) if (Array.isArray(PREFS[v]) && !PREFS[v].includes('rivers')) PREFS[v].push('rivers'); }
+  if (!PREFS.cv) { PREFS.cv = 1; for (const v of [0, 8]) if (Array.isArray(PREFS[v]) && !PREFS[v].includes('civs')) PREFS[v].push('civs'); }   // rivers arrived later: show them on views saved before
   function saveViewPrefs() {
     if (S.view === undefined || CINE.on) return;
     PREFS[S.view] = LAYERS.map(([k]) => k).filter(k => rend.opt[k]);
@@ -935,14 +936,14 @@
   }
 
   /* ══════════ Carbon cycle ══════════
-     One global CO2 level (ppm). Balanced at the start: natural outgassing S0 equals what forests and algae take up.
-       dC/dt = civilisations + S0 − forests − algae − ocean
-     forests ∝ global vegetation (farms and cities replace forest), algae ∝ sea-temperature productivity
-     (100% at 5–24 °C, 10% less per degree outside, none under ice), both a little stronger at high CO2.
-     ocean = k · open water · (C − C_eq): water dissolves CO2 while the air holds more than it can balance;
-     warmer water holds less (+4%/K raises C_eq) and the dissolved pool slowly fills (buffering).
+     One global CO2 level (ppm) with a resting point near 280 ppm when nobody burns anything:
+       dC/dt = civilisations − d(plant store)/dt − ocean water − algae
+     plant store ∝ mean vegetation cover (farms and cities replace forest), slightly fertilised by CO2: growing
+     forests take CO2 up, shrinking ones release it, steady ones are neutral.
+     the sea pulls the air toward C_eq: warmer water holds less (+4%/K), algae (100% at 5–24 °C, 10% less per degree
+     outside, none under ice) pump carbon down and lower it; the deep ocean leaks swallowed carbon back over ~5 years.
      Greenhouse push = 3 K per doubling; snow/ice albedo and the rest of the climate respond on their own. */
-  const CO2_0 = 280, S0C = 0.6, K_OCN = 1 / 300;
+  const CO2_0 = 280, S0C = 0, K_OCN = 1 / 300, LAND_C = 250;      // LAND_C: ppm of CO2 held by plants per unit of mean vegetation cover
   const smt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const algaeJS = (c, iceCm) => iceCm > 5 ? 0 : Math.max(0, 1 - 0.1 * Math.ceil(Math.max(5 - c, 0) + Math.max(c - 24, 0) - 1e-4));
   let CB;
@@ -980,12 +981,22 @@
     if (d - CB.base0 >= 2 * S.yearDays && d - CB.base0 < 3 * S.yearDays) { const n = CB.nD = (CB.nD || 0) + 1; CB.Ds0 += (da / la - CB.Ds0) / n; }   // deserts: baseline once the rains have settled (year 3)
     CB.desert = da / Math.max(la, 1e-9);
     CB.F = F / Math.max(CB.F0, 1e-9); CB.A = A / Math.max(CB.A0, 1e-9); CB.Tsea = Tsea; CB.open = open;
-    const civ = civEmissions(), steps = Math.max(1, Math.ceil(dt / 2)), h = dt / steps;
+    // A carbon cycle with a resting point (no civilisations → it settles back near 280 ppm):
+    //  · land plants are a STORE of carbon, ∝ vegetation cover (a little more when CO2 fertilises them): growing
+    //    forests take CO2 up, dying or cleared ones give it back, a steady forest is carbon-neutral
+    //  · the sea settles toward the CO2 level it can hold (Ceq): algae pump carbon down (lower Ceq), warm water holds less;
+    //    what the deep ocean has swallowed leaks back out over ~5 years
+    const civ = civEmissions(), steps = Math.max(1, Math.ceil(dt / 2)), h = dt / steps, vegF = F / Math.max(la, 1e-9);
     for (let k = 0; k < steps; k++) {
-      const fert = Math.pow(CB.C / CO2_0, 0.4), forest = S0C * 0.5 * CB.F * fert, algae = S0C * 0.5 * CB.A * fert;
-      const Ceq = CO2_0 * (1 + 0.042 * (Tsea - CB.T0)) + 0.15 * CB.D, ocean = K_OCN * (open / Math.max(CB.O0, 1e-6)) * (CB.C - Ceq);
-      CB.C = Math.min(5000, Math.max(100, CB.C + h * (civ + S0C - forest - algae - ocean))); CB.D += h * ocean;
-      CB.flux = { civ, forest, algae, ocean, nat: S0C };
+      const store = LAND_C * vegF * Math.pow(CB.C / CO2_0, 0.3);
+      if (!(CB.Ls > 0)) CB.Ls = store;
+      let land = (store - CB.Ls) / 15; CB.Ls += h * land;                     // plants catch up with the climate over ~2 weeks
+      if (d - CB.base0 < 2 * S.yearDays) land = 0;                              // (the first two years the biomes are still settling in: no carbon effect)
+      const kO = K_OCN * (open / Math.max(CB.O0, 1e-6)), Cphys = CO2_0 / 0.88 * (1 + 0.042 * (Tsea - CB.T0)) + 0.15 * (CB.D || 0);
+      const water = kO * (CB.C - Cphys), algae = kO * Cphys * 0.12 * Math.min(1.3, CB.A);
+      CB.C = Math.min(5000, Math.max(100, CB.C + h * (civ - land - water - algae)));
+      CB.D = (CB.D || 0) + h * (water + algae) - h * (CB.D || 0) / (5 * S.yearDays);
+      CB.flux = { civ, forest: land, algae, ocean: water, nat: 0 };
     }
     if (!isFinite(CB.C)) CB.C = CO2_0;               // never let one bad number poison the climate
     sim.ghk = 3.0 * Math.log2(CB.C / CO2_0);
@@ -1066,7 +1077,6 @@
           let best = -1, bh = 0.08;
           for (const i of c.cells) for (let k = 0; k < 3; k++) { const j = m.nbr[i*3+k]; if (own[j] >= 0) { if (own[j] !== c.id) met = own[j]; continue; } if (el[j] <= 0) continue; const v = h[j] + 0.05 * Math.random(); if (v > bh) { bh = v; best = j; } }
           if (best < 0) break; own[best] = c.id; c.cells.push(best); CIV.dirty = true;
-          if (c.era >= 1 && EX) CB.C += 0.02 * EX[best*4+2];                                // clearing forest releases its carbon
         }
         if (met !== null && !c.said['m' + met]) { const o = civByID(met); if (o && o.alive) { c.said['m' + met] = 1; o.said['m' + c.id] = 1; post('🤝', 'The ' + c.name + ' and the ' + o.name + ' meet at their borders', lat(c.cap), lon(c.cap)); } }
       }
@@ -1084,7 +1094,7 @@
       }
       // emissions rise with industry, peak, then fall as efficiency improves; clean energy cuts the rest
       const inten = smt(2.8, 3.4, c.tech) * (1 - 0.5 * smt(3.8, 5.5, c.tech));
-      c.emis = 0.00012 * Math.pow(c.pop, 0.8) * inten * (1 - c.green) - (c.era >= 4 && c.green > 0.9 ? 0.03 + 0.00002 * Math.pow(c.pop, 0.8) : 0);
+      c.emis = 0.00012 * Math.pow(c.pop, 0.8) * inten * (1 - c.green) - (c.era >= 4 && c.green > 0.9 ? (0.03 + 0.00002 * Math.pow(c.pop, 0.8)) * smt(290, 340, CB.C) : 0);   // capture winds down once CO2 is back near pre-industrial
       // hard times: the climate no longer feeds them
       if (c.pop < 0.62 * c.peak && c.peak > 5 && !c.said.f) { c.said.f = 1; post('🥀', 'Hard times for the ' + c.name + ': heat and failed harvests — population down ' + Math.round(100 * (1 - c.pop / c.peak)) + '%', lat(c.cap), lon(c.cap)); }
       if (c.pop > 0.9 * c.peak) c.said.f = 0;
@@ -1117,7 +1127,7 @@
     for (const c of CIV.list) { if (!c.alive) continue; const e = document.createElement('div'); e.className = 'civ'; e.style.setProperty('--c', c.col); e.innerHTML = '<i>' + ERAS[c.era][1] + '</i><span>' + c.name + '</span>'; e.onclick = () => openCivs(); e._c = c; $('#hud').appendChild(e); civEls.push(e); }
   }
   function placeCivs() {
-    if (!civEls.length || !S.sim) return; const m = S.sim.mesh, show = rend.opt.mode === 0 || rend.opt.mode === 9;
+    if (!civEls.length || !S.sim) return; const m = S.sim.mesh, show = rend.opt.civs && (rend.opt.mode === 0 || rend.opt.mode === 9);
     for (const e of civEls) { const i = e._c.cap, q = project([m.pos[i*3], m.pos[i*3+1], m.pos[i*3+2]], 1.02); if (!show || !q.vis) { e.style.display = 'none'; continue; } e.style.display = 'block'; e.style.left = q.x + '%'; e.style.top = q.y + '%'; }
   }
 
@@ -1127,7 +1137,7 @@
     if (!$('#civs').classList.contains('open') || !CB) return;
     const f = CB.flux, r2 = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2);
     $('#co2-v').textContent = Math.round(CB.C); $('#co2-d').textContent = 'greenhouse push ' + (S.sim.ghk > -0.05 ? '+' : '−') + Math.abs(S.sim.ghk).toFixed(1) + ' °C (before feedbacks)';
-    $('#co2-flux').innerHTML = '<div><span>🏭 Civilisations</span><b>' + r2(f.civ) + '</b></div><div><span>🌋 Natural outgassing</span><b>' + r2(f.nat) + '</b></div><div><span>🌲 Forests (' + Math.round(100 * CB.F) + '%)</span><b>' + r2(-f.forest) + '</b></div><div><span>🦠 Algae (' + Math.round(100 * CB.A) + '%)</span><b>' + r2(-f.algae) + '</b></div><div><span>🌊 Ocean water' + (f.ocean < 0 ? ' (releasing)' : '') + '</span><b>' + r2(-f.ocean) + '</b></div><div class="tot"><span>Net, ppm per day</span><b>' + r2(f.civ + f.nat - f.forest - f.algae - f.ocean) + '</b></div>';
+    $('#co2-flux').innerHTML = '<div><span>🏭 Civilisations</span><b>' + r2(f.civ) + '</b></div><div><span>🌲 Forests (' + Math.round(100 * CB.F) + '%)</span><b>' + r2(-f.forest) + '</b></div><div><span>🦠 Algae (' + Math.round(100 * CB.A) + '%)</span><b>' + r2(-f.algae) + '</b></div><div><span>🌊 Ocean water' + (f.ocean < 0 ? ' (releasing)' : '') + '</span><b>' + r2(-f.ocean) + '</b></div><div class="tot"><span>Net, ppm per day</span><b>' + r2(f.civ - f.forest - f.algae - f.ocean) + '</b></div>';
     if (document.activeElement !== $('#co2-set')) { $('#co2-set').value = Math.round(CB.C); } $('#co2-sv').textContent = Math.round(+$('#co2-set').value) + ' ppm';
     // CO2 history
     const cv = $('#co2-cv'), dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
@@ -1185,6 +1195,45 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame('hide'); });
   window.addEventListener('pagehide', () => saveGame('hide'));
 
+  /* ── test monitor: one row of global numbers per sim year, to copy out after a long run ── */
+  const MON = { rows: [], lastY: -1, run: false };
+  const MON_COLS = ['year', 'CO2', 'civ', 'land', 'algae', 'water', 'deepD', 'Tglob', 'Tland', 'SST', 'iceN%', 'iceS%', 'trees', 'grass', 'tropRain', 'desert%', 'civs', 'eras', 'green%', 'days/s', 'fps'];
+  function monSample() {
+    const sim = S.sim; if (!sim || !CB) return; const m = sim.mesh, el = sim.terr.elev, N = m.N;
+    const Sx = sim.readTex(sim.S[sim.cur]), Vx = sim.readTex(sim.V[sim.ce]), Ex = sim.readTex(sim.E[sim.ce]);
+    let T = 0, w = 0, Tl = 0, wl = 0, Ts = 0, ws = 0, iN = 0, oN = 0, iS = 0, oS = 0, tr = 0, gr = 0; const P = [];
+    for (let i = 0; i < N; i++) {
+      const a = m.area[i], t = Sx[i*4] - 273.15, z = m.pos[i*3+2]; T += t * a; w += a;
+      if (el[i] > 0) { Tl += t * a; wl += a; tr += Vx[i*4] * a; gr += Vx[i*4+1] * a; if (Math.abs(z) < 0.26) P.push(Ex[i*4+1]); }
+      else { const ice = Sx[i*4+3] > 35; if (z > 0) { oN += a; if (ice) iN += a; } else { oS += a; if (ice) iS += a; } if (!ice) { Ts += t * a; ws += a; } }
+    }
+    P.sort((x, y) => x - y); const f = CB.flux || {}, L = CIV ? CIV.list.filter(c => c.alive) : [];
+    const r = [(sim.days / S.yearDays).toFixed(2), CB.C.toFixed(1), (f.civ || 0).toFixed(3), (f.forest || 0).toFixed(3), (f.algae || 0).toFixed(3), (f.ocean || 0).toFixed(3), (CB.D || 0).toFixed(1),
+      (T / w).toFixed(2), (Tl / wl).toFixed(2), (Ts / Math.max(ws, 1e-9)).toFixed(2), (100 * iN / oN).toFixed(1), (100 * iS / oS).toFixed(1), (tr / wl).toFixed(3), (gr / wl).toFixed(3),
+      P.length ? P[P.length >> 1].toFixed(0) : '-', (100 * (CB.desert || 0)).toFixed(1), L.length, L.map(c => c.era).join(''), L.length ? Math.round(100 * L.reduce((s, c) => s + (c.green || 0), 0) / L.length) : 0,
+      (S.simRate || 0).toFixed(2), Math.round(1000 / fpsAvg)];
+    MON.rows.push(r); monDraw();
+  }
+  function monDraw() {
+    $('#mon-tb').innerHTML = '<tr>' + MON_COLS.map(c => '<th>' + c + '</th>').join('') + '</tr>' + MON.rows.slice().reverse().map(r => '<tr>' + r.map(v => '<td>' + v + '</td>').join('') + '</tr>').join('');
+    $('#mon-st').textContent = (WNAME[S.sim.terr.kind] || S.wtype) + ' · seed ' + S.seed + ' · ' + S.yearDays + '-day year · ' + MON.rows.length + ' rows' + (MON.run ? ' · running to year ' + MON.until : '');
+  }
+  function monTick() {
+    if ($('#mon').hidden || !S.sim) return; const y = Math.floor(S.sim.days / S.yearDays);
+    if (y !== MON.lastY) { MON.lastY = y; monSample(); }
+    if (MON.run && S.sim.days / S.yearDays >= MON.until) { MON.run = false; setSpeed(0); monSample(); toast('Test finished: copy the results and paste them to Claude.', 6000); }
+  }
+  $('#monbtn').onclick = () => { closeSheets(); $('#mon').hidden = false; if (!MON.rows.length) { MON.lastY = Math.floor(S.sim.days / S.yearDays); monSample(); } else monDraw(); };
+  $('#mon-x').onclick = () => { $('#mon').hidden = true; };
+  $('#mon-now').onclick = () => monSample();
+  $('#mon-clr').onclick = () => { MON.rows = []; monDraw(); };
+  $('#mon-run').onclick = () => { MON.until = Math.floor(S.sim.days / S.yearDays) + 20; MON.run = true; setSpeed(99); monDraw(); };
+  $('#mon-copy').onclick = async () => {
+    const txt = 'TESSERA monitor · ' + (WNAME[S.sim.terr.kind] || S.wtype) + ' · seed ' + S.seed + ' · ' + S.yearDays + '-day year · ' + navigator.userAgent.replace(/\s+/g, ' ').slice(0, 120) + '\n' + MON_COLS.join('\t') + '\n' + MON.rows.map(r => r.join('\t')).join('\n');
+    try { await navigator.clipboard.writeText(txt); toast('Copied ' + MON.rows.length + ' rows.'); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Copied ' + MON.rows.length + ' rows.'); } catch (e2) { toast('Copy blocked: select the table text by hand.'); } ta.remove(); }
+  };
+
   /* ── main loop ── */
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2) * S.rscale, w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
@@ -1221,6 +1270,7 @@
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
     if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
+    try { monTick(); } catch (er) { console.error(er); }
     placeHL(); placePins();
     if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); if (SV.id) renderSV(); drawCivs(); }
     // dynamic render resolution: keep the frame rate up on slow GPUs
