@@ -3947,6 +3947,11 @@ class Renderer {
     const dt = d - CIV.lastT; if (dt < 0.5) return; CIV.lastT = d;
     const m = S.sim.mesh, el = S.sim.terr.elev, h = CIV.h, own = CIV.owner, lat = i => Math.asin(m.pos[i*3+2]), lon = i => Math.atan2(m.pos[i*3+1], m.pos[i*3]);
     civAccord();
+    // room to grow: all nations together stop at ~40% of the land (on Earth farms and cities cover about that much),
+    // and green modern nations protect what is left of the wild
+    if (!CIV.landN) { CIV.landN = 0; for (let i = 0; i < m.N; i++) if (el[i] > 0) CIV.landN++; }
+    let ownN = 0; for (const c of CIV.list) if (c.alive) ownN += c.cells.length;
+    const room = 1 - Math.min(1, ownN / (0.4 * CIV.landN));
     for (const c of CIV.list) {
       if (!c.alive) continue;
       let K = 0.5; for (const i of c.cells) K += h[i] * CAPC[c.era];
@@ -3959,7 +3964,7 @@ class Renderer {
         const msg = ['', 'The ' + c.name + ' learn to farm — forests start giving way to fields', 'The ' + c.name + ' found a kingdom', 'Industrial revolution: the ' + c.name + ' start burning coal', 'The ' + c.name + ' enter the modern age'][era];
         post(ERAS[era][1], msg, lat(c.cap), lon(c.cap)); }
       // spread when crowded
-      if (c.pop > 0.7 * K && Math.random() < Math.min(1, yr * 150)) {
+      if (c.pop > 0.7 * K && room > 0 && !(c.era >= 4 && c.green > 0.5) && Math.random() < Math.min(1, yr * 70 * Math.sqrt(room))) {
         const tries = 1 + c.era; let met = null;
         for (let t = 0; t < tries; t++) {
           let best = -1, bh = 0.08;
@@ -3971,9 +3976,9 @@ class Renderer {
       // climate action: industrial and modern nations respond as CO2 climbs, faster when the climate hurts them
       // and faster again once a global accord is signed. Green nations replant forest; the most advanced capture CO2.
       if (c.era >= 3) {
-        const aware = smt(330, 450, CB.C) + (c.said.f ? 0.35 : 0) + (CIV.accord ? 0.35 : 0);
-        const rate = (c.era >= 4 ? 0.35 : 0.12) * aware / S.yearDays;   // per day, from a per-year pace: clean energy takes years to build
-        if (rate > 0.0004 && !c.said.g0) { c.said.g0 = 1; post('📜', 'The ' + c.name + ' pass climate laws and start building clean energy', lat(c.cap), lon(c.cap)); }
+        const aware = smt(370, 520, CB.C) + (c.said.f ? 0.3 : 0) + (CIV.accord ? 0.3 : 0);
+        const rate = (c.era >= 4 ? 0.2 : 0.07) * aware / S.yearDays;   // slow on purpose: CO2 stays high for years before the switch pays off   // per day, from a per-year pace: clean energy takes years to build
+        if (aware > 0.15 && !c.said.g0) { c.said.g0 = 1; post('📜', 'The ' + c.name + ' pass climate laws and start building clean energy', lat(c.cap), lon(c.cap)); }
         c.green = Math.min(1, c.green + dt * rate);
         if (c.green > 0.5 && !c.said.gh) { c.said.gh = 1; post('🌳', 'The ' + c.name + ' are halfway to clean energy and start replanting forests', lat(c.cap), lon(c.cap)); CIV.dirty = true; }
         if (c.green > 0.95 && !c.said.g1) { c.said.g1 = 1; post('☀️', 'The ' + c.name + ' now run almost entirely on clean energy', lat(c.cap), lon(c.cap)); }
@@ -3990,7 +3995,7 @@ class Renderer {
     }
   }
   function civAccord() {
-    if (CIV.accord || CB.C < 410) return; const ind = CIV.list.filter(c => c.alive && c.era >= 3); if (ind.length < 2) return;
+    if (CIV.accord) return; const d = S.sim.days; if (CB.C < 400) { CIV.hiT = null; return; } if (CIV.hiT == null) CIV.hiT = d; if (d - CIV.hiT < 4 * S.yearDays) return;   // years of arguing before an accord const ind = CIV.list.filter(c => c.alive && c.era >= 3); if (ind.length < 2) return;
     CIV.accord = true; post('🌐', 'Climate accord: the ' + ind.map(c => c.name).join(', the ') + ' agree to cut CO₂ together');
   }
   function civPolicy(c) {
