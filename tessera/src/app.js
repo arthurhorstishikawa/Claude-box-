@@ -1199,7 +1199,7 @@
 
   /* ── test monitor: one row of global numbers per sim year, to copy out after a long run ── */
   const MON = { rows: [], lastY: -1, run: false };
-  const MON_COLS = ['year', 'CO2', 'civ', 'land', 'algae', 'water', 'deepD', 'Tglob', 'Tland', 'SST', 'iceN%', 'iceS%', 'trees', 'grass', 'tropRain', 'desert%', 'civs', 'eras', 'green%', 'days/s', 'fps'];
+  const MON_COLS = ['year', 'CO2', 'civ', 'land', 'algae', 'water', 'deepD', 'Tglob', 'Tland', 'SST', 'iceN%', 'iceS%', 'trees', 'grass', 'tropRain', 'desert%', 'civs', 'eras', 'green%', 'civLand%', 'civTrop%', 'days/s', 'fps'];
   function monSample() {
     const sim = S.sim; if (!sim || !CB) return; const m = sim.mesh, el = sim.terr.elev, N = m.N;
     const Sx = sim.readTex(sim.S[sim.cur]), Vx = sim.readTex(sim.V[sim.ce]), Ex = sim.readTex(sim.E[sim.ce]);
@@ -1213,6 +1213,7 @@
     const r = [(sim.days / S.yearDays).toFixed(2), CB.C.toFixed(1), (f.civ || 0).toFixed(3), (f.forest || 0).toFixed(3), (f.algae || 0).toFixed(3), (f.ocean || 0).toFixed(3), (CB.D || 0).toFixed(1),
       (T / w).toFixed(2), (Tl / wl).toFixed(2), (Ts / Math.max(ws, 1e-9)).toFixed(2), (100 * iN / oN).toFixed(1), (100 * iS / oS).toFixed(1), (tr / wl).toFixed(3), (gr / wl).toFixed(3),
       P.length ? P[P.length >> 1].toFixed(0) : '-', (100 * (CB.desert || 0)).toFixed(1), L.length, L.map(c => c.era).join(''), L.length ? Math.round(100 * L.reduce((s, c) => s + (c.green || 0), 0) / L.length) : 0,
+      ...(() => { let own = 0, lc = 0, ot = 0, lt = 0; const O = CIV && CIV.owner; for (let i = 0; i < N; i++) if (el[i] > 0) { lc++; const t = Math.abs(m.pos[i*3+2]) < 0.26; if (t) lt++; if (O && O[i] >= 0) { own++; if (t) ot++; } } return [(100 * own / lc).toFixed(1), (100 * ot / Math.max(lt, 1)).toFixed(1)]; })(),
       (S.simRate || 0).toFixed(2), Math.round(1000 / fpsAvg)];
     MON.rows.push(r); monDraw();
   }
@@ -1223,13 +1224,13 @@
   function monTick() {
     if ($('#mon').hidden || !S.sim) return; const y = Math.floor(S.sim.days / S.yearDays);
     if (y !== MON.lastY) { MON.lastY = y; monSample(); }
-    if (MON.run && S.sim.days / S.yearDays >= MON.until) { MON.run = false; setSpeed(0); monSample(); toast('Test finished: copy the results and paste them to Claude.', 6000); }
+    if (MON.run && S.sim.days / S.yearDays >= MON.until) { MON.run = false; setSpeed(0); toast('Test finished: copy the results and paste them to Claude.', 6000); }
   }
   $('#monbtn').onclick = () => { closeSheets(); $('#mon').hidden = false; if (!MON.rows.length) { MON.lastY = Math.floor(S.sim.days / S.yearDays); monSample(); } else monDraw(); };
   $('#mon-x').onclick = () => { $('#mon').hidden = true; };
   $('#mon-now').onclick = () => monSample();
   $('#mon-clr').onclick = () => { MON.rows = []; monDraw(); };
-  $('#mon-run').onclick = () => { MON.until = Math.floor(S.sim.days / S.yearDays) + 20; MON.run = true; setSpeed(99); monDraw(); };
+  $('#mon-run').onclick = () => { MON.until = Math.floor(S.sim.days / S.yearDays) + +($('#mon-yrs') ? $('#mon-yrs').value : 20); MON.run = true; setSpeed(99); monDraw(); };
   $('#mon-copy').onclick = async () => {
     const txt = 'TESSERA monitor · ' + (WNAME[S.sim.terr.kind] || S.wtype) + ' · seed ' + S.seed + ' · ' + S.yearDays + '-day year · ' + navigator.userAgent.replace(/\s+/g, ' ').slice(0, 120) + '\n' + MON_COLS.join('\t') + '\n' + MON.rows.map(r => r.join('\t')).join('\n');
     try { await navigator.clipboard.writeText(txt); toast('Copied ' + MON.rows.length + ' rows.'); }
