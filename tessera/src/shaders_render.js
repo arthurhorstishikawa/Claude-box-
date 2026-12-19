@@ -56,9 +56,9 @@ vec3 oceanCol(float elev, float Tg, float hcm){
   return mix(c, ic, ice);
 }
 // biomes from the living vegetation: forest and grassland each have their own colours, grass browns in the dry
-// season and winter, burnt land is charred, and fires glow
+// season and winter
 vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc){
-  float T = Tm - 273.15, tr = V.x, gr = V.y, leaf = V.w, burn = V.z;
+  float T = Tm - 273.15, tr = V.x, gr = V.y, leaf = V.w;
   vec3 hotDes = vec3(0.86,0.70,0.40), coldDes = vec3(0.60,0.57,0.50), tundra = vec3(0.52,0.57,0.47);
   vec3 bare = mix(mix(coldDes, tundra, sst(250.0, 650.0, Pm)), hotDes, sst(6.0, 22.0, T)*(1.0-0.45*sst(300.0,900.0,Pm)));
   vec3 forest = mix(vec3(0.10,0.31,0.21), vec3(0.19,0.52,0.17), sst(1.0, 11.0, T));                   // taiga → broadleaf
@@ -70,10 +70,8 @@ vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc){
   vec3 grassC = mix(vec3(0.70,0.62,0.38), grassG, leaf);                                               // dry or wintering grass browns
   float cover = clamp(tr + 0.75*gr, 0.0, 1.0), fsh = tr/max(tr + 0.75*gr, 1e-3);
   vec3 c = mix(bare, mix(grassC, forest, fsh), pow(cover, 0.7));
-  c = mix(c, vec3(0.16,0.13,0.11), 0.8*sst(0.25, 0.85, burn));                                        // burn scar
   c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*cover));
-  c = mix(c, vec3(0.80,0.84,0.89), snowc);
-  return mix(c, vec3(1.0,0.42,0.08), 0.9*sst(0.9, 0.99, burn)*(1.0-snowc));     // burning this month                               // active fire
+  return mix(c, vec3(0.80,0.84,0.89), snowc);
 }
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;

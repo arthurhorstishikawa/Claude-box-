@@ -9,7 +9,7 @@ class Sim {
     this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
     const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
     this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
-    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 1, oHe: 25, oRe: 3e-5, upw: 0.06, aeDays: 40, fire: 1, iceB: 0.0018, iceL: 0.008, seaW: 0, seaMix: 30, iceEdge: 20 };
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 1, oHe: 25, oRe: 3e-5, upw: 0.06, aeDays: 40, iceB: 0.0018, iceL: 0.008, seaW: 0, seaMix: 30, iceEdge: 20 };
     this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
     this._upload();
     this._programs();
@@ -30,7 +30,7 @@ class Sim {
     this.tPos = mkTex(gl, W, H, 'f32', pos); this.tG0 = mkTex(gl, W, H, 'f32', g0); this.tG1 = mkTex(gl, W, H, 'f32', g1);
     this.tNbr = mkTex(gl, W, H, 'i32', nbr); this.tCV = mkTex(gl, W, H, 'i32', cv); this.tVP = mkTex(gl, WV, HV, 'f32', vp);
     const T = () => mkTex(gl, W, H, 'f32');
-    this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()]; this.V = [T(), T()];   // V: living biomes (trees, grass, burn, leaf-out)
+    this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()]; this.V = [T(), T()];   // V: living biomes (trees, grass, unused, leaf-out)
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
     this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];
     this.Om = [T(), T()]; this.fOm = [mkFBO(gl, [this.Om[0]]), mkFBO(gl, [this.Om[1]])]; this.om = 0;
@@ -173,7 +173,7 @@ class Sim {
     const tau = this.opt.yearDays * 0.5 * 86400;
     this.bioAcc = (this.bioAcc || 0) + this.climAccum;
     const bio = this.bioAcc >= this.opt.yearDays / 12 * 86400, dtB = this.bioAcc; if (bio) { this.bioAcc = 0; this.bioN = (this.bioN || 0) + 1; }
-    this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], tCiv: this.tCiv, tV: this.V[ce], tNbr: this.tNbr, uSeed: Math.random() * 1000, uFire: this.par.fire, uBio: bio ? 1 : 0, uDtB: dtB, uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
+    this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], tCiv: this.tCiv, tV: this.V[ce], tNbr: this.tNbr, uBio: bio ? 1 : 0, uDtB: dtB, uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
     this.ce = ne; this.climAccum = 0;
   }
   diag() {

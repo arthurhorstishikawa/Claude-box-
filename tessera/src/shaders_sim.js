@@ -609,13 +609,12 @@ void main(){
 }`;
 
 /* ── slow climate: running means of temperature / precipitation, vegetation ── */
-/* ── climate memory + living biomes. V = (tree cover, grass cover, burn: 1 at ignition then fading, leaf-out).
+/* ── climate memory + living biomes. V = (tree cover, grass cover, unused, leaf-out).
    Trees grow slowly toward what the climate can carry, and only spread in from forest nearby (seeds), so a cleared
-   or burnt forest returns from its edges; drought kills them faster than they grow. Grass is quick. Fires catch in
-   hot, dry, fuel-rich land, run to neighbouring cells while it stays dry, burn trees back to grass and leave scars. ── */
+   forest returns from its edges; drought kills them faster than they grow. Grass is quick. ── */
 const GLSL_CLIM = GLSL_HEAD + GLSL_SIMLIB + GLSL_BIOME + `
 uniform sampler2D tPos, tA, tS, tR, tE, tCiv, tV; uniform isampler2D tNbr;
-uniform float uDtc, uTau, uTauV, uSeed, uFire, uBio, uDtB;
+uniform float uDtc, uTau, uTauV, uBio, uDtB;
 layout(location=0) out vec4 oE; layout(location=1) out vec4 oV;
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
@@ -643,16 +642,10 @@ void main(){
   // leaf-out: green in the warm, moist season, brown or bare in winter and drought (12-day memory)
   float leafT = sst(268.0, 281.0, Ts)*sst(0.03, 0.2, soil);
   float leaf = V.w + (leafT - V.w)*clamp(dd/12.0, 0.0, 1.0);
-  // wildfire
-  float burn = V.z*exp(-dd/40.0);                                        // 1 = burnt this month, then fading
-  float fuel = gr + 0.5*tr, dry = (1.0 - sst(0.15, 0.45, soil))*(1.0 - sst(1.0, 5.0, R.x)), heat = sst(8.0, 26.0, Ts - 273.15);
-  float nbFire = step(0.97, V0.z) + step(0.97, V1.z) + step(0.97, V2.z);     // neighbours that burnt last month
-  float pf = uFire*fuel*dry*heat*(0.016*dd + 0.7*nbFire)*(1.0 - step(0.3, burn));    // lightning ignitions + fire running in from neighbours
-  if(hash13(P.xyz*517.0 + vec3(uSeed, uSeed*1.37, uSeed*0.71)) < pf){ burn = 1.0; tr *= 0.5; gr *= 0.08; }
   tr = clamp(tr, 0.0, 1.0); gr = clamp(gr, 0.0, 1.0);
   float veg = min(1.0, tr*(0.6 + 0.4*leaf) + 0.65*gr*leaf);
   oE = vec4(Tm, Pm, veg, tr);
-  oV = vec4(tr, gr, burn, leaf);
+  oV = vec4(tr, gr, 0.0, leaf);
 }`;
 
 /* ── diagnostics: vorticity and frontal parameter ── */
