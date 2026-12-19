@@ -1236,17 +1236,19 @@
   function ensoTick() {
     const sim = S.sim; if (!sim) return; if (ENSO.sim !== sim) ensoBuild(); if (!ENSO.ok) { sim.enso = 0; return; }
     const d = sim.days; if (ENSO.lastD < 0 || d < ENSO.lastD) ENSO.lastD = d; let dt = d - ENSO.lastD; if (dt < 0.25) return; ENSO.lastD = d;
-    const Y = S.yearDays, w = 2 * Math.PI / (4 * Y), del = 1 / (2.2 * Y), sig = Math.sqrt(2 * del) * 1.05;
+    const Y = S.yearDays, w = 2 * Math.PI / (6 * Y), del = 1 / (2.5 * Y), sig = Math.sqrt(2 * del) * 0.75;
     while (dt > 0) { const h = Math.min(dt, 2); dt -= h;
       const ph = 2 * Math.PI * ((d - dt) / Y), lock = 1 + 0.5 * Math.cos(ph - 2 * Math.PI * 0.92);   // kicks are strongest late in the year: events peak around then
       let g = 0; for (let k = 0; k < 6; k++) g += Math.random(); g = (g - 3) * Math.SQRT2;
-      const T = ENSO.T; ENSO.T += h * (-del * T + w * ENSO.h) + sig * Math.sqrt(h) * lock * g; ENSO.h += h * (-w * T - del * ENSO.h); }
+      const T = ENSO.T, dd = T > 0 ? 0.3 * del : 2.2 * del;   // warm events grow easily and run big; cold ones are held back (as on Earth)
+      ENSO.T += h * (-dd * T + w * ENSO.h) + sig * Math.sqrt(h) * lock * g * (T > 0 ? 1.5 : 1); ENSO.h += h * (-w * T - del * ENSO.h); }
     ENSO.T = Math.max(-3, Math.min(3.5, ENSO.T));
     ENSO.mn = Math.min(ENSO.mn, ENSO.T); ENSO.mx = Math.max(ENSO.mx, ENSO.T);
     sim.enso = ENSO.T > 0 ? 1.35 * ENSO.T : ENSO.T;            // El Niños run warmer than La Niñas run cold
     const T = ENSO.T, lat = 0, lon = ENSO.lon;
     if (d - ENSO.since > 0.25 * Y) {
-      if (T > 0.9 && ENSO.phase !== 'n') { ENSO.phase = 'n'; ENSO.since = d; post('🌊', T > 1.8 ? 'A strong El Niño: the eastern tropical ocean runs hot — rain moves east, droughts hit the western shores' : 'El Niño: the eastern tropical ocean warms and the rain belt drifts east with it', lat, lon); }
+      if (T > 1.2 && ENSO.phase !== 'n') { ENSO.phase = 'n'; ENSO.since = d; ENSO.big = 0; post('🌊', T > 2.2 ? 'A strong El Niño: the eastern tropical ocean runs hot — rain moves east, droughts hit the western shores' : 'El Niño: the eastern tropical ocean warms and the rain belt drifts east with it', lat, lon); }
+      else if (ENSO.phase === 'n' && T > 2.4 && !ENSO.big) { ENSO.big = 1; post('🔥', 'This El Niño is turning into a monster: record-hot tropical ocean, floods in the east, fires and drought in the west', lat, lon); }
       else if (T < -0.9 && ENSO.phase !== 'a') { ENSO.phase = 'a'; ENSO.since = d; post('🌀', 'La Niña: cold water wells up in the eastern tropical ocean — the west turns wetter, the east drier', lat, lon); }
       else if (Math.abs(T) < 0.3 && ENSO.phase) { post('〰️', (ENSO.phase === 'n' ? 'El Niño' : 'La Niña') + ' fades: the tropical ocean is back to normal', lat, lon); ENSO.phase = null; ENSO.since = d; }
     }
