@@ -640,7 +640,7 @@ void main(){
   vec4 V0 = texelFetch(tV, cuv(nb.x), 0), V1 = texelFetch(tV, cuv(nb.y), 0), V2 = texelFetch(tV, cuv(nb.z), 0);
   // what this climate can carry (farms and cities take the forest)
   float drought = sst(0.03, 0.22, soil);                                  // dry soil this season
-  float cT = capTrees(Pm, TmC)*(1.0 - 0.85*foot), cG = capGrass(Pm, TmC)*(1.0 - 0.6*V.x)*(1.0 - 0.5*foot);
+  float cT = capTrees(Pm, TmC)*(1.0 - 0.7*foot), cG = min(1.0, capGrass(Pm, TmC)*(1.0 - 0.6*V.x)*(1.0 + 0.4*foot) + 0.25*foot*capTrees(Pm, TmC));   // farmland is crops and pasture, not bare ground: it still transpires
   // trees: seeds come from this cell and its neighbours; growth ~150 days, dieback ~45 days (faster in drought)
   float seed = clamp(2.5*V.x + 1.2*max(V0.x, max(V1.x, V2.x)) + 0.015, 0.0, 1.0);
   float tr = V.x + dd*(cT > V.x ? seed*drought*(cT - V.x)/150.0 : (cT - V.x)*(1.0 + 1.5*(1.0-drought))/110.0);

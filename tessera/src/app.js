@@ -1033,7 +1033,7 @@
     for (let i = 0; i < N; i++) {
       if (el[i] <= 0 || Math.abs(m.pos[i*3+2]) > 0.93) { h[i] = 0; continue; }
       const Tc = EX[i*4] - 273.15, P = EX[i*4+1];
-      let v = smt(-6, 10, Tc) * (1 - smt(27, 38, Tc)) * smt(120, 800, P) * (el[i] > 2500 ? 0.3 : 1);
+      let v = smt(-6, 10, Tc) * (1 - smt(27, 38, Tc)) * smt(120, 800, P) * (1 - 0.5 * smt(1400, 2600, P)) * (el[i] > 2500 ? 0.3 : 1);   // dense rainforest is hard to clear and farm
       for (let k = 0; k < 3; k++) if (el[m.nbr[i*3+k]] <= 0) { v = v * 1.25 + 0.04; break; }
       h[i] = Math.min(1, v);
     }
@@ -1101,7 +1101,7 @@
       }
       // emissions rise with industry, peak, then fall as efficiency improves; clean energy cuts the rest
       const inten = smt(2.8, 3.4, c.tech) * (1 - 0.5 * smt(3.8, 5.5, c.tech));
-      c.emis = 0.000046 * Math.pow(c.pop, 0.8) * inten * (1 - c.green) - (c.era >= 4 && c.green > 0.9 ? (0.009 + 0.000006 * Math.pow(c.pop, 0.8)) * smt(290, 340, CB.C) : 0);   // capture winds down once CO2 is back near pre-industrial
+      c.emis = 0.000036 * Math.pow(c.pop, 0.8) * inten * (1 - c.green) - (c.era >= 4 && c.green > 0.9 ? (0.009 + 0.000006 * Math.pow(c.pop, 0.8)) * smt(290, 340, CB.C) : 0);   // capture winds down once CO2 is back near pre-industrial
       // hard times: the climate no longer feeds them
       if (c.pop < 0.62 * c.peak && c.peak > 5 && !c.said.f) { c.said.f = 1; post('🥀', 'Hard times for the ' + c.name + ': heat and failed harvests — population down ' + Math.round(100 * (1 - c.pop / c.peak)) + '%', lat(c.cap), lon(c.cap)); }
       if (c.pop > 0.9 * c.peak) c.said.f = 0;
