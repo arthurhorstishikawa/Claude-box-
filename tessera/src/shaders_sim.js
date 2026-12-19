@@ -635,9 +635,10 @@ void main(){
   float Tm = mix(E.x, Ts, a);
   float Pm = mix(E.y, R.x*365.0, a);
   float TmC = Tm - 273.15;
-  if(elev <= 0.0){ oE = vec4(Tm, Pm, 0.0, 0.0); oV = vec4(0.0, 0.0, 0.0, 1.0); return; }
   vec4 V = texelFetch(tV, fc, 0);
-  if(uBio < 0.5){ oE = vec4(Tm, Pm, E.z, E.w); oV = V; return; }      // biomes only change once a month (cheap in between)
+  float Tf = V.z < 100.0 ? Ts : mix(V.z, Ts, clamp(uDtc/(20.0*86400.0), 0.0, 1.0));   // ~3-week running mean of the air temperature (the warming view compares it with this place's normal for the date)
+  if(elev <= 0.0){ oE = vec4(Tm, Pm, 0.0, 0.0); oV = vec4(0.0, 0.0, Tf, 1.0); return; }
+  if(uBio < 0.5){ oE = vec4(Tm, Pm, E.z, E.w); oV = vec4(V.x, V.y, Tf, V.w); return; }      // biomes only change once a month (cheap in between)
   float dd = uDtB/86400.0, soil = S.z, foot = texelFetch(tCiv, fc, 0).a;
   ivec4 nb = texelFetch(tNbr, fc, 0);
   vec4 V0 = texelFetch(tV, cuv(nb.x), 0), V1 = texelFetch(tV, cuv(nb.y), 0), V2 = texelFetch(tV, cuv(nb.z), 0);
@@ -654,7 +655,7 @@ void main(){
   tr = clamp(tr, 0.0, 1.0); gr = clamp(gr, 0.0, 1.0);
   float veg = min(1.0, tr*(0.6 + 0.4*leaf) + 0.65*gr*leaf);
   oE = vec4(Tm, Pm, veg, tr);
-  oV = vec4(tr, gr, 0.0, leaf);
+  oV = vec4(tr, gr, Tf, leaf);
 }`;
 
 /* ── diagnostics: vorticity and frontal parameter ── */

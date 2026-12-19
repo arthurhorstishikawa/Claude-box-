@@ -196,6 +196,9 @@
       ...(land ? [] : [(() => { const O = snap.O, w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = snap.O[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
       land ? ['Snow', Sg[3].toFixed(0) + ' mm w.e.'] : ['Sea ice', iceM < 0.01 ? 'none' : (iceM < 1 ? Math.round(iceM * 100) + ' cm' : iceM.toFixed(1) + ' m') + ' thick' + (Sg[0] > 272.9 ? ' · melting' : '')],
       ['Climate mean', tC(E[0]) + ' · ' + Math.round(E[1]) + ' mm/yr'],
+      ...((() => { if (!(WARM.n && WARM.n.every(x => x > 0))) return []; const Y = S.yearDays, fm = (sim.days / Y * 12) % 12, k1 = Math.floor(fm), k0 = (k1 + 11) % 12, f = fm - k1;
+        const b = WARM.sum[k0][i] + (WARM.sum[k1][i] - WARM.sum[k0][i]) * f, v = sim.readCell(sim.V[sim.ce], i)[2], an = v - b;
+        return [['Vs normal for the date', (an >= 0 ? '+' : '−') + Math.abs(an).toFixed(1) + ' °C ' + (Math.abs(an) < 0.5 ? '(normal)' : an > 0 ? 'warmer' : 'cooler')]]; })()),
     ];
     $('#pb-rows').innerHTML = rows.map(r => '<div><span>' + r[0] + '</span><b>' + r[1] + '</b></div>').join('');
     $('#pb-st').textContent = stationAt(i) ? '📈 Show ' + stationAt(i).name + '’s graphs' : '📍 Make this a weather station';
@@ -471,9 +474,11 @@
     { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
     { m: 8, name: 'Ocean',        on: ['winds'] },
     { m: 9, name: 'Carbon',       on: ['rivers', 'civs'] },
+    { m: 10, name: 'Warming',     on: [] },
   ];
   const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows'], ['rivers', 'Rivers'], ['civs', 'Nations']];
   const DESC = { 0: 'The living planet. Forests and grasslands grow toward what the climate can carry — forests slowly, spreading from their edges — and change colour with each hemisphere’s seasons: fresh green in spring, deep green in summer, orange woods and golden grass in autumn, dull grey-brown in winter. Rivers drain the rain to the sea. Grey sea ice is new, white is thick, blue is melting.',
+    10: 'Warming and cooling: the last few weeks compared with what is normal here for this time of year. Red is warmer than normal, blue cooler. The planet learns its normal climate in years 2–4, before any industry.',
     1: 'Air temperature near the ground. Rain showers leave cool pools behind, and snow and sea ice keep the poles cold.',
     4: 'Wind speed near the ground. The streaks show where the air is going.',
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
@@ -521,6 +526,7 @@
       lg.innerHTML = '<div class="lab"><span>' + m.lo + '</span><div class="bar" style="background:linear-gradient(90deg,' + g + ')"></div><span>' + m.hi + ' ' + m.unit + '</span></div>';
     }
     lg.innerHTML += '<div class="desc">' + (m.id === 8 && rend.opt.ocnV ? 'Water moving up or down (sped-up streaks show the currents). Green: cold deep water wells up where currents pull apart — off coasts where wind drags surface water away, and in places along the equator. Purple: water sinks where currents pile it up (gyre centres), and bright purple marks deep sinking, where winter air chills open polar sea until it turns dense and plunges.' : (DESC[m.id] || '')) + '</div>';
+    if (m.id === 10 && warmNote()) lg.innerHTML += '<div class="desc"><b>' + warmNote() + '</b></div>';
     if (m.id === 8) {
       lg.innerHTML += '<div class="vx"><div class="vx-b"><button id="ov-t"' + (rend.opt.ocnV ? '' : ' class="on"') + '>🌡 Surface temperature</button><button id="ov-v"' + (rend.opt.ocnV ? ' class="on"' : '') + '>↕ Upwelling & sinking</button></div></div>';
       $('#ov-t').onclick = () => { rend.opt.ocnV = false; syncChips(); }; $('#ov-v').onclick = () => { rend.opt.ocnV = true; syncChips(); };
@@ -948,7 +954,24 @@
   const algaeJS = (c, iceCm) => iceCm > 5 ? 0 : Math.max(0, 1 - 0.1 * Math.ceil(Math.max(5 - c, 0) + Math.max(c - 24, 0) - 1e-4));
   let CB;
   let ENSO = { T: 0, h: 0, phase: null, sim: null, lastD: -1, mn: 0, mx: 0, lon: 0, since: 0 };
-  function carbonReset() { CB = cbFresh(); if (S.sim) S.sim.ghk = 0; ENSO = { T: 0, h: 0, phase: null, sim: null, lastD: -1, mn: 0, mx: 0, lon: 0, since: 0 }; }
+  let WARM = { start: null, sum: null, n: null, lastM: -1, upT: 0, N: 0 };
+  function warmTick() {
+    const sim = S.sim; if (!sim) return; const Y = S.yearDays, N = sim.mesh.N, yr = sim.days / Y, mAbs = Math.floor(yr * 12);
+    if (!WARM.sum || WARM.N !== N) { WARM = { start: null, sum: [], n: new Array(12).fill(0), lastM: mAbs, upT: 0, N }; for (let k = 0; k < 12; k++) WARM.sum.push(new Float32Array(N)); }
+    if (mAbs !== WARM.lastM) {
+      const done = (mAbs + 11) % 12, y = Math.floor(yr - 1 / 24); WARM.lastM = mAbs;              // the month that just ended
+      if (WARM.start === null) WARM.start = Math.max(2, y);
+      if (y === WARM.start + 3 && WARM.n.every(x => x > 0) && !WARM.told) { WARM.told = 1; post('🌡️', 'The planet now knows its normal climate: the Warming view shows where it runs hot or cold'); }
+      if (y >= WARM.start && y < WARM.start + 3) { const V = sim.readTex(sim.V[sim.ce]), sm = WARM.sum[done], n = WARM.n[done]; for (let i = 0; i < N; i++) sm[i] = (sm[i] * n + V[i*4+2]) / (n + 1); WARM.n[done] = n + 1; WARM.upT = 0; }
+    }
+    if (rend.opt.mode !== 10) return; const now = performance.now(); if (now - WARM.upT < 400) return; WARM.upT = now;
+    const ready = WARM.n.every(x => x > 0), out = new Float32Array(sim.W * sim.H * 4); if (ready !== WARM.rd) { WARM.rd = ready; drawLegend(); }
+    if (ready) { const fm = (yr * 12) % 12, k1 = Math.floor(fm), k0 = (k1 + 11) % 12, f = fm - k1, a = WARM.sum[k0], b = WARM.sum[k1];
+      for (let i = 0; i < N; i++) { out[i*4] = a[i] + (b[i] - a[i]) * f; out[i*4+1] = 1; } }
+    sim.setBase(out);
+  }
+  function warmNote() { if (WARM.n && WARM.n.every(x => x > 0)) return ''; const y = (WARM.start === null ? 2 : WARM.start) + 3; return 'Learning what is normal for each place — ready in year ' + y + '.'; }
+  function carbonReset() { CB = cbFresh(); if (S.sim) S.sim.ghk = 0; ENSO = { T: 0, h: 0, phase: null, sim: null, lastD: -1, mn: 0, mx: 0, lon: 0, since: 0 }; WARM = { start: null, sum: null, n: null, lastM: -1, upT: 0, N: 0 }; }
   function cbFresh() { return { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C }, Ds0: 0, desert: 0, said: {} }; }
   carbonReset();
   let EX = null, VX = null;                        // last climate + biome readbacks (E and V textures), shared with civs and the probe
@@ -1181,7 +1204,7 @@
       const data = { v: 1, tv: SAVE_TV, at: Date.now(), L: S.L, seed: S.seed, wtype: S.wtype, yearDays: S.yearDays, sim: S.sim.snapshot(),
         carbon: JSON.parse(JSON.stringify(CB)), civ: { list: CIV.list.map(c => Object.assign({}, c)), owner: CIV.owner, next: CIV.next, on: CIV.on, accord: !!CIV.accord },
         st: { next: ST.next, list: ST.list.map(s => ({ id: s.id, name: s.name, cell: s.cell, lat: s.lat, lon: s.lon, land: s.land, t: s.t, d: s.d, yr: s.yr, rec: s.rec })) },
-        ev: { rec: EV.rec, news: EV.news, said: EV.said || null }, enso: { T: ENSO.T, h: ENSO.h, phase: ENSO.phase } };
+        ev: { rec: EV.rec, news: EV.news, said: EV.said || null }, enso: { T: ENSO.T, h: ENSO.h, phase: ENSO.phase }, warm: WARM.sum ? { start: WARM.start, n: WARM.n, sum: WARM.sum, N: WARM.N } : null };
       await idbDo('readwrite', st => st.put(data, 'auto')); SAVE.t = Date.now(); SAVE.ok = true;
     } catch (e) { console.warn('save failed', e); SAVE.ok = false; }
     SAVE.busy = false; saveNote();
@@ -1198,6 +1221,7 @@
     CIV = { list: d.civ.list, owner: d.civ.owner, h: null, lastT: -1, dirty: true, upT: 0, next: d.civ.next, on: d.civ.on, accord: !!d.civ.accord };
     ST.next = d.st.next; for (const s of d.st.list) { const pin = document.createElement('div'); pin.className = 'pin'; pin.textContent = s.id; pin.onclick = () => openSV(s.id); $('#hud').appendChild(pin); ST.list.push(Object.assign(s, { pin })); }
     syncStBtn(); EV.rec = d.ev.rec; EV.news = d.ev.news || []; renderNews(); $('#newsbtn').textContent = EV.news.length;
+    WARM = { start: null, sum: null, n: null, lastM: -1, upT: 0, N: 0 }; if (d.warm && d.warm.N === S.sim.mesh.N && d.warm.sum && d.warm.sum.length === 12) WARM = { start: d.warm.start, sum: d.warm.sum.map(x => new Float32Array(x)), n: d.warm.n.slice(), lastM: Math.floor(S.sim.days / S.yearDays * 12), upT: 0, N: d.warm.N };
     ENSO = Object.assign({ T: 0, h: 0, phase: null, sim: null, lastD: -1, mn: 0, mx: 0, lon: 0, since: 0 }, d.enso || {}); ENSO.sim = null; ENSO.lastD = -1;
     CB.lastT = -1; carbonTick(true); civUpload(true); civMarks();
   }
@@ -1334,7 +1358,7 @@
     S.fc = (S.fc || 0) + 1; if (!(S.lite && !S.paused && S.speed > 1 && !pointers.size && !cam.goto && !CINE.on && (S.fc & 1))) rend.draw();   // lite: draw every other frame while time runs fast
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
-    if (!S.paused) { try { ensoTick(); } catch (er) { console.error(er); } } if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
+    try { if (!S.paused || rend.opt.mode === 10) warmTick(); } catch (er) { console.error(er); } if (!S.paused) { try { ensoTick(); } catch (er) { console.error(er); } } if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
     try { monTick(); } catch (er) { console.error(er); }
     placeHL(); placePins();
     if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); if (SV.id) renderSV(); drawCivs(); }
@@ -1364,7 +1388,7 @@
   }
   window.addEventListener('resize', resize);
   window.__tessera = S;
-  S._civ = () => ({ CIV, CB }); S.goTo = (la, lo, d) => goTo(la, lo, d);
+  S._civ = () => ({ CIV, CB }); S._warm = () => WARM; S.goTo = (la, lo, d) => goTo(la, lo, d);
   S.load = load;
   load();
 })();

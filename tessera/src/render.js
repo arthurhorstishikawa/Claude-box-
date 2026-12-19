@@ -35,6 +35,7 @@ const MODES = [
   { id: 7, name: 'Polar vortex',   fld: 7, ci: 1.5, unit: '10⁻⁵ s⁻¹', lo: -4.5, hi: 4.5, stops: ['#1a4dd9', '#73b8f2', '#1f1f29', '#fAa640', '#f23340'] },
   { id: 8, name: 'Ocean',       fld: 8, ci: 2,   unit: '°C', lo: -2, hi: 30, stops: ['#30123b', '#4686fb', '#1be5b5', '#a4fc3c', '#fbb938', '#e4460a'] },
   { id: 9, name: 'Carbon',      fld: 2, ci: 4,   unit: '' },
+  { id: 10, name: 'Warming',    fld: 2, ci: 4,   unit: '°C vs normal', lo: -5, hi: 5, stops: ['#1d3fa8', '#5d9be0', '#eeeeee', '#f08a4b', '#b31b1b'] },
 ];
 
 class Renderer {
@@ -79,7 +80,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, m = MODES[o.mode];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fCol.f); gl.viewport(0, 0, s.W, s.H); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
-      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, tV: s.V[s.ce], uOV: o.ocnV ? 1 : 0, uCivs: o.civs ? 1 : 0, uSeas: (() => { const ph = (s.simSec / 86400 / s.opt.yearDays + s.opt.startPhase) * 2 * Math.PI; return [Math.sin(ph), Math.cos(ph)]; })(), uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
+      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, tBase: s.tBase, tV: s.V[s.ce], uOV: o.ocnV ? 1 : 0, uCivs: o.civs ? 1 : 0, uSeas: (() => { const ph = (s.simSec / 86400 / s.opt.yearDays + s.opt.startPhase) * 2 * Math.PI; return [Math.sin(ph), Math.cos(ph)]; })(), uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   sample() {

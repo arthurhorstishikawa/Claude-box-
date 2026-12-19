@@ -6,7 +6,7 @@
    5. SKY     : star field and the analytic atmosphere rim                                                          */
 
 const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe, tCiv, tV;
+uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe, tCiv, tV, tBase;
 uniform isampler2D tNbr;
 uniform int uMode, uFld; uniform float uCInt, uOV, uCivs; uniform vec2 uSeas;   // uSeas = (sin, cos) of the year phase
 layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
@@ -106,6 +106,12 @@ void main(){
       col = mix(col, vec3(0.70,0.75,0.82), 0.6*sst(0.0, 35.0, S.w));
     }
     else col = mix(colorize(S.x - 273.15, 8), vec3(0.80,0.85,0.90), sst(0.0, 35.0, S.w));
+  }
+  else if(uMode == 10){
+    // warming: the last ~3 weeks against this place's normal for the date (learned in the planet's early years)
+    vec4 B = texelFetch(tBase, fc, 0);
+    if(B.y < 0.5) col = vec3(0.30, 0.32, 0.36) + (land ? 0.08 : 0.0);
+    else { float an = V.z - B.x; col = pal5(vec3(0.11,0.25,0.66), vec3(0.36,0.61,0.88), vec3(0.93,0.93,0.93), vec3(0.94,0.54,0.29), vec3(0.70,0.11,0.11), 0.5 + 0.5*sign(an)*pow(min(abs(an)/5.0, 1.0), 0.8)); if(!land) col *= 0.92; }
   }
   else { col = colorize(field(fc, uMode), uMode); if(!land) col *= 0.93; }
   vec4 cv = texelFetch(tCiv, fc, 0);

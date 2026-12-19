@@ -34,7 +34,7 @@ class Sim {
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
     this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];
     this.Om = [T(), T()]; this.fOm = [mkFBO(gl, [this.Om[0]]), mkFBO(gl, [this.Om[1]])]; this.om = 0;
-    this.tCiv = mkTex(gl, this.W, this.H, 'u8'); this.ghk = 0; this.tEn = mkTex(gl, this.W, this.H, 'f32'); this.enso = 0;   // El Niño pattern (x: SST push per unit of the index) and the index itself     // civilisation land use (rgb colour, a footprint) and CO2 greenhouse push [K]
+    this.tCiv = mkTex(gl, this.W, this.H, 'u8'); this.ghk = 0; this.tEn = mkTex(gl, this.W, this.H, 'f32'); this.enso = 0; this.tBase = mkTex(gl, this.W, this.H, 'f32');   // warming view: this place's normal temperature for the date (x) and whether it is known yet (y)   // El Niño pattern (x: SST push per unit of the index) and the index itself     // civilisation land use (rgb colour, a footprint) and CO2 greenhouse push [K]
     this.tPick = mkTex(gl, 8, 1, 'f32'); this.fPick = mkFBO(gl, [this.tPick]); this.pickBuf = new Float32Array(32);
     this.Ae = [T(), T()]; this.fAe = [mkFBO(gl, [this.Ae[0]]), mkFBO(gl, [this.Ae[1]])]; this.ae = 0; this.volc = null;   // volcanic aerosol optical depth   // smoothed current   // ocean: O[0] is current; O[1] is scratch
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
@@ -85,6 +85,7 @@ class Sim {
   spinOcean(iters) { for (let i = 0; i < iters; i++) this.ocean(this.cur, 900); return iters; }
   // a big eruption: ~2 days of injection at the vent, enough sulfate for a global-mean optical depth of ~0.3 once it has spread
   erupt(p, rate = 10) { this.volc = [p[0], p[1], p[2], rate, this.simSec + 2 * 86400]; this.aeLive = this.simSec + (2 + 10 * this.par.aeDays) * 86400; }
+  setBase(data) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tBase); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, data); }
   setEnso(data) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tEn); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, data); }
   setCiv(data) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tCiv); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.UNSIGNED_BYTE, data); }
   // save / resume: the full prognostic state as plain arrays
