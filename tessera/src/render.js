@@ -43,9 +43,9 @@ class Renderer {
     this.progs = {};
     const mk = (n, vs, fs) => (this.progs[n] = new Prog(gl, vs, fs, n));
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
-    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE); mk('stn', GLSL_FS_VERT, GLSL_STATION);
-    this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray();
-    this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true };
+    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE); mk('river', GLSL_RIVER_VS, GLSL_RIVER_FS); mk('stn', GLSL_FS_VERT, GLSL_STATION);
+    this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray(); this.rivVao = gl.createVertexArray();
+    this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true, rivers: true };
     this.frame = 0;
   }
   attach(sim, idxMap, IW, IH, walls) {
@@ -62,6 +62,7 @@ class Renderer {
     const loc = gl.getAttribLocation(this.progs.wall.p, 'aW'); gl.enableVertexAttribArray(loc); gl.vertexAttribIPointer(loc, 2, gl.INT, 0, 0); gl.vertexAttribDivisor(loc, 1);
     gl.bindVertexArray(null);
     this.vmask = sim.WV - 1; this.vshift = Math.log2(sim.WV) | 0;
+    this.attachRivers(sim.mesh, sim.terr);
     this.initParticles(this.partCount || 256 * 192);
   }
   initParticles(n) {
@@ -78,7 +79,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, m = MODES[o.mode];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fCol.f); gl.viewport(0, 0, s.W, s.H); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
-      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
+      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, tV: s.V[s.ce], uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   sample() {
@@ -145,6 +146,46 @@ class Renderer {
     const L = [eye[0]/d*0.55 - v.right[0]*0.62 + v.up[0]*0.55, eye[1]/d*0.55 - v.right[1]*0.62 + v.up[1]*0.55, eye[2]/d*0.55 - v.right[2]*0.62 + v.up[2]*0.55];
     const ll = Math.hypot(...L); this.L = L.map(x => x / ll);
   }
+  // river ribbons: built once per world; only the flow per vertex changes (as the climate moves the rain around)
+  attachRivers(m, tr) {
+    const gl = this.gl; this.nRiv = 0; if (!tr.down) return;
+    const { pos } = m, lvl = tr.lvl, cells = [], vb = [];
+    const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
+    const piece = (A, B, L, cell) => {
+      const M = unit(A[0] + B[0], A[1] + B[1], A[2] + B[2]), d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+      const n = unit(d[1] * M[2] - d[2] * M[1], d[2] * M[0] - d[0] * M[2], d[0] * M[1] - d[1] * M[0]);
+      for (const [P, s, e] of [[A, -1, -1], [A, 1, -1], [B, 1, 1], [A, -1, -1], [B, 1, 1], [B, -1, 1]]) { vb.push(P[0], P[1], P[2], n[0], n[1], n[2], s, e, L); cells.push(cell); }
+    };
+    // each cell draws its own stretch, edge to edge: in from its biggest tributary, out toward the next cell down
+    // (smoother than centre-to-centre); smaller tributaries join halfway along it
+    const C = i => [pos[i*3], pos[i*3+1], pos[i*3+2]], mid = (i, j) => unit(pos[i*3] + pos[j*3], pos[i*3+1] + pos[j*3+1], pos[i*3+2] + pos[j*3+2]);
+    const ups = new Map(); for (const i of tr.order) { const j = tr.down[i]; if (j >= 0 && tr.acc[i] >= 2 && tr.elev[i] > 0) { if (!ups.has(j)) ups.set(j, []); ups.get(j).push(i); } }
+    for (const i of tr.order) {
+      const j = tr.down[i]; if (j < 0 || tr.elev[i] <= 0 || tr.acc[i] < 2) continue;
+      const out = mid(i, j), U = (ups.get(i) || []).sort((a, b) => tr.acc[b] - tr.acc[a]);
+      const inn = U.length ? mid(U[0], i) : C(i); piece(inn, out, lvl[i], i);
+      const half = unit(inn[0] + out[0], inn[1] + out[1], inn[2] + out[2]);
+      for (let k = 1; k < U.length; k++) piece(mid(U[k], i), half, lvl[i], U[k]);
+    }
+    this.nRiv = cells.length; if (!this.nRiv) return;
+    this.rivCell = Int32Array.from(cells); this.rivQ = new Float32Array(this.nRiv); this.rivDown = tr.down; this.rivOrder = tr.order; this.rivLand = tr.elev;
+    this.rivCellAng = Math.sqrt(4 * Math.PI / m.N);
+    gl.bindVertexArray(this.rivVao);
+    const b = gl.createBuffer(); GLRES.push({ b }); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vb), gl.STATIC_DRAW);
+    const p = this.progs.river.p, at = (nm, n, off) => { const l = gl.getAttribLocation(p, nm); if (l < 0) return; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 36, off); };
+    at('aC', 3, 0); at('aN', 3, 12); at('aSE', 2, 24); at('aL', 1, 32);
+    this.rivQBuf = gl.createBuffer(); GLRES.push({ b: this.rivQBuf }); gl.bindBuffer(gl.ARRAY_BUFFER, this.rivQBuf); gl.bufferData(gl.ARRAY_BUFFER, this.rivQ, gl.DYNAMIC_DRAW);
+    const lq = gl.getAttribLocation(p, 'aQ'); if (lq >= 0) { gl.enableVertexAttribArray(lq); gl.vertexAttribPointer(lq, 1, gl.FLOAT, false, 0, 0); }
+    gl.bindVertexArray(null);
+    const ro = new Float32Array(m.N).fill(0.45); this.riverRunoff(ro);       // until the climate is known: even rain everywhere
+  }
+  // runoff per cell (in units of 1000 mm/yr over one cell) → water carried downstream → ribbon widths
+  riverRunoff(ro, frozen) {
+    if (!this.nRiv) return; const gl = this.gl, Q = Float32Array.from(ro), down = this.rivDown, ord = this.rivOrder;
+    for (let q = ord.length - 1; q >= 0; q--) { const i = ord[q], j = down[i]; if (j >= 0) Q[j] += Q[i]; }
+    for (let v = 0; v < this.nRiv; v++) { const c = this.rivCell[v]; this.rivQ[v] = frozen && frozen[c] ? 0 : Q[c]; }   // frozen over: hidden under snow and ice
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rivQBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.rivQ);
+  }
   draw() {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, P = this.progs, stepR = o.exag * 450 / 6.371e6;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.vw, this.vh);
@@ -158,6 +199,12 @@ class Renderer {
     if (this.nWalls) {
       P.wall.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tNbr: s.tNbr, tCol: this.tCol });
       gl.bindVertexArray(this.wallVao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.nWalls);
+    }
+    if (o.rivers && this.nRiv) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      P.river.use().set({ uVP: this.VP, uCam: this.eye, uStepR: stepR, uCell: this.rivCellAng, uPxScale: 2 * Math.tan(this.fov / 2) / this.vh, uPx: 1.1 * (this.dpr || 1), uThr: 1.6 });
+      gl.bindVertexArray(this.rivVao); gl.drawArrays(gl.TRIANGLES, 0, this.nRiv);
+      gl.disable(gl.BLEND); gl.depthMask(true);
     }
     // starfield after the planet, at the far plane: the depth test skips every pixel the globe already covers
     gl.depthMask(false); P.sky.use().set(sky).set({ uPass: 0 }); gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);

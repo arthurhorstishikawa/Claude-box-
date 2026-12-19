@@ -111,12 +111,19 @@ float qs = qsat(T1, 800.0);
   oS = vec4(Tg, 0.0, 0.5, snow);
 }`;
 
-const GLSL_INIT_E = GLSL_HEAD + GLSL_SIMLIB + `
+/* ── biomes: what the climate can carry. Trees need a long wet, warm-enough growing season; grass makes do with less
+   rain and cold, but is shaded out under a closed canopy. ── */
+const GLSL_BIOME = `
+float aridity(float Pm, float TmC){ return Pm/max(160.0, 280.0 + 38.0*TmC); }      // rain ÷ what warm air could evaporate
+float capTrees(float Pm, float TmC){ return sst(0.3, 0.9, aridity(Pm, TmC))*sst(-7.0, 5.0, TmC); }
+float capGrass(float Pm, float TmC){ return sst(0.07, 0.28, aridity(Pm, TmC))*sst(-13.0, 1.0, TmC); }
+`;
+const GLSL_INIT_E = GLSL_HEAD + GLSL_SIMLIB + GLSL_BIOME + `
 uniform sampler2D tPos, tS;
-layout(location=0) out vec4 oE;
+layout(location=0) out vec4 oE; layout(location=1) out vec4 oV;
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
-  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); return; }
+  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); oV = vec4(0); return; }
   vec4 P = texelFetch(tPos, fc, 0); vec3 p = P.xyz; float elev = P.w;
   float phi = asin(clamp(p.z,-1.0,1.0)), lat = abs(phi)*57.2958;
   float Tm = 301.0 - 55.0*pow(sin(abs(phi)), 1.8) - 6.5e-3*max(elev,0.0);
@@ -125,8 +132,10 @@ void main(){
   float sub = -380.0*exp(-pow((lat-26.0)/9.0, 2.0));
   float n = 0.75 + 0.5*hash13(floor(p*14.0));
   float Pm = max(40.0, (260.0 + itcz + mid + sub)*n);
-  float veg = clamp(Pm/900.0, 0.0, 1.0) * sst(-8.0, 12.0, Tm-273.15);
-  oE = vec4(Tm, Pm, veg, 0.0);
+  float tr = elev > 0.0 ? capTrees(Pm, Tm-273.15) : 0.0, gr = elev > 0.0 ? capGrass(Pm, Tm-273.15)*(1.0-0.6*tr) : 0.0;
+  float veg = min(1.0, tr + 0.6*gr);
+  oE = vec4(Tm, Pm, veg, tr);
+  oV = vec4(tr, gr, 0.0, 1.0);
 }`;
 
 /* ── ocean: one wind-driven reduced-gravity layer. O = (current xyz [m/s], eta: thickness anomaly [m]).
@@ -242,7 +251,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
 uniform isampler2D tNbr;
-uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
+uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
@@ -324,6 +333,20 @@ void main(){
     if(!la && Sa.w < 5.0) nbW = max(nbW, Sa.x); if(!lb && Sb.w < 5.0) nbW = max(nbW, Sb.x); if(!lc && Sc.w < 5.0) nbW = max(nbW, Sc.x);
     Tg = ad(S.x, la ? S.x : Sa.x, lb ? S.x : Sb.x, lc ? S.x : Sc.x, wo);
     snow = max(ad(S.w, la ? S.w : Sa.w, lb ? S.w : Sb.w, lc ? S.w : Sc.w, wo), 0.0);
+    // eddy mixing: neighbouring water shares its heat over a few weeks (under ice the water sits at freezing),
+    // and a melting ice edge draws heat from the open water beside it, so seas chill on the approach to the pack
+    {
+      float ia = sst(5.0, 35.0, Sa.w), ib = sst(5.0, 35.0, Sb.w), ic = sst(5.0, 35.0, Sc.w);
+      float wa = mix(Sa.x, 271.4, ia), wb = mix(Sb.x, 271.4, ib), wc = mix(Sc.x, 271.4, ic);
+      float n = (la ? 0.0 : 1.0) + (lb ? 0.0 : 1.0) + (lc ? 0.0 : 1.0);
+      float m = ((la ? 0.0 : wa) + (lb ? 0.0 : wb) + (lc ? 0.0 : wc))/max(n, 1.0);
+      float self = sst(5.0, 35.0, snow);
+      if(n > 0.0 && self < 0.5){
+        Tg += uDt*(m - Tg)*uSeaMix;
+        float nIce = (la ? 0.0 : ia) + (lb ? 0.0 : ib) + (lc ? 0.0 : ic);
+        Tg -= uDt*(nIce/3.0)*max(Tg - 271.4, 0.0)*uIceEdge;
+      }
+    }
     // divergent surface water is replaced from below by cold deep water (equatorial and coastal upwelling)
     float wv = Oc.w;                                                       // m/day, + up
     upw = uUpw*max(wv, 0.0)/(25.0*86400.0)*max(Tg - 276.0, 0.0);
@@ -335,7 +358,7 @@ void main(){
   float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;
   float hI = land ? 0.0 : snow*0.01;                          // sea-ice thickness [m]
   float ice = land ? 0.0 : sst(0.0, 0.35, hI);                // thin ice is patchy, ~35 cm closes the pack
-  float alb = land ? mix(0.22 + 0.06*(1.0-E.z), mix(0.68, 0.82, glac), snowc)
+  float alb = land ? mix(0.19 + 0.10*(1.0-E.z), mix(0.68, 0.82, glac), snowc*(1.0 - 0.5*E.w*(1.0-glac)))
                    : mix(0.07, Tg > 272.9 ? 0.55 : 0.65, ice);   // melt ponds darken summer ice
   float ps1 = 800.0*exp(X);
   float qs1 = qsat(T1, ps1);
@@ -370,7 +393,7 @@ void main(){
   // ── evaporation ──
   float spd1 = length(V1);
   float qsg = qsat(Tg, 1000.0*exp(X));
-  float wet = land ? soil*(1.0-snowc) : (1.0-0.9*ice);
+  float wet = land ? soil*(0.6 + 0.6*E.z)*(1.0-snowc) : (1.0-0.9*ice);   // plants pull water up from deep soil: vegetated land keeps feeding the air
   float dEv = uEvap*uDt*(spd1+2.5)*max(qsg-q, 0.0)*wet;       // g/kg
   dEv = min(dEv, 1.2);
   q += dEv;
@@ -586,26 +609,50 @@ void main(){
 }`;
 
 /* ── slow climate: running means of temperature / precipitation, vegetation ── */
-const GLSL_CLIM = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tS, tR, tE, tCiv;
-uniform float uDtc, uTau, uTauV;
-layout(location=0) out vec4 oE;
+/* ── climate memory + living biomes. V = (tree cover, grass cover, burn: 1 at ignition then fading, leaf-out).
+   Trees grow slowly toward what the climate can carry, and only spread in from forest nearby (seeds), so a cleared
+   or burnt forest returns from its edges; drought kills them faster than they grow. Grass is quick. Fires catch in
+   hot, dry, fuel-rich land, run to neighbouring cells while it stays dry, burn trees back to grass and leave scars. ── */
+const GLSL_CLIM = GLSL_HEAD + GLSL_SIMLIB + GLSL_BIOME + `
+uniform sampler2D tPos, tA, tS, tR, tE, tCiv, tV; uniform isampler2D tNbr;
+uniform float uDtc, uTau, uTauV, uSeed, uFire, uBio, uDtB;
+layout(location=0) out vec4 oE; layout(location=1) out vec4 oV;
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
-  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); return; }
-  float elev = texelFetch(tPos, fc, 0).w;
+  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); oV = vec4(0); return; }
+  vec4 P = texelFetch(tPos, fc, 0); float elev = P.w;
   vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), R = texelFetch(tR, fc, 0), E = texelFetch(tE, fc, 0);
   float a = clamp(uDtc/uTau, 0.0, 1.0);
   float Ts = tAir(S.x, A.x);
   float Tm = mix(E.x, Ts, a);
   float Pm = mix(E.y, R.x*365.0, a);
   float TmC = Tm - 273.15;
-  float cap = (Pm/(Pm+420.0))*sst(-9.0, 12.0, TmC);
-  float vt = cap*sst(0.04, 0.35, S.z)*sst(266.0, 281.0, Ts);
-  vt *= 1.0 - 0.85*texelFetch(tCiv, fc, 0).a;      // farms and cities replace forest (brighter land, less CO2 uptake)
-  float av = clamp(uDtc/uTauV, 0.0, 1.0);
-  float veg = elev > 0.0 ? mix(E.z, vt, vt > E.z ? av : av*0.6) : 0.0;
-  oE = vec4(Tm, Pm, veg, 0.0);
+  if(elev <= 0.0){ oE = vec4(Tm, Pm, 0.0, 0.0); oV = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  vec4 V = texelFetch(tV, fc, 0);
+  if(uBio < 0.5){ oE = vec4(Tm, Pm, E.z, E.w); oV = V; return; }      // biomes only change once a month (cheap in between)
+  float dd = uDtB/86400.0, soil = S.z, foot = texelFetch(tCiv, fc, 0).a;
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  vec4 V0 = texelFetch(tV, cuv(nb.x), 0), V1 = texelFetch(tV, cuv(nb.y), 0), V2 = texelFetch(tV, cuv(nb.z), 0);
+  // what this climate can carry (farms and cities take the forest)
+  float drought = sst(0.03, 0.22, soil);                                  // dry soil this season
+  float cT = capTrees(Pm, TmC)*(1.0 - 0.85*foot), cG = capGrass(Pm, TmC)*(1.0 - 0.6*V.x)*(1.0 - 0.5*foot);
+  // trees: seeds come from this cell and its neighbours; growth ~150 days, dieback ~45 days (faster in drought)
+  float seed = clamp(2.5*V.x + 1.2*max(V0.x, max(V1.x, V2.x)) + 0.015, 0.0, 1.0);
+  float tr = V.x + dd*(cT > V.x ? seed*drought*(cT - V.x)/150.0 : (cT - V.x)*(1.0 + 2.0*(1.0-drought))/45.0);
+  float gr = V.y + dd*(cG - V.y)/(cG > V.y ? 18.0 : 30.0);
+  // leaf-out: green in the warm, moist season, brown or bare in winter and drought (12-day memory)
+  float leafT = sst(268.0, 281.0, Ts)*sst(0.03, 0.2, soil);
+  float leaf = V.w + (leafT - V.w)*clamp(dd/12.0, 0.0, 1.0);
+  // wildfire
+  float burn = V.z*exp(-dd/40.0);                                        // 1 = burnt this month, then fading
+  float fuel = gr + 0.5*tr, dry = (1.0 - sst(0.15, 0.45, soil))*(1.0 - sst(1.0, 5.0, R.x)), heat = sst(8.0, 26.0, Ts - 273.15);
+  float nbFire = step(0.97, V0.z) + step(0.97, V1.z) + step(0.97, V2.z);     // neighbours that burnt last month
+  float pf = uFire*fuel*dry*heat*(0.016*dd + 0.7*nbFire)*(1.0 - step(0.3, burn));    // lightning ignitions + fire running in from neighbours
+  if(hash13(P.xyz*517.0 + vec3(uSeed, uSeed*1.37, uSeed*0.71)) < pf){ burn = 1.0; tr *= 0.5; gr *= 0.08; }
+  tr = clamp(tr, 0.0, 1.0); gr = clamp(gr, 0.0, 1.0);
+  float veg = min(1.0, tr*(0.6 + 0.4*leaf) + 0.65*gr*leaf);
+  oE = vec4(Tm, Pm, veg, tr);
+  oV = vec4(tr, gr, burn, leaf);
 }`;
 
 /* ── diagnostics: vorticity and frontal parameter ── */

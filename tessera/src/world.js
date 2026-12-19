@@ -35,7 +35,8 @@ function buildWorld(L, seed, progress, type) {
   progress && progress('mesh', 0.0);
   const mesh = buildMesh(L);
   progress && progress('terrain', 0.2);
-  const terr = (!type || type === 'classic') ? genTerrain(mesh, seed, 0.31) : genTerrainPlates(mesh, seed, type);
+  const kind = resolveWorldType(type || 'earth', seed);
+  const terr = kind === 'classic' ? genTerrain(mesh, seed, 0.31) : genTerrainPlates(mesh, seed, kind);
   progress && progress('index', 0.85);
   const IW = L >= 8 ? 2048 : 1024, IH = IW >> 1;
   const idx = buildIndexMap(mesh, IW, IH);

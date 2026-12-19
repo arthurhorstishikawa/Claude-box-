@@ -50,7 +50,7 @@ function genTerrain(mesh, seed, landFrac) {
   for (let i = 0; i < samp.length; i++) samp[i] = val[(r() * N) | 0];
   samp.sort(); const thr = samp[Math.floor((1 - landFrac) * samp.length)];
   let vmax = -9; for (let i = 0; i < N; i += 7) vmax = Math.max(vmax, val[i]);
-  const elev = new Float32Array(N), lvl = new Uint8Array(N);
+  const elev = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const v = val[i] - thr; let e;
     if (v <= 0) e = -Math.min(5800, 40 + Math.pow(-v * 2.4, 1.15) * 5200);
@@ -59,11 +59,51 @@ function genTerrain(mesh, seed, landFrac) {
       e = 30 + 700 * interior + 4900 * mtn + 260 * det[i] * (.4 + interior);
       e = Math.max(20, e);
     }
-    elev[i] = e; lvl[i] = levelOf(e);
+    elev[i] = e;
   }
-  const walls = []; const nb = mesh.nbr;
-  for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nb[i*3+k]] < l) walls.push(i, k); }
-  return { elev, lvl, walls: new Int32Array(walls) };
+  return finishTerrain(mesh, elev, seed, 'classic');
+}
+
+/* ───────────── Rivers, erosion and lakes (shared by every generator) ─────────────
+   1. Priority flood from the sea inland: every land cell gets a downstream neighbour, so all rain finds the sea.
+   2. Deep closed basins (that would have to fill hundreds of metres before spilling) become lakes.
+   3. Stream-power erosion: the more land drains through a cell, the harder its river cuts toward the next cell
+      downstream — big rivers carve valleys through ranges and plateaus while the peaks between them survive. */
+function finishTerrain(mesh, elev0, seed, kind, opt = {}) {
+  const { N, nbr } = mesh, elev = Float32Array.from(elev0);
+  const key = new Float32Array(N), hp = new Int32Array(N + 1); let hn = 0;   // binary min-heap of cells keyed by filled height
+  const push = i => { let c = hn++; hp[c] = i; while (c > 0) { const pa = (c - 1) >> 1; if (key[hp[pa]] <= key[i]) break; hp[c] = hp[pa]; c = pa; } hp[c] = i; };
+  const pop = () => { const top = hp[0], last = hp[--hn]; let c = 0; for (;;) { let l = 2 * c + 1; if (l >= hn) break; if (l + 1 < hn && key[hp[l + 1]] < key[hp[l]]) l++; if (key[hp[l]] >= key[last]) break; hp[c] = hp[l]; c = l; } hp[c] = last; return top; };
+  const filled = Float32Array.from(elev), down = new Int32Array(N).fill(-1), done = new Uint8Array(N), order = []; let low = -1;
+  for (let i = 0; i < N; i++) {
+    if (elev[i] > 0) { if (low < 0 || elev[i] < elev[low]) low = i; continue; }
+    done[i] = 1; let coast = false; for (let k = 0; k < 3; k++) if (elev[nbr[i*3+k]] > 0) coast = true;
+    if (coast) { key[i] = 0; push(i); }
+  }
+  if (!hn && low >= 0) { done[low] = 1; key[low] = elev[low]; push(low); order.push(low); }   // no sea at all: drain to the lowest point
+  while (hn) {
+    const i = pop();
+    for (let k = 0; k < 3; k++) { const j = nbr[i*3+k]; if (done[j]) continue; done[j] = 1; filled[j] = Math.max(elev[j], filled[i] + 1); down[j] = i; key[j] = filled[j]; push(j); order.push(j); }
+  }
+  // flow accumulation in cells (upstream first = reverse flood order)
+  const A = new Float32Array(N); for (const i of order) A[i] = 1;
+  for (let q = order.length - 1; q >= 0; q--) { const i = order[q], j = down[i]; if (j >= 0) A[j] += A[i]; }
+  // lakes: deep, low closed basins (capped so a world never floods)
+  let land = 0; for (let i = 0; i < N; i++) if (elev[i] > 0) land++;
+  const cand = []; for (const i of order) { const d = filled[i] - elev[i]; if (d > (opt.lakeD || 320) && elev[i] < 1600) cand.push(i); }
+  cand.sort((a, b) => (filled[b] - elev[b]) - (filled[a] - elev[a]));
+  const lake = new Uint8Array(N), maxLake = Math.round(land * (opt.lakes || 0.012));
+  for (let q = 0; q < cand.length && q < maxLake; q++) lake[cand[q]] = 1;
+  // stream-power erosion on the filled surface (downstream cells first, so each cut sees its outlet's new height)
+  const h = filled, Ke = (opt.erode || 0.014) * Math.pow(N / 20480, -0.25);
+  for (let pass = 0; pass < 3; pass++) for (const i of order) {
+    const j = down[i]; const hj = j >= 0 && elev[j] > 0 ? h[j] : 0, F = Ke * Math.sqrt(A[i]);
+    h[i] = Math.max(hj + 1, (h[i] + F * hj) / (1 + F));
+  }
+  for (const i of order) elev[i] = lake[i] ? -20 - Math.min(380, filled[i] - elev0[i]) * 0.3 : Math.min(8800, Math.max(15, h[i]));
+  const lvl = new Uint8Array(N); for (let i = 0; i < N; i++) lvl[i] = levelOf(elev[i]);
+  const walls = []; for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nbr[i*3+k]] < l) walls.push(i, k); }
+  return { elev, lvl, walls: new Int32Array(walls), down, order: Int32Array.from(order), acc: A, kind };
 }
 
 /* ───────────── Plate-tectonic terrain ─────────────
@@ -75,14 +115,24 @@ function genTerrain(mesh, seed, landFrac) {
      pulling apart                   → mid-ocean ridges at sea, rift valleys on land
    Uplift spreads inland from each boundary and fades with distance; hotspots add volcanic island chains. */
 const WORLD_TYPES = {
-  earth:   { name: 'Earthlike',   plates: 22, cont: 0.29, land: 0.30, hot: 5,  noise: 0.34 },
-  pangaea: { name: 'Supercontinent', plates: 16, cont: 0.31, land: 0.32, hot: 3, noise: 0.30, grow: true },
-  islands: { name: 'Archipelago', plates: 24, cont: 0.07, land: 0.13, hot: 14, noise: 0.42, arcs: 1.8 },
-  ocean:   { name: 'Water world', plates: 18, cont: 0.0,  land: 0.05, hot: 16, noise: 0.36, arcs: 1.5 },
-  dry:     { name: 'Dry world',   plates: 14, cont: 0.60, land: 0.62, hot: 2,  noise: 0.30 },
+  earth:     { name: 'Earthlike',       plates: 22, cont: 0.29, land: 0.30, hot: 5,  noise: 0.34 },
+  pangaea:   { name: 'Supercontinent',  plates: 16, cont: 0.31, land: 0.32, hot: 3,  noise: 0.30, grow: 1 },
+  twins:     { name: 'Twin continents', plates: 20, cont: 0.30, land: 0.31, hot: 4,  noise: 0.32, grow: 2 },
+  shattered: { name: 'Many continents', plates: 38, cont: 0.30, land: 0.30, hot: 6,  noise: 0.40, mtnK: 0.85 },
+  islands:   { name: 'Archipelago',     plates: 24, cont: 0.07, land: 0.13, hot: 14, noise: 0.42, arcs: 1.8 },
+  ocean:     { name: 'Water world',     plates: 18, cont: 0.0,  land: 0.05, hot: 16, noise: 0.36, arcs: 1.5 },
+  volcanic:  { name: 'Volcanic',        plates: 30, cont: 0.12, land: 0.20, hot: 30, noise: 0.36, arcs: 1.9, spdK: 1.3 },
+  alpine:    { name: 'Mountain world',  plates: 26, cont: 0.44, land: 0.40, hot: 4,  noise: 0.30, mtnK: 1.7, spdK: 1.5 },
+  polar:     { name: 'Polar lands',     plates: 22, cont: 0.30, land: 0.30, hot: 4,  noise: 0.34, lat: a => 3 * sstep(0.42, 0.75, a) * (1 - 0.7 * sstep(0.9, 1, a)) },
+  belt:      { name: 'Tropical belt',   plates: 22, cont: 0.30, land: 0.30, hot: 4,  noise: 0.34, lat: a => 3 * (1 - sstep(0.18, 0.45, a)) },
+  dry:       { name: 'Dry world',       plates: 14, cont: 0.60, land: 0.62, hot: 2,  noise: 0.30 },
 };
+const RANDOM_POOL = ['earth', 'earth', 'pangaea', 'twins', 'shattered', 'islands', 'ocean', 'volcanic', 'alpine', 'polar', 'belt', 'dry', 'classic'];
+function resolveWorldType(type, seed) { return type === 'random' ? RANDOM_POOL[Math.floor(mulberry32(seed * 3 + 1)() * RANDOM_POOL.length)] : type; }
 function genTerrainPlates(mesh, seed, type) {
-  const T = WORLD_TYPES[type] || WORLD_TYPES.earth;
+  // every world of a type differs a little: plate count, land share, hotspots and roughness are jittered by the seed
+  const B = WORLD_TYPES[type] || WORLD_TYPES.earth, J = mulberry32(seed * 13 + 5), jit = (v, r) => v * (1 + r * (2 * J() - 1));
+  const T = Object.assign({}, B, { plates: Math.max(8, Math.round(jit(B.plates, 0.2))), cont: jit(B.cont, 0.15), land: Math.min(0.7, jit(B.land, 0.15)), hot: Math.round(jit(B.hot, 0.4)), noise: jit(B.noise, 0.15) });
   const { N, pos, nbr } = mesh, rnd = mulberry32(seed * 31 + 7), nz = makeNoise(seed + 101), nz2 = makeNoise(seed * 5 + 3);
   const cellAng = Math.sqrt(4 * Math.PI / N);                       // typical cell spacing in radians
   const unitRnd = () => { let x, y, z, l; do { x = rnd() * 2 - 1; y = rnd() * 2 - 1; z = rnd() * 2 - 1; l = x * x + y * y + z * z; } while (l > 1 || l < 0.01); l = Math.sqrt(l); return [x / l, y / l, z / l]; };
@@ -104,18 +154,23 @@ function genTerrainPlates(mesh, seed, type) {
   for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) { const j = nbr[i*3+k]; if (plate[j] !== plate[i]) adj[plate[i]].add(plate[j]); }
   // 2. which plates carry continents
   const cont = new Uint8Array(P); let ca = 0;
-  if (T.grow) {                                     // one contiguous supercontinent: grow across plate borders
-    let k = (rnd() * P) | 0; cont[k] = 1; ca = area[k];
-    while (ca / tot < T.cont) {
-      const front = []; for (let a = 0; a < P; a++) if (cont[a]) for (const b of adj[a]) if (!cont[b]) front.push(b);
-      if (!front.length) break; const b = front[(rnd() * front.length) | 0]; cont[b] = 1; ca += area[b];
+  const pz = new Float64Array(P); for (let i = 0; i < N; i++) pz[plate[i]] += pos[i*3+2] * mesh.area[i]; for (let k = 0; k < P; k++) pz[k] /= area[k] || 1;   // plate centre latitude (sine)
+  if (T.grow) {                                     // one (or two) contiguous landmasses grown across plate borders
+    const own = new Int8Array(P).fill(-1), seeds = [(rnd() * P) | 0];
+    if (T.grow > 1) { let far = 0, fd = 9; for (let k = 0; k < P; k++) { const d = C[k][0] * C[seeds[0]][0] + C[k][1] * C[seeds[0]][1] + C[k][2] * C[seeds[0]][2]; if (d < fd) { fd = d; far = k; } } seeds.push(far); }
+    const cA = seeds.map((k, g) => { own[k] = g; cont[k] = 1; ca += area[k]; return area[k]; });
+    for (let guard = 0; ca / tot < T.cont && guard < 400; guard++) {
+      const g = cA.indexOf(Math.min(...cA)), front = [];
+      for (let a = 0; a < P; a++) if (own[a] === g) for (const b of adj[a]) if (own[b] < 0 && ![...adj[b]].some(x => own[x] >= 0 && own[x] !== g)) front.push(b);   // never touch the other landmass
+      if (!front.length) { cA[g] = 9; if (cA.every(v => v === 9)) break; continue; }
+      const b = front[(rnd() * front.length) | 0]; own[b] = g; cont[b] = 1; ca += area[b]; cA[g] += area[b];
     }
   } else {
-    const order = [...Array(P).keys()].sort(() => rnd() - 0.5);
-    for (const k of order) { if (ca / tot >= T.cont) break; if (ca / tot + area[k] / tot > T.cont * 1.6 && ca > 0) continue; cont[k] = 1; ca += area[k]; }
+    const sc = [...Array(P).keys()].map(k => [k, rnd() + (T.lat ? T.lat(Math.abs(pz[k])) : 0)]).sort((a, b) => b[1] - a[1]);
+    for (const [k] of sc) { if (ca / tot >= T.cont) break; if (ca / tot + area[k] / tot > T.cont * 1.6 && ca > 0) continue; cont[k] = 1; ca += area[k]; }
   }
   // 3. plate motion: rotation about a random Euler pole
-  const pole = [], spd = []; for (let k = 0; k < P; k++) { pole.push(unitRnd()); spd.push(0.4 + rnd()); }
+  const pole = [], spd = []; for (let k = 0; k < P; k++) { pole.push(unitRnd()); spd.push((0.4 + rnd()) * (T.spdK || 1)); }
   const vel = (k, x, y, z) => { const a = pole[k], s = spd[k]; return [(a[1] * z - a[2] * y) * s, (a[2] * x - a[0] * z) * s, (a[0] * y - a[1] * x) * s]; };
   // 4. boundary forcing per cell: mountains (+), trenches (−), arcs, ridges, rifts
   const upl = new Float32Array(N), sea = new Float32Array(N), src = [];
@@ -136,7 +191,7 @@ function genTerrainPlates(mesh, seed, type) {
         else bs = Math.max(bs, -0.55 * conv);                                         // mid-ocean ridge
       }
     }
-    if (edge) { upl[i] = bu; sea[i] = bs; src.push(i); }
+    if (edge) { upl[i] = bu * (bu > 0 ? (T.mtnK || 1) : 1); sea[i] = bs; src.push(i); }
   }
   // spread boundary effects inland (breadth-first, fading with distance)
   const dist = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1);
@@ -165,7 +220,7 @@ function genTerrainPlates(mesh, seed, type) {
     isl[i] = hs;
     const n1 = nz.fbm(x * 1.6 + 7, y * 1.6, z * 1.6, 6, 2.05, .52);
     const edge = 4 * cf[i] * (1 - cf[i]);           // ragged coasts where plates blend, calmer interiors (fewer stray lakes)
-    val[i] = 0.95 * cf[i] + T.noise * n1 * (0.55 + 0.9 * edge) + 0.55 * Math.max(mtn[i], 0) + 0.25 * Math.min(mtn[i], 0) + 0.6 * hs + 0.25 * Math.max(0, mtn[i]) * (1 - cf[i]);
+    val[i] = (T.lat ? 0.12 * T.lat(Math.abs(z)) : 0) + 0.95 * cf[i] + T.noise * n1 * (0.55 + 0.9 * edge) + 0.55 * Math.max(mtn[i], 0) + 0.25 * Math.min(mtn[i], 0) + 0.6 * hs + 0.25 * Math.max(0, mtn[i]) * (1 - cf[i]);
     ridge[i] = 1 - Math.abs(nz2.fbm(x * 2.6, y * 2.6, z * 2.6, 4, 2.1, .5));
     det[i] = nz2.fbm(x * 9, y * 9, z * 9, 3, 2.2, .5);
   }
@@ -173,13 +228,15 @@ function genTerrainPlates(mesh, seed, type) {
   const samp = new Float32Array(Math.min(40000, N * 2)), r = mulberry32(seed ^ 0x51ab);
   for (let i = 0; i < samp.length; i++) samp[i] = val[(r() * N) | 0];
   samp.sort(); const thr = samp[Math.floor((1 - T.land) * samp.length)];
-  const elev = new Float32Array(N), lvl = new Uint8Array(N);
+  const elev = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const v = val[i] - thr; let e;
     if (v <= 0) {
       e = -Math.min(5600, 60 + Math.pow(-v * 2.2, 1.1) * 4800);
       e += 2200 * Math.max(deep[i], 0);                 // mid-ocean ridges stand up from the abyss
       e += 3800 * Math.min(deep[i], 0);                 // trenches plunge
+      const shelf = sstep(0.5, 0.85, cf[i]) * (1 - sstep(0.0, 0.25, -v));   // drowned continental crust: shallow shelves fringe the continents
+      e = e + (Math.max(e, -70 - 160 * sstep(0.0, 0.25, -v)) - e) * shelf;
       e = Math.max(-9000, Math.min(-25, e));
     } else {
       const interior = sstep(0, .45, v), m = Math.max(mtn[i], 0) * (0.6 + 0.6 * Math.pow(ridge[i], 2));
@@ -188,8 +245,7 @@ function genTerrainPlates(mesh, seed, type) {
       e = 30 + 650 * interior + 6200 * Math.min(1.2, m) + 1700 * old + 900 * plat + 1500 * isl[i] * sstep(0, .2, v) + 240 * det[i] * (.4 + interior) + 400 * Math.min(mtn[i], 0);
       e = Math.min(8800, Math.max(15, e));
     }
-    elev[i] = e; lvl[i] = levelOf(e);
+    elev[i] = e;
   }
-  const walls = []; for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nbr[i*3+k]] < l) walls.push(i, k); }
-  return { elev, lvl, walls: new Int32Array(walls) };
+  return finishTerrain(mesh, elev, seed, type, { lakes: T.cont > 0.4 ? 0.02 : 0.012 });
 }

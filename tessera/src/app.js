@@ -14,7 +14,7 @@
     probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: 1, rscale: 1,
   };
   const rend = S.rend = new Renderer(gl, canvas);
-  const WNAME = { earth: 'Earthlike', pangaea: 'Supercontinent', islands: 'Archipelago', ocean: 'Water world', dry: 'Dry world', classic: 'Classic' };
+  const WNAME = { earth: 'Earthlike', pangaea: 'Supercontinent', twins: 'Twin continents', shattered: 'Many continents', islands: 'Archipelago', ocean: 'Water world', volcanic: 'Volcanic', alpine: 'Mountain world', polar: 'Polar lands', belt: 'Tropical belt', dry: 'Dry world', classic: 'Classic', random: 'Surprise' };
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], MD = [31,28,31,30,31,30,31,31,30,31,30,31];
   const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : Math.round(n / 1000) + 'K';
 
@@ -46,7 +46,7 @@
     if (save) { S.seed = save.seed; S.wtype = save.wtype; S.yearDays = save.yearDays; syncWorld(); $('#seg-y').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === S.yearDays)); }
     $('#skip').style.display = 'none';
     bootShow('Raising continents…', 0.02);
-    const labels = { mesh: 'Tiling the sphere…', terrain: S.wtype === 'classic' ? 'Raising continents…' : 'Drifting tectonic plates…', index: 'Indexing cells…', done: 'Uploading…' };
+    const labels = { mesh: 'Tiling the sphere…', terrain: S.wtype === 'classic' ? 'Raising continents…' : 'Drifting plates, carving rivers…', index: 'Indexing cells…', done: 'Uploading…' };
     let world;
     try { world = await buildWorldAsync(S.L, S.seed, (st, f) => bootShow(labels[st] || st, f * 0.45), S.wtype); }
     catch (e) { return fatal('World generation failed: ' + e.message); }
@@ -58,7 +58,7 @@
       rend.attach(S.sim, world.idx, world.IW, world.IH, world.terr.walls);
       rend.partCount = Math.round(256 * 128 * S.partDensity); rend.initParticles(rend.partCount);
     } catch (e) { console.error(e); return fatal('GPU setup failed: ' + e.message); }
-    $('#sub').textContent = (WNAME[S.wtype] || 'World') + ' · ' + world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
+    $('#sub').textContent = (S.wtype === 'random' ? '🎲 ' : '') + (WNAME[world.terr.kind] || WNAME[S.wtype] || 'World') + ' · ' + world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
     if (save) {
       S.hinted = true; await warmup(0, true);
       try { applySave(save); const ct = clockText(); toast('Welcome back — your planet carried on from ' + ct.date + ', ' + ct.sub.split(' · ').slice(0, 2).join(' · '), 6000); return; }
@@ -148,8 +148,16 @@
     const ix = Math.min(S.world.IW - 1, Math.floor((lon / (2 * Math.PI) + .5) * S.world.IW)), iy = Math.min(S.world.IH - 1, Math.floor((lat / Math.PI + .5) * S.world.IH));
     S.probe = { cell: S.world.idx[(iy * S.world.IW + ix) * 4] | 0 }; showProbe();
   }
-  function biomeName(land, T, P, veg, elev, snowc, ice) {
-    if (!land) return ice > 0.5 ? 'Sea ice' : (elev < -3500 ? 'Deep ocean' : 'Ocean');
+  function biomeName(land, T, P, veg, elev, snowc, ice, tr, gr, lake) {
+    if (!land) return lake ? (ice > 0.5 ? 'Frozen lake' : 'Lake') : ice > 0.5 ? 'Sea ice' : (elev < -3500 ? 'Deep ocean' : 'Ocean');
+    if (tr !== undefined && snowc <= 0.55) {                 // from the living vegetation
+      const C = T - 273.15, cov = tr + 0.75 * gr;
+      if (cov < 0.1) return C > 9 ? 'Hot desert' : (C < -2 ? 'Polar desert' : 'Cold desert');
+      if (tr > 0.4) return C < 3 ? 'Boreal forest' : C < 18 ? 'Temperate forest' : P > 1700 ? 'Rainforest' : 'Dry tropical forest';
+      if (C < -3) return 'Tundra';
+      if (C < 17) return gr > 0.5 ? (P < 500 ? 'Steppe' : 'Prairie') : (tr > 0.15 ? 'Woodland' : 'Scrub');
+      return tr > 0.12 ? 'Savanna' : (gr > 0.4 ? 'Tropical grassland' : 'Scrubland');
+    }
     if (snowc > 0.55) return 'Ice & snow'; const C = T - 273.15;
     if (veg < 0.1) return C > 9 ? 'Hot desert' : (C < -2 ? 'Polar desert' : 'Cold desert');
     if (C < -4) return 'Tundra'; if (C < 4) return 'Boreal forest';
@@ -168,7 +176,7 @@
     const slp = 1013.25 * Math.exp(A[2]), ps1 = 800 * Math.exp(A[2]);
     const es = 6.112 * Math.exp(17.67 * (A[0] - 273.15) / (A[0] - 29.65)), qs = 622 * es / Math.max(ps1 - 0.378 * es, 1), rh = Math.min(120, 100 * A[3] / qs);
     const snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35)), iceM = land ? 0 : Sg[3] / 100;
-    const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice);
+    const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice, land && VX ? VX[i*4] : undefined, land && VX ? VX[i*4+1] : 0, sim.terr.down && sim.terr.down[i] >= 0);
     const tC = k => (k - 273.15).toFixed(1) + '°C';
     $('#pb-title').textContent = name;
     $('#pb-loc').textContent = Math.abs(lat).toFixed(1) + '°' + (lat >= 0 ? 'N' : 'S') + '  ' + Math.abs(lon).toFixed(1) + '°' + (lon >= 0 ? 'E' : 'W') + '  ·  cell ' + i.toLocaleString() + '  ·  live, day ' + sim.days.toFixed(1);
@@ -179,6 +187,8 @@
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
       ...((() => { const o = CIV && CIV.owner[i]; const c = o >= 0 ? civByID(o) : null; return c && c.alive ? [['Belongs to', ERAS[c.era][1] + ' the ' + c.name + ' (' + ERAS[c.era][0].toLowerCase() + ')']] : []; })()),
+      ...(land && VX ? [(() => { const t = Math.round(100 * VX[i*4]), g = Math.round(100 * VX[i*4+1]), b = VX[i*4+2];
+        return ['Vegetation', (t + g < 3 ? 'bare ground' : t + '% trees · ' + g + '% grass') + (b > 0.9 ? ' · 🔥 burning now' : b > 0.25 ? ' · burnt ' + Math.round(-40 * Math.log(b)) + ' days ago' : '')]; })()] : []),
       ...(land ? [] : [['Algae', Math.round(100 * algaeJS(Sg[0] - 273.15, Sg[3])) + '% productive']]),
       ...((() => { const ae = snap.Ae[0]; return ae > 0.02 ? [['Volcanic haze', 'blocks ' + Math.round(100 * (1 - Math.exp(-0.8 * ae))) + '% of the sunlight']] : []; })()),
       ...(land ? [] : [(() => { const O = snap.O, w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = snap.O[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
@@ -450,7 +460,7 @@
 
   /* ── views (each picks its own layers) ── */
   const VIEWS = [
-    { m: 0, name: 'Earth',        on: ['clouds'] },
+    { m: 0, name: 'Earth',        on: ['clouds', 'rivers'] },
     { m: 4, name: 'Wind',         on: ['winds'] },
     { m: 1, name: 'Temperature',  on: ['fronts', 'winds', ] },
     { m: 2, name: 'Pressure',     on: ['fronts', 'winds', 'hl', ] },
@@ -458,10 +468,10 @@
     { m: 6, name: 'Jet stream',   on: ['jet', 'winds', ] },
     { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
     { m: 8, name: 'Ocean',        on: ['winds'] },
-    { m: 9, name: 'Carbon',       on: [] },
+    { m: 9, name: 'Carbon',       on: ['rivers'] },
   ];
-  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
-  const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate. Grey ice is new; white ice is thick; blue ice is melting.',
+  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows'], ['rivers', 'Rivers']];
+  const DESC = { 0: 'The living planet. Forests and grasslands grow toward what the climate can carry — forests slowly, spreading from their edges — and green up and brown with the seasons. Dry, hot land catches fire (orange), leaving dark burn scars that regrow. Rivers drain the rain to the sea. Grey sea ice is new, white is thick, blue is melting.',
     1: 'Air temperature near the ground. Rain showers leave cool pools behind, and snow and sea ice keep the poles cold.',
     4: 'Wind speed near the ground. The streaks show where the air is going.',
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
@@ -482,6 +492,7 @@
   // the layers you switch on or off are remembered per view (and kept on this device between visits)
   const PREF_KEY = 'tessera.viewLayers.v1';
   let PREFS = {}; try { PREFS = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { PREFS = {}; }
+  if (!PREFS.rv) { PREFS.rv = 1; for (const v of [0, 8]) if (Array.isArray(PREFS[v]) && !PREFS[v].includes('rivers')) PREFS[v].push('rivers'); }   // rivers arrived later: show them on views saved before
   function saveViewPrefs() {
     if (S.view === undefined || CINE.on) return;
     PREFS[S.view] = LAYERS.map(([k]) => k).filter(k => rend.opt[k]);
@@ -498,7 +509,7 @@
     if (m.id === 9) {
       lg.innerHTML = '<div class="sw">' + [['#0d1229', 'No algae'], ['#1f5a52', '40%'], ['#25a370', '70%'], ['#26f28c', '100%'], ['#6b5c45', 'Bare land'], ['#0f6b1f', 'Forest'], ['#c7a95c', 'Farmland']].map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
     } else if (m.id === 0) {
-      const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
+      const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#085c1f', 'Jungle'], ['#80ad3d', 'Grass'], ['#b39e61', 'Dry grass'], ['#dbb266', 'Desert'], ['#2a211c', 'Burnt'], ['#ff6b14', 'Fire'], ['#2d8fa8', 'Ocean']];
       lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
     } else if (m.id === 8 && rend.opt.ocnV) {
       lg.innerHTML = '<div class="lab"><span>sinking</span><div class="bar" style="background:linear-gradient(90deg,#9e40f2,#5c339e,#1a2138,#1a8c9e,#59fa9e)"></div><span>upwelling</span></div>';
@@ -583,8 +594,16 @@
     islands: 'Mostly ocean with small continents, volcanic island arcs and hotspot chains.',
     ocean: '95% ocean: only island arcs and volcanic peaks break the surface.',
     dry: 'Land covers most of the planet; the seas are small and inland.',
+    twins: 'Two great continents on opposite sides of the planet, each with its own climate and rivers.',
+    shattered: 'Many mid-sized continents scattered by fast-breaking plates: long coastlines and narrow seas.',
+    volcanic: 'A young, restless world: island arcs and dozens of volcanic hotspot chains rising from the sea.',
+    alpine: 'Plates crash together fast: high ranges and plateaus cut by deep river valleys.',
+    polar: 'Land gathers at high latitudes around open tropical oceans. Cold, snowy continents.',
+    belt: 'A ring of land along the tropics with open polar oceans: jungles, monsoons and deserts.',
+    random: 'Each new world picks a type at random. Every world is also a little different: plate count, land share and roughness change with the seed.',
     classic: 'The original noise-based continents.' };
-  function syncWorld() { $('#seg-w').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.wtype)); $('#w-note').textContent = WNOTE[S.wtype] || ''; }
+  const WCOMMON = ' Rivers drain every continent to the sea, carving valleys; deep basins hold lakes.';
+  function syncWorld() { $('#seg-w').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.wtype)); $('#w-note').textContent = (WNOTE[S.wtype] || '') + WCOMMON; }
   $('#seg-w').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.v === S.wtype) return; S.wtype = b.dataset.v; try { localStorage.setItem('tessera.world', S.wtype); } catch (er) { } syncWorld(); S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
   syncWorld();
   $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; s.yr = {}; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); carbonReset(); civReset(); carbonTick(true); if (CIV.on) civSpawn(spawnCount()); civUpload(true); saveGame('restart'); } };
@@ -925,38 +944,66 @@
   const smt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const algaeJS = (c, iceCm) => iceCm > 5 ? 0 : Math.max(0, 1 - 0.1 * Math.ceil(Math.max(5 - c, 0) + Math.max(c - 24, 0) - 1e-4));
   let CB;
-  function carbonReset() { CB = { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C }, said: {} }; if (S.sim) S.sim.ghk = 0; }
+  const K_FIRE = 8;                                // ppm/day if all land burnt within a month
+  function carbonReset() { CB = { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C, fire: 0 }, Fi0: 0, Ds0: 0, fire: 0, desert: 0, fireT: -1e9, said: {} }; if (S.sim) S.sim.ghk = 0; }
   carbonReset();
-  let EX = null;                                   // last climate readback (E texture), shared with the civilisations
+  let EX = null, VX = null;                        // last climate + biome readbacks (E and V textures), shared with civs and the probe
   function carbonTick(force) {
     const sim = S.sim, d = sim.days; if (CB.lastT < 0) CB.lastT = d;
-    const dt = d - CB.lastT; if (!force && dt < 1) return; CB.lastT = d;
+    const dt = d - CB.lastT; if (!force && dt < S.yearDays / 12) return; CB.lastT = d;   // once a month: the GPU readbacks below are what costs
     const m = sim.mesh, Ex = EX = sim.readTex(sim.E[sim.ce]), Sx = sim.readTex(sim.S[sim.cur]), el = sim.terr.elev;
-    let F = 0, A = 0, ow = 0, oa = 0, ts = 0;
+    const Vx = VX = sim.readTex(sim.V[sim.ce]);
+    let F = 0, A = 0, ow = 0, oa = 0, ts = 0, la = 0, fa = 0, da = 0, fbest = -1, fbn = -1;
     for (let i = 0; i < m.N; i++) {
-      const w = m.area[i]; if (el[i] > 0) { F += Ex[i*4+2] * w; continue; }
+      const w = m.area[i];
+      if (el[i] > 0) {
+        F += Ex[i*4+2] * w; la += w;
+        if (Vx[i*4+2] > 0.9) { fa += w; let n = 0; for (let k = 0; k < 3; k++) if (Vx[m.nbr[i*3+k]*4+2] > 0.9) n++; if (n > fbn) { fbn = n; fbest = i; } }   // burning now
+        if (Vx[i*4] + 0.75 * Vx[i*4+1] < 0.12 && Sx[i*4+3] < 15 && Ex[i*4] > 268) da += w;                // desert
+        continue;
+      }
       oa += w; const c = Sx[i*4] - 273.15, ice = Sx[i*4+3]; A += algaeJS(c, ice) * w; if (ice <= 5) { ow += w; ts += c * w; }
     }
     const Tsea = ts / Math.max(ow, 1e-9), open = ow / Math.max(oa, 1e-9);
+    {             // rivers: rain minus what evaporates, frozen ground holds its water
+      CB.rivT = d; const ro = new Float32Array(m.N);
+      for (let i = 0; i < m.N; i++) if (el[i] > 0) { const Tc = Ex[i*4] - 273.15, P = Ex[i*4+1]; ro[i] = Tc < -12 ? 0 : Math.max(0, P - Math.max(120, 250 + 32 * Tc)) / 1000; }
+      const fz = new Uint8Array(m.N); for (let i = 0; i < m.N; i++) { const az = Math.abs(m.pos[i*3+2]); fz[i] = el[i] > 0 && (Sx[i*4+3] > 15 || az > 0.966 || (az > 0.9 && el[i] > 150)) ? 1 : 0; }
+      rend.riverRunoff(ro, fz);
+    }
     // baselines: averaged over the first year (so the seasons don't bias them), then frozen
     if (CB.base0 < 0) CB.base0 = d;
-    if (d - CB.base0 < S.yearDays || !CB.n0) { const n = ++CB.n0; CB.F0 += (F - CB.F0) / n; CB.A0 += (A - CB.A0) / n; CB.T0 += (Tsea - CB.T0) / n; CB.O0 += (open - CB.O0) / n; }
+    // (measured over the second year: the first is spent letting forests and grasslands settle into the climate)
+    if (d - CB.base0 >= S.yearDays && d - CB.base0 < 2 * S.yearDays && !CB.rb) { CB.rb = 1; CB.n0 = 0; }
+    if (d - CB.base0 < 2 * S.yearDays || !CB.n0) { const n = ++CB.n0; CB.F0 += (F - CB.F0) / n; CB.A0 += (A - CB.A0) / n; CB.T0 += (Tsea - CB.T0) / n; CB.O0 += (open - CB.O0) / n; CB.Fi0 += (fa / la - CB.Fi0) / n; }
+    if (d - CB.base0 >= 2 * S.yearDays && d - CB.base0 < 3 * S.yearDays) { const n = CB.nD = (CB.nD || 0) + 1; CB.Ds0 += (da / la - CB.Ds0) / n; }   // deserts: baseline once the rains have settled (year 3)
+    CB.fire = fa / Math.max(la, 1e-9); CB.desert = da / Math.max(la, 1e-9);
     CB.F = F / Math.max(CB.F0, 1e-9); CB.A = A / Math.max(CB.A0, 1e-9); CB.Tsea = Tsea; CB.open = open;
     const civ = civEmissions(), steps = Math.max(1, Math.ceil(dt / 2)), h = dt / steps;
     for (let k = 0; k < steps; k++) {
       const fert = Math.pow(CB.C / CO2_0, 0.4), forest = S0C * 0.5 * CB.F * fert, algae = S0C * 0.5 * CB.A * fert;
       const Ceq = CO2_0 * (1 + 0.042 * (Tsea - CB.T0)) + 0.15 * CB.D, ocean = K_OCN * (open / Math.max(CB.O0, 1e-6)) * (CB.C - Ceq);
-      CB.C = Math.min(5000, Math.max(100, CB.C + h * (civ + S0C - forest - algae - ocean))); CB.D += h * ocean;
-      CB.flux = { civ, forest, algae, ocean, nat: S0C };
+      const fire = K_FIRE * CB.fire, regrow = K_FIRE * CB.Fi0;          // fires release carbon; regrowing forest takes the usual amount back
+      CB.C = Math.min(5000, Math.max(100, CB.C + h * (civ + S0C + fire - forest - regrow - algae - ocean))); CB.D += h * ocean;
+      CB.flux = { civ, forest: forest + regrow, algae, ocean, nat: S0C, fire };
     }
     sim.ghk = 3.0 * Math.log2(CB.C / CO2_0);
     CB.hist.push([d, CB.C]); if (CB.hist.length > 1500) CB.hist = CB.hist.filter((_, i) => i % 2 === 0);
     const say = (k, icon, t) => { if (!CB.said[k]) { CB.said[k] = 1; post(icon, t); } };
     for (const [lvl, t] of [[350, 'CO₂ passes 350 ppm'], [400, 'CO₂ passes 400 ppm — the planet is warming'], [450, 'CO₂ passes 450 ppm: heat records are getting common'], [560, 'CO₂ has doubled (560 ppm): about +3 °C of greenhouse push before feedbacks'], [800, 'CO₂ at 800 ppm: a hothouse world is coming']]) if (CB.C > lvl) say('c' + lvl, '🏭', t);
     if (CB.C < 230) say('low', '🧊', 'CO₂ has fallen to ' + Math.round(CB.C) + ' ppm — the planet is cooling toward an ice age');
-    if (CB.n0 > S.yearDays && CB.A < 0.8) say('a80', '🦠', 'Algae are dying back in warming seas: ocean plankton down ' + Math.round(100 * (1 - CB.A)) + '%');
-    if (CB.n0 > S.yearDays && CB.A < 0.6) say('a60', '🦠', 'Plankton collapse: algae at ' + Math.round(100 * CB.A) + '% — the sea absorbs less CO₂');
-    if (CB.n0 > S.yearDays && CB.F < 0.8) say('f80', '🌲', 'Forests have shrunk ' + Math.round(100 * (1 - CB.F)) + '% — less CO₂ is being taken up on land');
+    if (d - CB.base0 > 2 * S.yearDays && CB.A < 0.8) say('a80', '🦠', 'Algae are dying back in warming seas: ocean plankton down ' + Math.round(100 * (1 - CB.A)) + '%');
+    if (d - CB.base0 > 2 * S.yearDays && CB.A < 0.6) say('a60', '🦠', 'Plankton collapse: algae at ' + Math.round(100 * CB.A) + '% — the sea absorbs less CO₂');
+    if (fbest >= 0 && CB.fire > Math.max(0.004, 2.5 * CB.Fi0) && d - CB.fireT > S.yearDays / 2) {
+      CB.fireT = d; const z = m.pos[fbest*3+2], la2 = Math.asin(z), lo2 = Math.atan2(m.pos[fbest*3+1], m.pos[fbest*3]);
+      post('🔥', 'Wildfires are sweeping the dry ' + (Vx[fbest*4] > 0.35 ? 'forests' : 'grasslands') + ' — ' + (100 * CB.fire).toFixed(1) + '% of all land is burning', la2, lo2);
+    }
+    if (d - CB.base0 > 3 * S.yearDays && CB.Ds0 > 0.01) {
+      const r = CB.desert / CB.Ds0;
+      if (r > 1.25 && !CB.said.d125) { CB.said.d125 = 1; CB.said.d80 = 0; post('🏜️', 'Deserts are spreading: ' + Math.round(100 * (r - 1)) + '% more barren land than at the start'); }
+      if (r < 0.8 && !CB.said.d80) { CB.said.d80 = 1; CB.said.d125 = 0; post('🌱', 'The deserts are greening: ' + Math.round(100 * (1 - r)) + '% less barren land than at the start'); }
+    }
+    if (d - CB.base0 > 2 * S.yearDays && CB.F < 0.8) say('f80', '🌲', 'Forests have shrunk ' + Math.round(100 * (1 - CB.F)) + '% — less CO₂ is being taken up on land');
     civHabit();
   }
   function setCO2(v) { CB.C = v; if (S.sim) S.sim.ghk = 3.0 * Math.log2(CB.C / CO2_0); CB.said = {}; }
@@ -1083,7 +1130,7 @@
     if (!$('#civs').classList.contains('open') || !CB) return;
     const f = CB.flux, r2 = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2);
     $('#co2-v').textContent = Math.round(CB.C); $('#co2-d').textContent = 'greenhouse push ' + (S.sim.ghk > -0.05 ? '+' : '−') + Math.abs(S.sim.ghk).toFixed(1) + ' °C (before feedbacks)';
-    $('#co2-flux').innerHTML = '<div><span>🏭 Civilisations</span><b>' + r2(f.civ) + '</b></div><div><span>🌋 Natural outgassing</span><b>' + r2(f.nat) + '</b></div><div><span>🌲 Forests (' + Math.round(100 * CB.F) + '%)</span><b>' + r2(-f.forest) + '</b></div><div><span>🦠 Algae (' + Math.round(100 * CB.A) + '%)</span><b>' + r2(-f.algae) + '</b></div><div><span>🌊 Ocean water' + (f.ocean < 0 ? ' (releasing)' : '') + '</span><b>' + r2(-f.ocean) + '</b></div><div class="tot"><span>Net, ppm per day</span><b>' + r2(f.civ + f.nat - f.forest - f.algae - f.ocean) + '</b></div>';
+    $('#co2-flux').innerHTML = '<div><span>🏭 Civilisations</span><b>' + r2(f.civ) + '</b></div><div><span>🌋 Natural outgassing</span><b>' + r2(f.nat) + '</b></div><div><span>🌲 Forests (' + Math.round(100 * CB.F) + '%)</span><b>' + r2(-f.forest) + '</b></div><div><span>🔥 Wildfires (' + (100 * (CB.fire || 0)).toFixed(1) + '% of land burning)</span><b>' + r2(f.fire || 0) + '</b></div><div><span>🦠 Algae (' + Math.round(100 * CB.A) + '%)</span><b>' + r2(-f.algae) + '</b></div><div><span>🌊 Ocean water' + (f.ocean < 0 ? ' (releasing)' : '') + '</span><b>' + r2(-f.ocean) + '</b></div><div class="tot"><span>Net, ppm per day</span><b>' + r2(f.civ + f.nat + (f.fire || 0) - f.forest - f.algae - f.ocean) + '</b></div>';
     if (document.activeElement !== $('#co2-set')) { $('#co2-set').value = Math.round(CB.C); } $('#co2-sv').textContent = Math.round(+$('#co2-set').value) + ' ppm';
     // CO2 history
     const cv = $('#co2-cv'), dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
@@ -1106,7 +1153,7 @@
   $('#civ-list').onclick = e => { const r = e.target.closest('.cv'); if (!r) return; const c = civByID(+r.dataset.id); if (!c) return; const m = S.sim.mesh; closeSheets(); setView(0, true); goTo(Math.asin(m.pos[c.cap*3+2]), Math.atan2(m.pos[c.cap*3+1], m.pos[c.cap*3]), 2.2); };
   $('#civ-on').onclick = () => { CIV.on = !CIV.on; if (!CIV.on) { const keep = CIV.on; civReset(); CIV.on = keep; post('🏳️', 'Civilisations switched off'); } else { civSpawn(spawnCount()); } drawCivs(); };
   $('#civ-new').onclick = () => { CIV.on = true; civSpawn(3); drawCivs(); };
-  const spawnCount = () => ({ earth: 5, pangaea: 6, islands: 4, ocean: 3, dry: 6, classic: 5 })[S.wtype] || 5;
+  const spawnCount = () => ({ earth: 5, pangaea: 6, twins: 6, shattered: 6, islands: 4, ocean: 3, volcanic: 4, alpine: 5, polar: 4, belt: 5, dry: 6, classic: 5 })[S.sim && S.sim.terr.kind || S.wtype] || 5;
 
   /* ══════════ Save & resume (IndexedDB on this device) ══════════ */
   const idb = () => new Promise((res, rej) => { const r = indexedDB.open('tessera', 1); r.onupgradeneeded = () => r.result.createObjectStore('saves'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -1198,7 +1245,7 @@
   }
   window.addEventListener('resize', resize);
   window.__tessera = S;
-  S._civ = () => ({ CIV, CB });
+  S._civ = () => ({ CIV, CB }); S.goTo = (la, lo, d) => goTo(la, lo, d);
   S.load = load;
   load();
 })();

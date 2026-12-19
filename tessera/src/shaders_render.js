@@ -6,7 +6,7 @@
    5. SKY     : star field and the analytic atmosphere rim                                                          */
 
 const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe, tCiv;
+uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe, tCiv, tV;
 uniform isampler2D tNbr;
 uniform int uMode, uFld; uniform float uCInt, uOV;
 layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
@@ -55,18 +55,25 @@ vec3 oceanCol(float elev, float Tg, float hcm){
   ic = mix(ic, vec3(0.46,0.63,0.78), 0.55*sst(272.6, 273.1, Tg));
   return mix(c, ic, ice);
 }
-vec3 landCol(float Tm, float Pm, float veg, float elev, float snowc){
-  float T = Tm - 273.15;
+// biomes from the living vegetation: forest and grassland each have their own colours, grass browns in the dry
+// season and winter, burnt land is charred, and fires glow
+vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc){
+  float T = Tm - 273.15, tr = V.x, gr = V.y, leaf = V.w, burn = V.z;
   vec3 hotDes = vec3(0.86,0.70,0.40), coldDes = vec3(0.60,0.57,0.50), tundra = vec3(0.52,0.57,0.47);
-  vec3 taiga = vec3(0.10,0.31,0.21), temp = vec3(0.19,0.52,0.17), grass = vec3(0.50,0.68,0.24), sav = vec3(0.62,0.66,0.22), rain = vec3(0.02,0.38,0.12);
   vec3 bare = mix(mix(coldDes, tundra, sst(250.0, 650.0, Pm)), hotDes, sst(6.0, 22.0, T)*(1.0-0.45*sst(300.0,900.0,Pm)));
-  vec3 g = mix(taiga, temp, sst(1.0, 11.0, T));
-  g = mix(g, grass, (1.0-sst(450.0, 1000.0, Pm))*sst(2.0, 9.0, T));
-  g = mix(g, sav, sst(17.0, 23.0, T)*(1.0-sst(1100.0, 1800.0, Pm)));
-  g = mix(g, rain, sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));
-  vec3 c = mix(bare, g, pow(clamp(veg,0.0,1.0), 0.75));
-  c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*veg));
-  return mix(c, vec3(0.80,0.84,0.89), snowc);   // snow: soft blue-grey so clouds stay the brightest thing
+  vec3 forest = mix(vec3(0.10,0.31,0.21), vec3(0.19,0.52,0.17), sst(1.0, 11.0, T));                   // taiga → broadleaf
+  forest = mix(forest, vec3(0.02,0.38,0.12), sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));            // jungle
+  float decid = sst(-3.0, 4.0, T)*(1.0 - sst(13.0, 19.0, T));                                       // temperate broadleaf drops its leaves
+  forest = mix(forest, vec3(0.50,0.36,0.18), 0.65*decid*(1.0 - leaf));                               // autumn and bare winter woods
+  vec3 grassG = mix(vec3(0.42,0.56,0.32), vec3(0.50,0.68,0.24), sst(-2.0, 10.0, T));                   // steppe / prairie
+  grassG = mix(grassG, vec3(0.62,0.66,0.22), sst(17.0, 23.0, T));                                      // savanna
+  vec3 grassC = mix(vec3(0.70,0.62,0.38), grassG, leaf);                                               // dry or wintering grass browns
+  float cover = clamp(tr + 0.75*gr, 0.0, 1.0), fsh = tr/max(tr + 0.75*gr, 1e-3);
+  vec3 c = mix(bare, mix(grassC, forest, fsh), pow(cover, 0.7));
+  c = mix(c, vec3(0.16,0.13,0.11), 0.8*sst(0.25, 0.85, burn));                                        // burn scar
+  c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*cover));
+  c = mix(c, vec3(0.80,0.84,0.89), snowc);
+  return mix(c, vec3(1.0,0.42,0.08), 0.9*sst(0.9, 0.99, burn)*(1.0-snowc));     // burning this month                               // active fire
 }
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
@@ -74,15 +81,15 @@ void main(){
   ivec4 nb = texelFetch(tNbr, fc, 0);
   ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
   vec4 P = texelFetch(tPos, fc, 0); float elev = P.w; bool land = elev > 0.0;
-  vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0);
+  vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0), V = texelFetch(tV, fc, 0);
   float RH = clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2);
   float cf = max(1.0-exp(-S.y/0.03), 0.65*sst(0.72, 1.0, RH));
   float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.966 || (abs(P.z) > 0.9 && elev > 150.0)) ? 1.0 : 0.0) : 0.0;
   vec3 col;
-  if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, S.w);
+  if(uMode == 0) col = land ? bioCol(E.x, E.y, V, elev, snowc) : oceanCol(elev, S.x, S.w);
   else if(uMode == 8){
     // ocean view: sea-surface temperature, ice on top; land muted so the currents stand out
-    if(land) col = mix(landCol(E.x, E.y, E.z, elev, snowc), vec3(0.32), 0.55)*0.62;
+    if(land) col = mix(bioCol(E.x, E.y, V, elev, snowc), vec3(0.32), 0.55)*0.62;
     else if(uOV > 0.5){            // vertical motion: purple sinks, green wells up
       float w = texelFetch(tOm, fc, 0).w;
       col = pal5(vec3(0.62,0.25,0.95), vec3(0.36,0.20,0.62), vec3(0.10,0.13,0.22), vec3(0.10,0.55,0.62), vec3(0.35,0.98,0.62), 0.5 + 0.5*sign(w)*sqrt(min(abs(w)/2.5, 1.0)));   // square-root scale: gentle gyre motion still shows
@@ -190,6 +197,30 @@ void main(){
     col = mix(col, vec3(0.03, 0.04, 0.08), line*(0.55 + 0.25*heavy));
   }
   o = vec4(col, 1.0);
+}`;
+
+/* ── rivers: one ribbon per stretch (cell centre → shared edge → downstream centre), width from the water it carries ── */
+const GLSL_RIVER_VS = GLSL_HEAD + `
+bool behind(vec3 p, vec3 e, float r){ float d = length(e); return acos(clamp(dot(p, e)/d, -1.0, 1.0)) > acos(min(1.0/d, 1.0)) + acos(1.0/r) + 0.035; }
+uniform mat4 uVP; uniform vec3 uCam; uniform float uStepR, uCell, uPxScale, uPx, uThr;
+in vec3 aC; in vec3 aN; in vec2 aSE; in float aL; in float aQ;
+out float vQ; out float vS;
+void main(){
+  if(aQ < uThr || behind(aC, uCam, 1.02)){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float R = 1.0 + aL*uStepR + 0.0004;
+  vec3 c = aC*R;
+  float px = length(uCam - c)*uPxScale;                       // one screen pixel in world units here
+  float w = max(uCell*min(0.16, 0.012 + 0.016*sqrt(aQ)), uPx*px);
+  vec3 t = normalize(cross(aC, aN));                           // along the stretch
+  gl_Position = uVP*vec4(normalize(c + aN*aSE.x*w + t*aSE.y*w*0.9)*R, 1.0);
+  vQ = aQ; vS = aSE.x;
+}`;
+const GLSL_RIVER_FS = GLSL_HEAD + `
+uniform float uThr; in float vQ; in float vS; out vec4 o;
+void main(){
+  float a = smoothstep(uThr, uThr*2.5, vQ)*(1.0 - smoothstep(0.75, 1.0, abs(vS)));
+  vec3 col = mix(vec3(0.30, 0.55, 0.80), vec3(0.10, 0.33, 0.66), smoothstep(2.0, 40.0, vQ));
+  o = vec4(col*a, a);
 }`;
 
 /* ── cliffs (instanced, one quad per (cell, edge) where the neighbour is lower) ── */

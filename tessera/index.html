@@ -244,7 +244,7 @@ body.stv-open #hud{visibility:hidden}
     <h4>Terrain height <span id="exag-v" style="float:right;letter-spacing:0"></span></h4>
     <input id="exag" type="range" min="0" max="40" value="22">
     <h4>World type</h4>
-    <div class="seg wrap" id="seg-w"><button data-v="earth">Earthlike</button><button data-v="pangaea">Supercontinent</button><button data-v="islands">Archipelago</button><button data-v="ocean">Water world</button><button data-v="dry">Dry world</button><button data-v="classic">Classic</button></div>
+    <div class="seg wrap" id="seg-w"><button data-v="random">🎲 Surprise</button><button data-v="earth">Earthlike</button><button data-v="pangaea">Supercontinent</button><button data-v="twins">Twins</button><button data-v="shattered">Many continents</button><button data-v="islands">Archipelago</button><button data-v="volcanic">Volcanic</button><button data-v="ocean">Water world</button><button data-v="alpine">Mountains</button><button data-v="polar">Polar lands</button><button data-v="belt">Tropical belt</button><button data-v="dry">Dry world</button><button data-v="classic">Classic</button></div>
     <p class="note" id="w-note"></p>
     <p class="note" id="save-note"></p>
     <button class="btn" id="newworld">Generate a new world</button>
@@ -412,7 +412,7 @@ function genTerrain(mesh, seed, landFrac) {
   for (let i = 0; i < samp.length; i++) samp[i] = val[(r() * N) | 0];
   samp.sort(); const thr = samp[Math.floor((1 - landFrac) * samp.length)];
   let vmax = -9; for (let i = 0; i < N; i += 7) vmax = Math.max(vmax, val[i]);
-  const elev = new Float32Array(N), lvl = new Uint8Array(N);
+  const elev = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const v = val[i] - thr; let e;
     if (v <= 0) e = -Math.min(5800, 40 + Math.pow(-v * 2.4, 1.15) * 5200);
@@ -421,11 +421,51 @@ function genTerrain(mesh, seed, landFrac) {
       e = 30 + 700 * interior + 4900 * mtn + 260 * det[i] * (.4 + interior);
       e = Math.max(20, e);
     }
-    elev[i] = e; lvl[i] = levelOf(e);
+    elev[i] = e;
   }
-  const walls = []; const nb = mesh.nbr;
-  for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nb[i*3+k]] < l) walls.push(i, k); }
-  return { elev, lvl, walls: new Int32Array(walls) };
+  return finishTerrain(mesh, elev, seed, 'classic');
+}
+
+/* ───────────── Rivers, erosion and lakes (shared by every generator) ─────────────
+   1. Priority flood from the sea inland: every land cell gets a downstream neighbour, so all rain finds the sea.
+   2. Deep closed basins (that would have to fill hundreds of metres before spilling) become lakes.
+   3. Stream-power erosion: the more land drains through a cell, the harder its river cuts toward the next cell
+      downstream — big rivers carve valleys through ranges and plateaus while the peaks between them survive. */
+function finishTerrain(mesh, elev0, seed, kind, opt = {}) {
+  const { N, nbr } = mesh, elev = Float32Array.from(elev0);
+  const key = new Float32Array(N), hp = new Int32Array(N + 1); let hn = 0;   // binary min-heap of cells keyed by filled height
+  const push = i => { let c = hn++; hp[c] = i; while (c > 0) { const pa = (c - 1) >> 1; if (key[hp[pa]] <= key[i]) break; hp[c] = hp[pa]; c = pa; } hp[c] = i; };
+  const pop = () => { const top = hp[0], last = hp[--hn]; let c = 0; for (;;) { let l = 2 * c + 1; if (l >= hn) break; if (l + 1 < hn && key[hp[l + 1]] < key[hp[l]]) l++; if (key[hp[l]] >= key[last]) break; hp[c] = hp[l]; c = l; } hp[c] = last; return top; };
+  const filled = Float32Array.from(elev), down = new Int32Array(N).fill(-1), done = new Uint8Array(N), order = []; let low = -1;
+  for (let i = 0; i < N; i++) {
+    if (elev[i] > 0) { if (low < 0 || elev[i] < elev[low]) low = i; continue; }
+    done[i] = 1; let coast = false; for (let k = 0; k < 3; k++) if (elev[nbr[i*3+k]] > 0) coast = true;
+    if (coast) { key[i] = 0; push(i); }
+  }
+  if (!hn && low >= 0) { done[low] = 1; key[low] = elev[low]; push(low); order.push(low); }   // no sea at all: drain to the lowest point
+  while (hn) {
+    const i = pop();
+    for (let k = 0; k < 3; k++) { const j = nbr[i*3+k]; if (done[j]) continue; done[j] = 1; filled[j] = Math.max(elev[j], filled[i] + 1); down[j] = i; key[j] = filled[j]; push(j); order.push(j); }
+  }
+  // flow accumulation in cells (upstream first = reverse flood order)
+  const A = new Float32Array(N); for (const i of order) A[i] = 1;
+  for (let q = order.length - 1; q >= 0; q--) { const i = order[q], j = down[i]; if (j >= 0) A[j] += A[i]; }
+  // lakes: deep, low closed basins (capped so a world never floods)
+  let land = 0; for (let i = 0; i < N; i++) if (elev[i] > 0) land++;
+  const cand = []; for (const i of order) { const d = filled[i] - elev[i]; if (d > (opt.lakeD || 320) && elev[i] < 1600) cand.push(i); }
+  cand.sort((a, b) => (filled[b] - elev[b]) - (filled[a] - elev[a]));
+  const lake = new Uint8Array(N), maxLake = Math.round(land * (opt.lakes || 0.012));
+  for (let q = 0; q < cand.length && q < maxLake; q++) lake[cand[q]] = 1;
+  // stream-power erosion on the filled surface (downstream cells first, so each cut sees its outlet's new height)
+  const h = filled, Ke = (opt.erode || 0.014) * Math.pow(N / 20480, -0.25);
+  for (let pass = 0; pass < 3; pass++) for (const i of order) {
+    const j = down[i]; const hj = j >= 0 && elev[j] > 0 ? h[j] : 0, F = Ke * Math.sqrt(A[i]);
+    h[i] = Math.max(hj + 1, (h[i] + F * hj) / (1 + F));
+  }
+  for (const i of order) elev[i] = lake[i] ? -20 - Math.min(380, filled[i] - elev0[i]) * 0.3 : Math.min(8800, Math.max(15, h[i]));
+  const lvl = new Uint8Array(N); for (let i = 0; i < N; i++) lvl[i] = levelOf(elev[i]);
+  const walls = []; for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nbr[i*3+k]] < l) walls.push(i, k); }
+  return { elev, lvl, walls: new Int32Array(walls), down, order: Int32Array.from(order), acc: A, kind };
 }
 
 /* ───────────── Plate-tectonic terrain ─────────────
@@ -437,14 +477,24 @@ function genTerrain(mesh, seed, landFrac) {
      pulling apart                   → mid-ocean ridges at sea, rift valleys on land
    Uplift spreads inland from each boundary and fades with distance; hotspots add volcanic island chains. */
 const WORLD_TYPES = {
-  earth:   { name: 'Earthlike',   plates: 22, cont: 0.29, land: 0.30, hot: 5,  noise: 0.34 },
-  pangaea: { name: 'Supercontinent', plates: 16, cont: 0.31, land: 0.32, hot: 3, noise: 0.30, grow: true },
-  islands: { name: 'Archipelago', plates: 24, cont: 0.07, land: 0.13, hot: 14, noise: 0.42, arcs: 1.8 },
-  ocean:   { name: 'Water world', plates: 18, cont: 0.0,  land: 0.05, hot: 16, noise: 0.36, arcs: 1.5 },
-  dry:     { name: 'Dry world',   plates: 14, cont: 0.60, land: 0.62, hot: 2,  noise: 0.30 },
+  earth:     { name: 'Earthlike',       plates: 22, cont: 0.29, land: 0.30, hot: 5,  noise: 0.34 },
+  pangaea:   { name: 'Supercontinent',  plates: 16, cont: 0.31, land: 0.32, hot: 3,  noise: 0.30, grow: 1 },
+  twins:     { name: 'Twin continents', plates: 20, cont: 0.30, land: 0.31, hot: 4,  noise: 0.32, grow: 2 },
+  shattered: { name: 'Many continents', plates: 38, cont: 0.30, land: 0.30, hot: 6,  noise: 0.40, mtnK: 0.85 },
+  islands:   { name: 'Archipelago',     plates: 24, cont: 0.07, land: 0.13, hot: 14, noise: 0.42, arcs: 1.8 },
+  ocean:     { name: 'Water world',     plates: 18, cont: 0.0,  land: 0.05, hot: 16, noise: 0.36, arcs: 1.5 },
+  volcanic:  { name: 'Volcanic',        plates: 30, cont: 0.12, land: 0.20, hot: 30, noise: 0.36, arcs: 1.9, spdK: 1.3 },
+  alpine:    { name: 'Mountain world',  plates: 26, cont: 0.44, land: 0.40, hot: 4,  noise: 0.30, mtnK: 1.7, spdK: 1.5 },
+  polar:     { name: 'Polar lands',     plates: 22, cont: 0.30, land: 0.30, hot: 4,  noise: 0.34, lat: a => 3 * sstep(0.42, 0.75, a) * (1 - 0.7 * sstep(0.9, 1, a)) },
+  belt:      { name: 'Tropical belt',   plates: 22, cont: 0.30, land: 0.30, hot: 4,  noise: 0.34, lat: a => 3 * (1 - sstep(0.18, 0.45, a)) },
+  dry:       { name: 'Dry world',       plates: 14, cont: 0.60, land: 0.62, hot: 2,  noise: 0.30 },
 };
+const RANDOM_POOL = ['earth', 'earth', 'pangaea', 'twins', 'shattered', 'islands', 'ocean', 'volcanic', 'alpine', 'polar', 'belt', 'dry', 'classic'];
+function resolveWorldType(type, seed) { return type === 'random' ? RANDOM_POOL[Math.floor(mulberry32(seed * 3 + 1)() * RANDOM_POOL.length)] : type; }
 function genTerrainPlates(mesh, seed, type) {
-  const T = WORLD_TYPES[type] || WORLD_TYPES.earth;
+  // every world of a type differs a little: plate count, land share, hotspots and roughness are jittered by the seed
+  const B = WORLD_TYPES[type] || WORLD_TYPES.earth, J = mulberry32(seed * 13 + 5), jit = (v, r) => v * (1 + r * (2 * J() - 1));
+  const T = Object.assign({}, B, { plates: Math.max(8, Math.round(jit(B.plates, 0.2))), cont: jit(B.cont, 0.15), land: Math.min(0.7, jit(B.land, 0.15)), hot: Math.round(jit(B.hot, 0.4)), noise: jit(B.noise, 0.15) });
   const { N, pos, nbr } = mesh, rnd = mulberry32(seed * 31 + 7), nz = makeNoise(seed + 101), nz2 = makeNoise(seed * 5 + 3);
   const cellAng = Math.sqrt(4 * Math.PI / N);                       // typical cell spacing in radians
   const unitRnd = () => { let x, y, z, l; do { x = rnd() * 2 - 1; y = rnd() * 2 - 1; z = rnd() * 2 - 1; l = x * x + y * y + z * z; } while (l > 1 || l < 0.01); l = Math.sqrt(l); return [x / l, y / l, z / l]; };
@@ -466,18 +516,23 @@ function genTerrainPlates(mesh, seed, type) {
   for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) { const j = nbr[i*3+k]; if (plate[j] !== plate[i]) adj[plate[i]].add(plate[j]); }
   // 2. which plates carry continents
   const cont = new Uint8Array(P); let ca = 0;
-  if (T.grow) {                                     // one contiguous supercontinent: grow across plate borders
-    let k = (rnd() * P) | 0; cont[k] = 1; ca = area[k];
-    while (ca / tot < T.cont) {
-      const front = []; for (let a = 0; a < P; a++) if (cont[a]) for (const b of adj[a]) if (!cont[b]) front.push(b);
-      if (!front.length) break; const b = front[(rnd() * front.length) | 0]; cont[b] = 1; ca += area[b];
+  const pz = new Float64Array(P); for (let i = 0; i < N; i++) pz[plate[i]] += pos[i*3+2] * mesh.area[i]; for (let k = 0; k < P; k++) pz[k] /= area[k] || 1;   // plate centre latitude (sine)
+  if (T.grow) {                                     // one (or two) contiguous landmasses grown across plate borders
+    const own = new Int8Array(P).fill(-1), seeds = [(rnd() * P) | 0];
+    if (T.grow > 1) { let far = 0, fd = 9; for (let k = 0; k < P; k++) { const d = C[k][0] * C[seeds[0]][0] + C[k][1] * C[seeds[0]][1] + C[k][2] * C[seeds[0]][2]; if (d < fd) { fd = d; far = k; } } seeds.push(far); }
+    const cA = seeds.map((k, g) => { own[k] = g; cont[k] = 1; ca += area[k]; return area[k]; });
+    for (let guard = 0; ca / tot < T.cont && guard < 400; guard++) {
+      const g = cA.indexOf(Math.min(...cA)), front = [];
+      for (let a = 0; a < P; a++) if (own[a] === g) for (const b of adj[a]) if (own[b] < 0 && ![...adj[b]].some(x => own[x] >= 0 && own[x] !== g)) front.push(b);   // never touch the other landmass
+      if (!front.length) { cA[g] = 9; if (cA.every(v => v === 9)) break; continue; }
+      const b = front[(rnd() * front.length) | 0]; own[b] = g; cont[b] = 1; ca += area[b]; cA[g] += area[b];
     }
   } else {
-    const order = [...Array(P).keys()].sort(() => rnd() - 0.5);
-    for (const k of order) { if (ca / tot >= T.cont) break; if (ca / tot + area[k] / tot > T.cont * 1.6 && ca > 0) continue; cont[k] = 1; ca += area[k]; }
+    const sc = [...Array(P).keys()].map(k => [k, rnd() + (T.lat ? T.lat(Math.abs(pz[k])) : 0)]).sort((a, b) => b[1] - a[1]);
+    for (const [k] of sc) { if (ca / tot >= T.cont) break; if (ca / tot + area[k] / tot > T.cont * 1.6 && ca > 0) continue; cont[k] = 1; ca += area[k]; }
   }
   // 3. plate motion: rotation about a random Euler pole
-  const pole = [], spd = []; for (let k = 0; k < P; k++) { pole.push(unitRnd()); spd.push(0.4 + rnd()); }
+  const pole = [], spd = []; for (let k = 0; k < P; k++) { pole.push(unitRnd()); spd.push((0.4 + rnd()) * (T.spdK || 1)); }
   const vel = (k, x, y, z) => { const a = pole[k], s = spd[k]; return [(a[1] * z - a[2] * y) * s, (a[2] * x - a[0] * z) * s, (a[0] * y - a[1] * x) * s]; };
   // 4. boundary forcing per cell: mountains (+), trenches (−), arcs, ridges, rifts
   const upl = new Float32Array(N), sea = new Float32Array(N), src = [];
@@ -498,7 +553,7 @@ function genTerrainPlates(mesh, seed, type) {
         else bs = Math.max(bs, -0.55 * conv);                                         // mid-ocean ridge
       }
     }
-    if (edge) { upl[i] = bu; sea[i] = bs; src.push(i); }
+    if (edge) { upl[i] = bu * (bu > 0 ? (T.mtnK || 1) : 1); sea[i] = bs; src.push(i); }
   }
   // spread boundary effects inland (breadth-first, fading with distance)
   const dist = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1);
@@ -527,7 +582,7 @@ function genTerrainPlates(mesh, seed, type) {
     isl[i] = hs;
     const n1 = nz.fbm(x * 1.6 + 7, y * 1.6, z * 1.6, 6, 2.05, .52);
     const edge = 4 * cf[i] * (1 - cf[i]);           // ragged coasts where plates blend, calmer interiors (fewer stray lakes)
-    val[i] = 0.95 * cf[i] + T.noise * n1 * (0.55 + 0.9 * edge) + 0.55 * Math.max(mtn[i], 0) + 0.25 * Math.min(mtn[i], 0) + 0.6 * hs + 0.25 * Math.max(0, mtn[i]) * (1 - cf[i]);
+    val[i] = (T.lat ? 0.12 * T.lat(Math.abs(z)) : 0) + 0.95 * cf[i] + T.noise * n1 * (0.55 + 0.9 * edge) + 0.55 * Math.max(mtn[i], 0) + 0.25 * Math.min(mtn[i], 0) + 0.6 * hs + 0.25 * Math.max(0, mtn[i]) * (1 - cf[i]);
     ridge[i] = 1 - Math.abs(nz2.fbm(x * 2.6, y * 2.6, z * 2.6, 4, 2.1, .5));
     det[i] = nz2.fbm(x * 9, y * 9, z * 9, 3, 2.2, .5);
   }
@@ -535,13 +590,15 @@ function genTerrainPlates(mesh, seed, type) {
   const samp = new Float32Array(Math.min(40000, N * 2)), r = mulberry32(seed ^ 0x51ab);
   for (let i = 0; i < samp.length; i++) samp[i] = val[(r() * N) | 0];
   samp.sort(); const thr = samp[Math.floor((1 - T.land) * samp.length)];
-  const elev = new Float32Array(N), lvl = new Uint8Array(N);
+  const elev = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const v = val[i] - thr; let e;
     if (v <= 0) {
       e = -Math.min(5600, 60 + Math.pow(-v * 2.2, 1.1) * 4800);
       e += 2200 * Math.max(deep[i], 0);                 // mid-ocean ridges stand up from the abyss
       e += 3800 * Math.min(deep[i], 0);                 // trenches plunge
+      const shelf = sstep(0.5, 0.85, cf[i]) * (1 - sstep(0.0, 0.25, -v));   // drowned continental crust: shallow shelves fringe the continents
+      e = e + (Math.max(e, -70 - 160 * sstep(0.0, 0.25, -v)) - e) * shelf;
       e = Math.max(-9000, Math.min(-25, e));
     } else {
       const interior = sstep(0, .45, v), m = Math.max(mtn[i], 0) * (0.6 + 0.6 * Math.pow(ridge[i], 2));
@@ -550,10 +607,9 @@ function genTerrainPlates(mesh, seed, type) {
       e = 30 + 650 * interior + 6200 * Math.min(1.2, m) + 1700 * old + 900 * plat + 1500 * isl[i] * sstep(0, .2, v) + 240 * det[i] * (.4 + interior) + 400 * Math.min(mtn[i], 0);
       e = Math.min(8800, Math.max(15, e));
     }
-    elev[i] = e; lvl[i] = levelOf(e);
+    elev[i] = e;
   }
-  const walls = []; for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nbr[i*3+k]] < l) walls.push(i, k); }
-  return { elev, lvl, walls: new Int32Array(walls) };
+  return finishTerrain(mesh, elev, seed, type, { lakes: T.cont > 0.4 ? 0.02 : 0.012 });
 }
 
 /* ───────────── World generation: mesh + terrain + lat/lon → cell lookup map (runs in a Web Worker) ───────────── */
@@ -593,7 +649,8 @@ function buildWorld(L, seed, progress, type) {
   progress && progress('mesh', 0.0);
   const mesh = buildMesh(L);
   progress && progress('terrain', 0.2);
-  const terr = (!type || type === 'classic') ? genTerrain(mesh, seed, 0.31) : genTerrainPlates(mesh, seed, type);
+  const kind = resolveWorldType(type || 'earth', seed);
+  const terr = kind === 'classic' ? genTerrain(mesh, seed, 0.31) : genTerrainPlates(mesh, seed, kind);
   progress && progress('index', 0.85);
   const IW = L >= 8 ? 2048 : 1024, IH = IW >> 1;
   const idx = buildIndexMap(mesh, IW, IH);
@@ -723,12 +780,19 @@ float qs = qsat(T1, 800.0);
   oS = vec4(Tg, 0.0, 0.5, snow);
 }`;
 
-const GLSL_INIT_E = GLSL_HEAD + GLSL_SIMLIB + `
+/* ── biomes: what the climate can carry. Trees need a long wet, warm-enough growing season; grass makes do with less
+   rain and cold, but is shaded out under a closed canopy. ── */
+const GLSL_BIOME = `
+float aridity(float Pm, float TmC){ return Pm/max(160.0, 280.0 + 38.0*TmC); }      // rain ÷ what warm air could evaporate
+float capTrees(float Pm, float TmC){ return sst(0.3, 0.9, aridity(Pm, TmC))*sst(-7.0, 5.0, TmC); }
+float capGrass(float Pm, float TmC){ return sst(0.07, 0.28, aridity(Pm, TmC))*sst(-13.0, 1.0, TmC); }
+`;
+const GLSL_INIT_E = GLSL_HEAD + GLSL_SIMLIB + GLSL_BIOME + `
 uniform sampler2D tPos, tS;
-layout(location=0) out vec4 oE;
+layout(location=0) out vec4 oE; layout(location=1) out vec4 oV;
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
-  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); return; }
+  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); oV = vec4(0); return; }
   vec4 P = texelFetch(tPos, fc, 0); vec3 p = P.xyz; float elev = P.w;
   float phi = asin(clamp(p.z,-1.0,1.0)), lat = abs(phi)*57.2958;
   float Tm = 301.0 - 55.0*pow(sin(abs(phi)), 1.8) - 6.5e-3*max(elev,0.0);
@@ -737,8 +801,10 @@ void main(){
   float sub = -380.0*exp(-pow((lat-26.0)/9.0, 2.0));
   float n = 0.75 + 0.5*hash13(floor(p*14.0));
   float Pm = max(40.0, (260.0 + itcz + mid + sub)*n);
-  float veg = clamp(Pm/900.0, 0.0, 1.0) * sst(-8.0, 12.0, Tm-273.15);
-  oE = vec4(Tm, Pm, veg, 0.0);
+  float tr = elev > 0.0 ? capTrees(Pm, Tm-273.15) : 0.0, gr = elev > 0.0 ? capGrass(Pm, Tm-273.15)*(1.0-0.6*tr) : 0.0;
+  float veg = min(1.0, tr + 0.6*gr);
+  oE = vec4(Tm, Pm, veg, tr);
+  oV = vec4(tr, gr, 0.0, 1.0);
 }`;
 
 /* ── ocean: one wind-driven reduced-gravity layer. O = (current xyz [m/s], eta: thickness anomaly [m]).
@@ -854,7 +920,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
 uniform isampler2D tNbr;
-uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
+uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
@@ -936,6 +1002,20 @@ void main(){
     if(!la && Sa.w < 5.0) nbW = max(nbW, Sa.x); if(!lb && Sb.w < 5.0) nbW = max(nbW, Sb.x); if(!lc && Sc.w < 5.0) nbW = max(nbW, Sc.x);
     Tg = ad(S.x, la ? S.x : Sa.x, lb ? S.x : Sb.x, lc ? S.x : Sc.x, wo);
     snow = max(ad(S.w, la ? S.w : Sa.w, lb ? S.w : Sb.w, lc ? S.w : Sc.w, wo), 0.0);
+    // eddy mixing: neighbouring water shares its heat over a few weeks (under ice the water sits at freezing),
+    // and a melting ice edge draws heat from the open water beside it, so seas chill on the approach to the pack
+    {
+      float ia = sst(5.0, 35.0, Sa.w), ib = sst(5.0, 35.0, Sb.w), ic = sst(5.0, 35.0, Sc.w);
+      float wa = mix(Sa.x, 271.4, ia), wb = mix(Sb.x, 271.4, ib), wc = mix(Sc.x, 271.4, ic);
+      float n = (la ? 0.0 : 1.0) + (lb ? 0.0 : 1.0) + (lc ? 0.0 : 1.0);
+      float m = ((la ? 0.0 : wa) + (lb ? 0.0 : wb) + (lc ? 0.0 : wc))/max(n, 1.0);
+      float self = sst(5.0, 35.0, snow);
+      if(n > 0.0 && self < 0.5){
+        Tg += uDt*(m - Tg)*uSeaMix;
+        float nIce = (la ? 0.0 : ia) + (lb ? 0.0 : ib) + (lc ? 0.0 : ic);
+        Tg -= uDt*(nIce/3.0)*max(Tg - 271.4, 0.0)*uIceEdge;
+      }
+    }
     // divergent surface water is replaced from below by cold deep water (equatorial and coastal upwelling)
     float wv = Oc.w;                                                       // m/day, + up
     upw = uUpw*max(wv, 0.0)/(25.0*86400.0)*max(Tg - 276.0, 0.0);
@@ -947,7 +1027,7 @@ void main(){
   float snowc = land ? max(sst(2.0, 40.0, snow), glac) : 0.0;
   float hI = land ? 0.0 : snow*0.01;                          // sea-ice thickness [m]
   float ice = land ? 0.0 : sst(0.0, 0.35, hI);                // thin ice is patchy, ~35 cm closes the pack
-  float alb = land ? mix(0.22 + 0.06*(1.0-E.z), mix(0.68, 0.82, glac), snowc)
+  float alb = land ? mix(0.19 + 0.10*(1.0-E.z), mix(0.68, 0.82, glac), snowc*(1.0 - 0.5*E.w*(1.0-glac)))
                    : mix(0.07, Tg > 272.9 ? 0.55 : 0.65, ice);   // melt ponds darken summer ice
   float ps1 = 800.0*exp(X);
   float qs1 = qsat(T1, ps1);
@@ -982,7 +1062,7 @@ void main(){
   // ── evaporation ──
   float spd1 = length(V1);
   float qsg = qsat(Tg, 1000.0*exp(X));
-  float wet = land ? soil*(1.0-snowc) : (1.0-0.9*ice);
+  float wet = land ? soil*(0.6 + 0.6*E.z)*(1.0-snowc) : (1.0-0.9*ice);   // plants pull water up from deep soil: vegetated land keeps feeding the air
   float dEv = uEvap*uDt*(spd1+2.5)*max(qsg-q, 0.0)*wet;       // g/kg
   dEv = min(dEv, 1.2);
   q += dEv;
@@ -1198,26 +1278,50 @@ void main(){
 }`;
 
 /* ── slow climate: running means of temperature / precipitation, vegetation ── */
-const GLSL_CLIM = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tS, tR, tE, tCiv;
-uniform float uDtc, uTau, uTauV;
-layout(location=0) out vec4 oE;
+/* ── climate memory + living biomes. V = (tree cover, grass cover, burn: 1 at ignition then fading, leaf-out).
+   Trees grow slowly toward what the climate can carry, and only spread in from forest nearby (seeds), so a cleared
+   or burnt forest returns from its edges; drought kills them faster than they grow. Grass is quick. Fires catch in
+   hot, dry, fuel-rich land, run to neighbouring cells while it stays dry, burn trees back to grass and leave scars. ── */
+const GLSL_CLIM = GLSL_HEAD + GLSL_SIMLIB + GLSL_BIOME + `
+uniform sampler2D tPos, tA, tS, tR, tE, tCiv, tV; uniform isampler2D tNbr;
+uniform float uDtc, uTau, uTauV, uSeed, uFire, uBio, uDtB;
+layout(location=0) out vec4 oE; layout(location=1) out vec4 oV;
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
-  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); return; }
-  float elev = texelFetch(tPos, fc, 0).w;
+  if(idx >= uN){ oE = vec4(280.0, 500.0, 0.3, 0.0); oV = vec4(0); return; }
+  vec4 P = texelFetch(tPos, fc, 0); float elev = P.w;
   vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), R = texelFetch(tR, fc, 0), E = texelFetch(tE, fc, 0);
   float a = clamp(uDtc/uTau, 0.0, 1.0);
   float Ts = tAir(S.x, A.x);
   float Tm = mix(E.x, Ts, a);
   float Pm = mix(E.y, R.x*365.0, a);
   float TmC = Tm - 273.15;
-  float cap = (Pm/(Pm+420.0))*sst(-9.0, 12.0, TmC);
-  float vt = cap*sst(0.04, 0.35, S.z)*sst(266.0, 281.0, Ts);
-  vt *= 1.0 - 0.85*texelFetch(tCiv, fc, 0).a;      // farms and cities replace forest (brighter land, less CO2 uptake)
-  float av = clamp(uDtc/uTauV, 0.0, 1.0);
-  float veg = elev > 0.0 ? mix(E.z, vt, vt > E.z ? av : av*0.6) : 0.0;
-  oE = vec4(Tm, Pm, veg, 0.0);
+  if(elev <= 0.0){ oE = vec4(Tm, Pm, 0.0, 0.0); oV = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  vec4 V = texelFetch(tV, fc, 0);
+  if(uBio < 0.5){ oE = vec4(Tm, Pm, E.z, E.w); oV = V; return; }      // biomes only change once a month (cheap in between)
+  float dd = uDtB/86400.0, soil = S.z, foot = texelFetch(tCiv, fc, 0).a;
+  ivec4 nb = texelFetch(tNbr, fc, 0);
+  vec4 V0 = texelFetch(tV, cuv(nb.x), 0), V1 = texelFetch(tV, cuv(nb.y), 0), V2 = texelFetch(tV, cuv(nb.z), 0);
+  // what this climate can carry (farms and cities take the forest)
+  float drought = sst(0.03, 0.22, soil);                                  // dry soil this season
+  float cT = capTrees(Pm, TmC)*(1.0 - 0.85*foot), cG = capGrass(Pm, TmC)*(1.0 - 0.6*V.x)*(1.0 - 0.5*foot);
+  // trees: seeds come from this cell and its neighbours; growth ~150 days, dieback ~45 days (faster in drought)
+  float seed = clamp(2.5*V.x + 1.2*max(V0.x, max(V1.x, V2.x)) + 0.015, 0.0, 1.0);
+  float tr = V.x + dd*(cT > V.x ? seed*drought*(cT - V.x)/150.0 : (cT - V.x)*(1.0 + 2.0*(1.0-drought))/45.0);
+  float gr = V.y + dd*(cG - V.y)/(cG > V.y ? 18.0 : 30.0);
+  // leaf-out: green in the warm, moist season, brown or bare in winter and drought (12-day memory)
+  float leafT = sst(268.0, 281.0, Ts)*sst(0.03, 0.2, soil);
+  float leaf = V.w + (leafT - V.w)*clamp(dd/12.0, 0.0, 1.0);
+  // wildfire
+  float burn = V.z*exp(-dd/40.0);                                        // 1 = burnt this month, then fading
+  float fuel = gr + 0.5*tr, dry = (1.0 - sst(0.15, 0.45, soil))*(1.0 - sst(1.0, 5.0, R.x)), heat = sst(8.0, 26.0, Ts - 273.15);
+  float nbFire = step(0.97, V0.z) + step(0.97, V1.z) + step(0.97, V2.z);     // neighbours that burnt last month
+  float pf = uFire*fuel*dry*heat*(0.016*dd + 0.7*nbFire)*(1.0 - step(0.3, burn));    // lightning ignitions + fire running in from neighbours
+  if(hash13(P.xyz*517.0 + vec3(uSeed, uSeed*1.37, uSeed*0.71)) < pf){ burn = 1.0; tr *= 0.5; gr *= 0.08; }
+  tr = clamp(tr, 0.0, 1.0); gr = clamp(gr, 0.0, 1.0);
+  float veg = min(1.0, tr*(0.6 + 0.4*leaf) + 0.65*gr*leaf);
+  oE = vec4(Tm, Pm, veg, tr);
+  oV = vec4(tr, gr, burn, leaf);
 }`;
 
 /* ── diagnostics: vorticity and frontal parameter ── */
@@ -1382,7 +1486,7 @@ void main(){
    5. SKY     : star field and the analytic atmosphere rim                                                          */
 
 const GLSL_COLOR = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe, tCiv;
+uniform sampler2D tPos, tA, tB, tC, tS, tE, tR, tD1, tD2, tOm, tAe, tCiv, tV;
 uniform isampler2D tNbr;
 uniform int uMode, uFld; uniform float uCInt, uOV;
 layout(location=0) out vec4 oCol; layout(location=1) out vec4 oOv;
@@ -1431,18 +1535,25 @@ vec3 oceanCol(float elev, float Tg, float hcm){
   ic = mix(ic, vec3(0.46,0.63,0.78), 0.55*sst(272.6, 273.1, Tg));
   return mix(c, ic, ice);
 }
-vec3 landCol(float Tm, float Pm, float veg, float elev, float snowc){
-  float T = Tm - 273.15;
+// biomes from the living vegetation: forest and grassland each have their own colours, grass browns in the dry
+// season and winter, burnt land is charred, and fires glow
+vec3 bioCol(float Tm, float Pm, vec4 V, float elev, float snowc){
+  float T = Tm - 273.15, tr = V.x, gr = V.y, leaf = V.w, burn = V.z;
   vec3 hotDes = vec3(0.86,0.70,0.40), coldDes = vec3(0.60,0.57,0.50), tundra = vec3(0.52,0.57,0.47);
-  vec3 taiga = vec3(0.10,0.31,0.21), temp = vec3(0.19,0.52,0.17), grass = vec3(0.50,0.68,0.24), sav = vec3(0.62,0.66,0.22), rain = vec3(0.02,0.38,0.12);
   vec3 bare = mix(mix(coldDes, tundra, sst(250.0, 650.0, Pm)), hotDes, sst(6.0, 22.0, T)*(1.0-0.45*sst(300.0,900.0,Pm)));
-  vec3 g = mix(taiga, temp, sst(1.0, 11.0, T));
-  g = mix(g, grass, (1.0-sst(450.0, 1000.0, Pm))*sst(2.0, 9.0, T));
-  g = mix(g, sav, sst(17.0, 23.0, T)*(1.0-sst(1100.0, 1800.0, Pm)));
-  g = mix(g, rain, sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));
-  vec3 c = mix(bare, g, pow(clamp(veg,0.0,1.0), 0.75));
-  c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*veg));
-  return mix(c, vec3(0.80,0.84,0.89), snowc);   // snow: soft blue-grey so clouds stay the brightest thing
+  vec3 forest = mix(vec3(0.10,0.31,0.21), vec3(0.19,0.52,0.17), sst(1.0, 11.0, T));                   // taiga → broadleaf
+  forest = mix(forest, vec3(0.02,0.38,0.12), sst(20.0, 25.0, T)*sst(1300.0, 2300.0, Pm));            // jungle
+  float decid = sst(-3.0, 4.0, T)*(1.0 - sst(13.0, 19.0, T));                                       // temperate broadleaf drops its leaves
+  forest = mix(forest, vec3(0.50,0.36,0.18), 0.65*decid*(1.0 - leaf));                               // autumn and bare winter woods
+  vec3 grassG = mix(vec3(0.42,0.56,0.32), vec3(0.50,0.68,0.24), sst(-2.0, 10.0, T));                   // steppe / prairie
+  grassG = mix(grassG, vec3(0.62,0.66,0.22), sst(17.0, 23.0, T));                                      // savanna
+  vec3 grassC = mix(vec3(0.70,0.62,0.38), grassG, leaf);                                               // dry or wintering grass browns
+  float cover = clamp(tr + 0.75*gr, 0.0, 1.0), fsh = tr/max(tr + 0.75*gr, 1e-3);
+  vec3 c = mix(bare, mix(grassC, forest, fsh), pow(cover, 0.7));
+  c = mix(c, vec3(0.16,0.13,0.11), 0.8*sst(0.25, 0.85, burn));                                        // burn scar
+  c = mix(c, vec3(0.50,0.46,0.42), sst(2300.0, 4300.0, elev)*(1.0-0.35*cover));
+  c = mix(c, vec3(0.80,0.84,0.89), snowc);
+  return mix(c, vec3(1.0,0.42,0.08), 0.9*sst(0.9, 0.99, burn)*(1.0-snowc));     // burning this month                               // active fire
 }
 void main(){
   ivec2 fc = ivec2(gl_FragCoord.xy); int idx = fc.y*(uMask+1) + fc.x;
@@ -1450,15 +1561,15 @@ void main(){
   ivec4 nb = texelFetch(tNbr, fc, 0);
   ivec2 u0 = cuv(nb.x), u1 = cuv(nb.y), u2 = cuv(nb.z);
   vec4 P = texelFetch(tPos, fc, 0); float elev = P.w; bool land = elev > 0.0;
-  vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0);
+  vec4 A = texelFetch(tA, fc, 0), S = texelFetch(tS, fc, 0), E = texelFetch(tE, fc, 0), V = texelFetch(tV, fc, 0);
   float RH = clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2);
   float cf = max(1.0-exp(-S.y/0.03), 0.65*sst(0.72, 1.0, RH));
   float snowc = land ? max(sst(2.0, 40.0, S.w), (abs(P.z) > 0.966 || (abs(P.z) > 0.9 && elev > 150.0)) ? 1.0 : 0.0) : 0.0;
   vec3 col;
-  if(uMode == 0) col = land ? landCol(E.x, E.y, E.z, elev, snowc) : oceanCol(elev, S.x, S.w);
+  if(uMode == 0) col = land ? bioCol(E.x, E.y, V, elev, snowc) : oceanCol(elev, S.x, S.w);
   else if(uMode == 8){
     // ocean view: sea-surface temperature, ice on top; land muted so the currents stand out
-    if(land) col = mix(landCol(E.x, E.y, E.z, elev, snowc), vec3(0.32), 0.55)*0.62;
+    if(land) col = mix(bioCol(E.x, E.y, V, elev, snowc), vec3(0.32), 0.55)*0.62;
     else if(uOV > 0.5){            // vertical motion: purple sinks, green wells up
       float w = texelFetch(tOm, fc, 0).w;
       col = pal5(vec3(0.62,0.25,0.95), vec3(0.36,0.20,0.62), vec3(0.10,0.13,0.22), vec3(0.10,0.55,0.62), vec3(0.35,0.98,0.62), 0.5 + 0.5*sign(w)*sqrt(min(abs(w)/2.5, 1.0)));   // square-root scale: gentle gyre motion still shows
@@ -1566,6 +1677,30 @@ void main(){
     col = mix(col, vec3(0.03, 0.04, 0.08), line*(0.55 + 0.25*heavy));
   }
   o = vec4(col, 1.0);
+}`;
+
+/* ── rivers: one ribbon per stretch (cell centre → shared edge → downstream centre), width from the water it carries ── */
+const GLSL_RIVER_VS = GLSL_HEAD + `
+bool behind(vec3 p, vec3 e, float r){ float d = length(e); return acos(clamp(dot(p, e)/d, -1.0, 1.0)) > acos(min(1.0/d, 1.0)) + acos(1.0/r) + 0.035; }
+uniform mat4 uVP; uniform vec3 uCam; uniform float uStepR, uCell, uPxScale, uPx, uThr;
+in vec3 aC; in vec3 aN; in vec2 aSE; in float aL; in float aQ;
+out float vQ; out float vS;
+void main(){
+  if(aQ < uThr || behind(aC, uCam, 1.02)){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float R = 1.0 + aL*uStepR + 0.0004;
+  vec3 c = aC*R;
+  float px = length(uCam - c)*uPxScale;                       // one screen pixel in world units here
+  float w = max(uCell*min(0.16, 0.012 + 0.016*sqrt(aQ)), uPx*px);
+  vec3 t = normalize(cross(aC, aN));                           // along the stretch
+  gl_Position = uVP*vec4(normalize(c + aN*aSE.x*w + t*aSE.y*w*0.9)*R, 1.0);
+  vQ = aQ; vS = aSE.x;
+}`;
+const GLSL_RIVER_FS = GLSL_HEAD + `
+uniform float uThr; in float vQ; in float vS; out vec4 o;
+void main(){
+  float a = smoothstep(uThr, uThr*2.5, vQ)*(1.0 - smoothstep(0.75, 1.0, abs(vS)));
+  vec3 col = mix(vec3(0.30, 0.55, 0.80), vec3(0.10, 0.33, 0.66), smoothstep(2.0, 40.0, vQ));
+  o = vec4(col*a, a);
 }`;
 
 /* ── cliffs (instanced, one quad per (cell, edge) where the neighbour is lower) ── */
@@ -1949,7 +2084,7 @@ function genTerrain(mesh, seed, landFrac) {
   for (let i = 0; i < samp.length; i++) samp[i] = val[(r() * N) | 0];
   samp.sort(); const thr = samp[Math.floor((1 - landFrac) * samp.length)];
   let vmax = -9; for (let i = 0; i < N; i += 7) vmax = Math.max(vmax, val[i]);
-  const elev = new Float32Array(N), lvl = new Uint8Array(N);
+  const elev = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const v = val[i] - thr; let e;
     if (v <= 0) e = -Math.min(5800, 40 + Math.pow(-v * 2.4, 1.15) * 5200);
@@ -1958,11 +2093,51 @@ function genTerrain(mesh, seed, landFrac) {
       e = 30 + 700 * interior + 4900 * mtn + 260 * det[i] * (.4 + interior);
       e = Math.max(20, e);
     }
-    elev[i] = e; lvl[i] = levelOf(e);
+    elev[i] = e;
   }
-  const walls = []; const nb = mesh.nbr;
-  for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nb[i*3+k]] < l) walls.push(i, k); }
-  return { elev, lvl, walls: new Int32Array(walls) };
+  return finishTerrain(mesh, elev, seed, 'classic');
+}
+
+/* ───────────── Rivers, erosion and lakes (shared by every generator) ─────────────
+   1. Priority flood from the sea inland: every land cell gets a downstream neighbour, so all rain finds the sea.
+   2. Deep closed basins (that would have to fill hundreds of metres before spilling) become lakes.
+   3. Stream-power erosion: the more land drains through a cell, the harder its river cuts toward the next cell
+      downstream — big rivers carve valleys through ranges and plateaus while the peaks between them survive. */
+function finishTerrain(mesh, elev0, seed, kind, opt = {}) {
+  const { N, nbr } = mesh, elev = Float32Array.from(elev0);
+  const key = new Float32Array(N), hp = new Int32Array(N + 1); let hn = 0;   // binary min-heap of cells keyed by filled height
+  const push = i => { let c = hn++; hp[c] = i; while (c > 0) { const pa = (c - 1) >> 1; if (key[hp[pa]] <= key[i]) break; hp[c] = hp[pa]; c = pa; } hp[c] = i; };
+  const pop = () => { const top = hp[0], last = hp[--hn]; let c = 0; for (;;) { let l = 2 * c + 1; if (l >= hn) break; if (l + 1 < hn && key[hp[l + 1]] < key[hp[l]]) l++; if (key[hp[l]] >= key[last]) break; hp[c] = hp[l]; c = l; } hp[c] = last; return top; };
+  const filled = Float32Array.from(elev), down = new Int32Array(N).fill(-1), done = new Uint8Array(N), order = []; let low = -1;
+  for (let i = 0; i < N; i++) {
+    if (elev[i] > 0) { if (low < 0 || elev[i] < elev[low]) low = i; continue; }
+    done[i] = 1; let coast = false; for (let k = 0; k < 3; k++) if (elev[nbr[i*3+k]] > 0) coast = true;
+    if (coast) { key[i] = 0; push(i); }
+  }
+  if (!hn && low >= 0) { done[low] = 1; key[low] = elev[low]; push(low); order.push(low); }   // no sea at all: drain to the lowest point
+  while (hn) {
+    const i = pop();
+    for (let k = 0; k < 3; k++) { const j = nbr[i*3+k]; if (done[j]) continue; done[j] = 1; filled[j] = Math.max(elev[j], filled[i] + 1); down[j] = i; key[j] = filled[j]; push(j); order.push(j); }
+  }
+  // flow accumulation in cells (upstream first = reverse flood order)
+  const A = new Float32Array(N); for (const i of order) A[i] = 1;
+  for (let q = order.length - 1; q >= 0; q--) { const i = order[q], j = down[i]; if (j >= 0) A[j] += A[i]; }
+  // lakes: deep, low closed basins (capped so a world never floods)
+  let land = 0; for (let i = 0; i < N; i++) if (elev[i] > 0) land++;
+  const cand = []; for (const i of order) { const d = filled[i] - elev[i]; if (d > (opt.lakeD || 320) && elev[i] < 1600) cand.push(i); }
+  cand.sort((a, b) => (filled[b] - elev[b]) - (filled[a] - elev[a]));
+  const lake = new Uint8Array(N), maxLake = Math.round(land * (opt.lakes || 0.012));
+  for (let q = 0; q < cand.length && q < maxLake; q++) lake[cand[q]] = 1;
+  // stream-power erosion on the filled surface (downstream cells first, so each cut sees its outlet's new height)
+  const h = filled, Ke = (opt.erode || 0.014) * Math.pow(N / 20480, -0.25);
+  for (let pass = 0; pass < 3; pass++) for (const i of order) {
+    const j = down[i]; const hj = j >= 0 && elev[j] > 0 ? h[j] : 0, F = Ke * Math.sqrt(A[i]);
+    h[i] = Math.max(hj + 1, (h[i] + F * hj) / (1 + F));
+  }
+  for (const i of order) elev[i] = lake[i] ? -20 - Math.min(380, filled[i] - elev0[i]) * 0.3 : Math.min(8800, Math.max(15, h[i]));
+  const lvl = new Uint8Array(N); for (let i = 0; i < N; i++) lvl[i] = levelOf(elev[i]);
+  const walls = []; for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nbr[i*3+k]] < l) walls.push(i, k); }
+  return { elev, lvl, walls: new Int32Array(walls), down, order: Int32Array.from(order), acc: A, kind };
 }
 
 /* ───────────── Plate-tectonic terrain ─────────────
@@ -1974,14 +2149,24 @@ function genTerrain(mesh, seed, landFrac) {
      pulling apart                   → mid-ocean ridges at sea, rift valleys on land
    Uplift spreads inland from each boundary and fades with distance; hotspots add volcanic island chains. */
 const WORLD_TYPES = {
-  earth:   { name: 'Earthlike',   plates: 22, cont: 0.29, land: 0.30, hot: 5,  noise: 0.34 },
-  pangaea: { name: 'Supercontinent', plates: 16, cont: 0.31, land: 0.32, hot: 3, noise: 0.30, grow: true },
-  islands: { name: 'Archipelago', plates: 24, cont: 0.07, land: 0.13, hot: 14, noise: 0.42, arcs: 1.8 },
-  ocean:   { name: 'Water world', plates: 18, cont: 0.0,  land: 0.05, hot: 16, noise: 0.36, arcs: 1.5 },
-  dry:     { name: 'Dry world',   plates: 14, cont: 0.60, land: 0.62, hot: 2,  noise: 0.30 },
+  earth:     { name: 'Earthlike',       plates: 22, cont: 0.29, land: 0.30, hot: 5,  noise: 0.34 },
+  pangaea:   { name: 'Supercontinent',  plates: 16, cont: 0.31, land: 0.32, hot: 3,  noise: 0.30, grow: 1 },
+  twins:     { name: 'Twin continents', plates: 20, cont: 0.30, land: 0.31, hot: 4,  noise: 0.32, grow: 2 },
+  shattered: { name: 'Many continents', plates: 38, cont: 0.30, land: 0.30, hot: 6,  noise: 0.40, mtnK: 0.85 },
+  islands:   { name: 'Archipelago',     plates: 24, cont: 0.07, land: 0.13, hot: 14, noise: 0.42, arcs: 1.8 },
+  ocean:     { name: 'Water world',     plates: 18, cont: 0.0,  land: 0.05, hot: 16, noise: 0.36, arcs: 1.5 },
+  volcanic:  { name: 'Volcanic',        plates: 30, cont: 0.12, land: 0.20, hot: 30, noise: 0.36, arcs: 1.9, spdK: 1.3 },
+  alpine:    { name: 'Mountain world',  plates: 26, cont: 0.44, land: 0.40, hot: 4,  noise: 0.30, mtnK: 1.7, spdK: 1.5 },
+  polar:     { name: 'Polar lands',     plates: 22, cont: 0.30, land: 0.30, hot: 4,  noise: 0.34, lat: a => 3 * sstep(0.42, 0.75, a) * (1 - 0.7 * sstep(0.9, 1, a)) },
+  belt:      { name: 'Tropical belt',   plates: 22, cont: 0.30, land: 0.30, hot: 4,  noise: 0.34, lat: a => 3 * (1 - sstep(0.18, 0.45, a)) },
+  dry:       { name: 'Dry world',       plates: 14, cont: 0.60, land: 0.62, hot: 2,  noise: 0.30 },
 };
+const RANDOM_POOL = ['earth', 'earth', 'pangaea', 'twins', 'shattered', 'islands', 'ocean', 'volcanic', 'alpine', 'polar', 'belt', 'dry', 'classic'];
+function resolveWorldType(type, seed) { return type === 'random' ? RANDOM_POOL[Math.floor(mulberry32(seed * 3 + 1)() * RANDOM_POOL.length)] : type; }
 function genTerrainPlates(mesh, seed, type) {
-  const T = WORLD_TYPES[type] || WORLD_TYPES.earth;
+  // every world of a type differs a little: plate count, land share, hotspots and roughness are jittered by the seed
+  const B = WORLD_TYPES[type] || WORLD_TYPES.earth, J = mulberry32(seed * 13 + 5), jit = (v, r) => v * (1 + r * (2 * J() - 1));
+  const T = Object.assign({}, B, { plates: Math.max(8, Math.round(jit(B.plates, 0.2))), cont: jit(B.cont, 0.15), land: Math.min(0.7, jit(B.land, 0.15)), hot: Math.round(jit(B.hot, 0.4)), noise: jit(B.noise, 0.15) });
   const { N, pos, nbr } = mesh, rnd = mulberry32(seed * 31 + 7), nz = makeNoise(seed + 101), nz2 = makeNoise(seed * 5 + 3);
   const cellAng = Math.sqrt(4 * Math.PI / N);                       // typical cell spacing in radians
   const unitRnd = () => { let x, y, z, l; do { x = rnd() * 2 - 1; y = rnd() * 2 - 1; z = rnd() * 2 - 1; l = x * x + y * y + z * z; } while (l > 1 || l < 0.01); l = Math.sqrt(l); return [x / l, y / l, z / l]; };
@@ -2003,18 +2188,23 @@ function genTerrainPlates(mesh, seed, type) {
   for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) { const j = nbr[i*3+k]; if (plate[j] !== plate[i]) adj[plate[i]].add(plate[j]); }
   // 2. which plates carry continents
   const cont = new Uint8Array(P); let ca = 0;
-  if (T.grow) {                                     // one contiguous supercontinent: grow across plate borders
-    let k = (rnd() * P) | 0; cont[k] = 1; ca = area[k];
-    while (ca / tot < T.cont) {
-      const front = []; for (let a = 0; a < P; a++) if (cont[a]) for (const b of adj[a]) if (!cont[b]) front.push(b);
-      if (!front.length) break; const b = front[(rnd() * front.length) | 0]; cont[b] = 1; ca += area[b];
+  const pz = new Float64Array(P); for (let i = 0; i < N; i++) pz[plate[i]] += pos[i*3+2] * mesh.area[i]; for (let k = 0; k < P; k++) pz[k] /= area[k] || 1;   // plate centre latitude (sine)
+  if (T.grow) {                                     // one (or two) contiguous landmasses grown across plate borders
+    const own = new Int8Array(P).fill(-1), seeds = [(rnd() * P) | 0];
+    if (T.grow > 1) { let far = 0, fd = 9; for (let k = 0; k < P; k++) { const d = C[k][0] * C[seeds[0]][0] + C[k][1] * C[seeds[0]][1] + C[k][2] * C[seeds[0]][2]; if (d < fd) { fd = d; far = k; } } seeds.push(far); }
+    const cA = seeds.map((k, g) => { own[k] = g; cont[k] = 1; ca += area[k]; return area[k]; });
+    for (let guard = 0; ca / tot < T.cont && guard < 400; guard++) {
+      const g = cA.indexOf(Math.min(...cA)), front = [];
+      for (let a = 0; a < P; a++) if (own[a] === g) for (const b of adj[a]) if (own[b] < 0 && ![...adj[b]].some(x => own[x] >= 0 && own[x] !== g)) front.push(b);   // never touch the other landmass
+      if (!front.length) { cA[g] = 9; if (cA.every(v => v === 9)) break; continue; }
+      const b = front[(rnd() * front.length) | 0]; own[b] = g; cont[b] = 1; ca += area[b]; cA[g] += area[b];
     }
   } else {
-    const order = [...Array(P).keys()].sort(() => rnd() - 0.5);
-    for (const k of order) { if (ca / tot >= T.cont) break; if (ca / tot + area[k] / tot > T.cont * 1.6 && ca > 0) continue; cont[k] = 1; ca += area[k]; }
+    const sc = [...Array(P).keys()].map(k => [k, rnd() + (T.lat ? T.lat(Math.abs(pz[k])) : 0)]).sort((a, b) => b[1] - a[1]);
+    for (const [k] of sc) { if (ca / tot >= T.cont) break; if (ca / tot + area[k] / tot > T.cont * 1.6 && ca > 0) continue; cont[k] = 1; ca += area[k]; }
   }
   // 3. plate motion: rotation about a random Euler pole
-  const pole = [], spd = []; for (let k = 0; k < P; k++) { pole.push(unitRnd()); spd.push(0.4 + rnd()); }
+  const pole = [], spd = []; for (let k = 0; k < P; k++) { pole.push(unitRnd()); spd.push((0.4 + rnd()) * (T.spdK || 1)); }
   const vel = (k, x, y, z) => { const a = pole[k], s = spd[k]; return [(a[1] * z - a[2] * y) * s, (a[2] * x - a[0] * z) * s, (a[0] * y - a[1] * x) * s]; };
   // 4. boundary forcing per cell: mountains (+), trenches (−), arcs, ridges, rifts
   const upl = new Float32Array(N), sea = new Float32Array(N), src = [];
@@ -2035,7 +2225,7 @@ function genTerrainPlates(mesh, seed, type) {
         else bs = Math.max(bs, -0.55 * conv);                                         // mid-ocean ridge
       }
     }
-    if (edge) { upl[i] = bu; sea[i] = bs; src.push(i); }
+    if (edge) { upl[i] = bu * (bu > 0 ? (T.mtnK || 1) : 1); sea[i] = bs; src.push(i); }
   }
   // spread boundary effects inland (breadth-first, fading with distance)
   const dist = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1);
@@ -2064,7 +2254,7 @@ function genTerrainPlates(mesh, seed, type) {
     isl[i] = hs;
     const n1 = nz.fbm(x * 1.6 + 7, y * 1.6, z * 1.6, 6, 2.05, .52);
     const edge = 4 * cf[i] * (1 - cf[i]);           // ragged coasts where plates blend, calmer interiors (fewer stray lakes)
-    val[i] = 0.95 * cf[i] + T.noise * n1 * (0.55 + 0.9 * edge) + 0.55 * Math.max(mtn[i], 0) + 0.25 * Math.min(mtn[i], 0) + 0.6 * hs + 0.25 * Math.max(0, mtn[i]) * (1 - cf[i]);
+    val[i] = (T.lat ? 0.12 * T.lat(Math.abs(z)) : 0) + 0.95 * cf[i] + T.noise * n1 * (0.55 + 0.9 * edge) + 0.55 * Math.max(mtn[i], 0) + 0.25 * Math.min(mtn[i], 0) + 0.6 * hs + 0.25 * Math.max(0, mtn[i]) * (1 - cf[i]);
     ridge[i] = 1 - Math.abs(nz2.fbm(x * 2.6, y * 2.6, z * 2.6, 4, 2.1, .5));
     det[i] = nz2.fbm(x * 9, y * 9, z * 9, 3, 2.2, .5);
   }
@@ -2072,13 +2262,15 @@ function genTerrainPlates(mesh, seed, type) {
   const samp = new Float32Array(Math.min(40000, N * 2)), r = mulberry32(seed ^ 0x51ab);
   for (let i = 0; i < samp.length; i++) samp[i] = val[(r() * N) | 0];
   samp.sort(); const thr = samp[Math.floor((1 - T.land) * samp.length)];
-  const elev = new Float32Array(N), lvl = new Uint8Array(N);
+  const elev = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const v = val[i] - thr; let e;
     if (v <= 0) {
       e = -Math.min(5600, 60 + Math.pow(-v * 2.2, 1.1) * 4800);
       e += 2200 * Math.max(deep[i], 0);                 // mid-ocean ridges stand up from the abyss
       e += 3800 * Math.min(deep[i], 0);                 // trenches plunge
+      const shelf = sstep(0.5, 0.85, cf[i]) * (1 - sstep(0.0, 0.25, -v));   // drowned continental crust: shallow shelves fringe the continents
+      e = e + (Math.max(e, -70 - 160 * sstep(0.0, 0.25, -v)) - e) * shelf;
       e = Math.max(-9000, Math.min(-25, e));
     } else {
       const interior = sstep(0, .45, v), m = Math.max(mtn[i], 0) * (0.6 + 0.6 * Math.pow(ridge[i], 2));
@@ -2087,10 +2279,9 @@ function genTerrainPlates(mesh, seed, type) {
       e = 30 + 650 * interior + 6200 * Math.min(1.2, m) + 1700 * old + 900 * plat + 1500 * isl[i] * sstep(0, .2, v) + 240 * det[i] * (.4 + interior) + 400 * Math.min(mtn[i], 0);
       e = Math.min(8800, Math.max(15, e));
     }
-    elev[i] = e; lvl[i] = levelOf(e);
+    elev[i] = e;
   }
-  const walls = []; for (let i = 0; i < N; i++) { const l = lvl[i]; if (l === 0) continue; for (let k = 0; k < 3; k++) if (lvl[nbr[i*3+k]] < l) walls.push(i, k); }
-  return { elev, lvl, walls: new Int32Array(walls) };
+  return finishTerrain(mesh, elev, seed, type, { lakes: T.cont > 0.4 ? 0.02 : 0.012 });
 }
 
 /* ───────────── World generation: mesh + terrain + lat/lon → cell lookup map (runs in a Web Worker) ───────────── */
@@ -2130,7 +2321,8 @@ function buildWorld(L, seed, progress, type) {
   progress && progress('mesh', 0.0);
   const mesh = buildMesh(L);
   progress && progress('terrain', 0.2);
-  const terr = (!type || type === 'classic') ? genTerrain(mesh, seed, 0.31) : genTerrainPlates(mesh, seed, type);
+  const kind = resolveWorldType(type || 'earth', seed);
+  const terr = kind === 'classic' ? genTerrain(mesh, seed, 0.31) : genTerrainPlates(mesh, seed, kind);
   progress && progress('index', 0.85);
   const IW = L >= 8 ? 2048 : 1024, IH = IW >> 1;
   const idx = buildIndexMap(mesh, IW, IH);
@@ -2229,7 +2421,7 @@ class Sim {
     this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
     const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
     this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
-    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 1, oHe: 25, oRe: 3e-5, upw: 0.06, aeDays: 40, iceB: 0.0018, iceL: 0.008, seaW: 0 };
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 1, oHe: 25, oRe: 3e-5, upw: 0.06, aeDays: 40, fire: 1, iceB: 0.0018, iceL: 0.008, seaW: 0, seaMix: 30, iceEdge: 20 };
     this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
     this._upload();
     this._programs();
@@ -2250,7 +2442,7 @@ class Sim {
     this.tPos = mkTex(gl, W, H, 'f32', pos); this.tG0 = mkTex(gl, W, H, 'f32', g0); this.tG1 = mkTex(gl, W, H, 'f32', g1);
     this.tNbr = mkTex(gl, W, H, 'i32', nbr); this.tCV = mkTex(gl, W, H, 'i32', cv); this.tVP = mkTex(gl, WV, HV, 'f32', vp);
     const T = () => mkTex(gl, W, H, 'f32');
-    this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
+    this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()]; this.V = [T(), T()];   // V: living biomes (trees, grass, burn, leaf-out)
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
     this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];
     this.Om = [T(), T()]; this.fOm = [mkFBO(gl, [this.Om[0]]), mkFBO(gl, [this.Om[1]])]; this.om = 0;
@@ -2258,7 +2450,7 @@ class Sim {
     this.tPick = mkTex(gl, 8, 1, 'f32'); this.fPick = mkFBO(gl, [this.tPick]); this.pickBuf = new Float32Array(32);
     this.Ae = [T(), T()]; this.fAe = [mkFBO(gl, [this.Ae[0]]), mkFBO(gl, [this.Ae[1]])]; this.ae = 0; this.volc = null;   // volcanic aerosol optical depth   // smoothed current   // ocean: O[0] is current; O[1] is scratch
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
-    this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
+    this.fInitE = [mkFBO(gl, [this.E[0], this.V[0]]), mkFBO(gl, [this.E[1], this.V[1]])];
     this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
     this.fP2 = [mkFBO(gl, [this.B[1], this.C[1]]), mkFBO(gl, [this.B[0], this.C[0]])];
     this.fD3 = mkFBO(gl, [this.D3]); this.fD1 = mkFBO(gl, [this.D1]); this.fD2 = mkFBO(gl, [this.D2]);
@@ -2309,7 +2501,7 @@ class Sim {
   // save / resume: the full prognostic state as plain arrays
   snapshot() {
     const c = this.cur, rd = t => this.readTex(t);
-    return { tex: { A: rd(this.A[c]), B: rd(this.B[c]), C: rd(this.C[c]), S: rd(this.S[c]), E: rd(this.E[this.ce]), O: rd(this.O[0]), Om: rd(this.Om[this.om]), Ae: rd(this.Ae[this.ae]), St: this.readSmall(this.tSt[this.cs], 2, 2) },
+    return { tex: { A: rd(this.A[c]), B: rd(this.B[c]), C: rd(this.C[c]), S: rd(this.S[c]), E: rd(this.E[this.ce]), V: rd(this.V[this.ce]), O: rd(this.O[0]), Om: rd(this.Om[this.om]), Ae: rd(this.Ae[this.ae]), St: this.readSmall(this.tSt[this.cs], 2, 2) },
       sc: { days: this.days, steps: this.steps, simSec: this.simSec, climAccum: this.climAccum, volc: this.volc, aeLive: this.aeLive, stT: this.stT, startPhase: this.opt.startPhase, yearDays: this.opt.yearDays, W: this.W, H: this.H } };
   }
   readSmall(tex, w, h) { const gl = this.gl, f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); const o = new Float32Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, o); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); return o; }
@@ -2317,6 +2509,8 @@ class Sim {
     const gl = this.gl, { tex, sc } = snap; if (sc.W !== this.W || sc.H !== this.H) throw new Error('save is from a different grid');
     const up = (t, d, w = this.W, h = this.H) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, d); };
     this.cur = 0; this.ce = 0; this.om = 0; this.ae = 0; this.cs = 0;
+    if (!tex.V) this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });   // older save: biomes start from the climate
+    else up(this.V[0], tex.V);
     up(this.A[0], tex.A); up(this.B[0], tex.B); up(this.C[0], tex.C); up(this.S[0], tex.S); up(this.E[0], tex.E); up(this.O[0], tex.O); up(this.Om[0], tex.Om); up(this.Ae[0], tex.Ae); up(this.tSt[0], tex.St, 2, 2);
     Object.assign(this, { steps: sc.steps, simSec: sc.simSec, climAccum: sc.climAccum, volc: sc.volc, aeLive: sc.aeLive, stT: sc.stT });
     this.opt.startPhase = sc.startPhase; this.opt.yearDays = sc.yearDays; this.diag();
@@ -2356,7 +2550,7 @@ class Sim {
   get days() { return this.simSec / 86400; }
   reset(startPhase) {
     if (startPhase !== undefined) this.opt.startPhase = startPhase;
-    this.simSec = 0; this.steps = 0; this.cur = 0; this.ce = 0; this.climAccum = 0;
+    this.simSec = 0; this.steps = 0; this.cur = 0; this.ce = 0; this.climAccum = 0; this.bioAcc = 0;
     const rng = mulberry32(this.opt.seed * 977 + 5), waves = [];
     for (let i = 0; i < 8; i++) {
       let x = rng() * 2 - 1, y = rng() * 2 - 1, z = rng() * 2 - 1; const l = Math.hypot(x, y, z) || 1, k = 6 + rng() * 7;
@@ -2378,7 +2572,7 @@ class Sim {
     if (this.aeLive && !this.volc && this.simSec > this.aeLive) { this.aeLive = 0; for (const f of this.fAe) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); } }
     if (this.aeLive) { const v = this.volc, m = 1 - this.ae;     // volcanic veil (P.aeDays e-folding: a third of this 120-day year ≈ Pinatubo's ~1 yr)
       this.pass(this.pAe, this.fAe[m], { tAe: this.Ae[this.ae], tPos: this.tPos, tC: this.C[c], tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, uDt: this.dt, uDecay: 1 / (P.aeDays * 86400), uVolc: v ? [v[0], v[1], v[2], v[3] * this.dt / 3600] : [0, 0, 1, 0] }); this.ae = m; }
-    this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, uGHK: this.ghk, uIceF: Math.min(3, Math.max(1, Math.sqrt(365 / this.opt.yearDays))), uIceB: P.iceB, uIceL: P.iceL, uSeaW: P.seaW, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, uGHK: this.ghk, uIceF: Math.min(3, Math.max(1, Math.sqrt(365 / this.opt.yearDays))), uIceB: P.iceB, uIceL: P.iceL, uSeaW: P.seaW, uSeaMix: 1 / (P.seaMix * 86400), uIceEdge: 1 / (P.iceEdge * 86400), tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
@@ -2389,7 +2583,9 @@ class Sim {
   climate() {
     const ce = this.ce, ne = 1 - ce, c = this.cur;
     const tau = this.opt.yearDays * 0.5 * 86400;
-    this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], tCiv: this.tCiv, uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
+    this.bioAcc = (this.bioAcc || 0) + this.climAccum;
+    const bio = this.bioAcc >= this.opt.yearDays / 12 * 86400, dtB = this.bioAcc; if (bio) { this.bioAcc = 0; this.bioN = (this.bioN || 0) + 1; }
+    this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], tCiv: this.tCiv, tV: this.V[ce], tNbr: this.tNbr, uSeed: Math.random() * 1000, uFire: this.par.fire, uBio: bio ? 1 : 0, uDtB: dtB, uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
     this.ce = ne; this.climAccum = 0;
   }
   diag() {
@@ -2468,9 +2664,9 @@ class Renderer {
     this.progs = {};
     const mk = (n, vs, fs) => (this.progs[n] = new Prog(gl, vs, fs, n));
     mk('color', GLSL_FS_VERT, GLSL_COLOR); mk('planet', GLSL_PLANET_VS, GLSL_PLANET_FS); mk('wall', GLSL_WALL_VS, GLSL_WALL_FS);
-    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE); mk('stn', GLSL_FS_VERT, GLSL_STATION);
-    this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray();
-    this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true };
+    mk('shell', GLSL_SHELL_VS, GLSL_SHELL_FS); mk('pupd', GLSL_FS_VERT, GLSL_PART_UPD); mk('pdraw', GLSL_PART_VS, GLSL_PART_FS); mk('sky', GLSL_SKY_VS, GLSL_SKY_FS); mk('samp', GLSL_FS_VERT, GLSL_SAMPLE); mk('river', GLSL_RIVER_VS, GLSL_RIVER_FS); mk('stn', GLSL_FS_VERT, GLSL_STATION);
+    this.vao = gl.createVertexArray(); this.wallVao = gl.createVertexArray(); this.rivVao = gl.createVertexArray();
+    this.opt = { mode: 0, clouds: true, fronts: false, jet: false, winds: true, lines: false, hl: false, storms: true, exag: 22, edges: true, rivers: true };
     this.frame = 0;
   }
   attach(sim, idxMap, IW, IH, walls) {
@@ -2487,6 +2683,7 @@ class Renderer {
     const loc = gl.getAttribLocation(this.progs.wall.p, 'aW'); gl.enableVertexAttribArray(loc); gl.vertexAttribIPointer(loc, 2, gl.INT, 0, 0); gl.vertexAttribDivisor(loc, 1);
     gl.bindVertexArray(null);
     this.vmask = sim.WV - 1; this.vshift = Math.log2(sim.WV) | 0;
+    this.attachRivers(sim.mesh, sim.terr);
     this.initParticles(this.partCount || 256 * 192);
   }
   initParticles(n) {
@@ -2503,7 +2700,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, m = MODES[o.mode];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fCol.f); gl.viewport(0, 0, s.W, s.H); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     this.progs.color.use().set(s.common()).set({ tPos: s.tPos, tA: s.A[c], tB: s.B[c], tC: s.C[c], tS: s.S[c], tE: s.E[s.ce], tR: s.R, tD1: s.D1, tD2: s.D2, tNbr: s.tNbr,
-      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
+      tOm: s.Ocur, tAe: s.Aer, tCiv: s.tCiv, tV: s.V[s.ce], uOV: o.ocnV ? 1 : 0, uMode: o.mode, uFld: m.fld, uCInt: o.lines ? m.ci : 0 });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   sample() {
@@ -2570,6 +2767,46 @@ class Renderer {
     const L = [eye[0]/d*0.55 - v.right[0]*0.62 + v.up[0]*0.55, eye[1]/d*0.55 - v.right[1]*0.62 + v.up[1]*0.55, eye[2]/d*0.55 - v.right[2]*0.62 + v.up[2]*0.55];
     const ll = Math.hypot(...L); this.L = L.map(x => x / ll);
   }
+  // river ribbons: built once per world; only the flow per vertex changes (as the climate moves the rain around)
+  attachRivers(m, tr) {
+    const gl = this.gl; this.nRiv = 0; if (!tr.down) return;
+    const { pos } = m, lvl = tr.lvl, cells = [], vb = [];
+    const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
+    const piece = (A, B, L, cell) => {
+      const M = unit(A[0] + B[0], A[1] + B[1], A[2] + B[2]), d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+      const n = unit(d[1] * M[2] - d[2] * M[1], d[2] * M[0] - d[0] * M[2], d[0] * M[1] - d[1] * M[0]);
+      for (const [P, s, e] of [[A, -1, -1], [A, 1, -1], [B, 1, 1], [A, -1, -1], [B, 1, 1], [B, -1, 1]]) { vb.push(P[0], P[1], P[2], n[0], n[1], n[2], s, e, L); cells.push(cell); }
+    };
+    // each cell draws its own stretch, edge to edge: in from its biggest tributary, out toward the next cell down
+    // (smoother than centre-to-centre); smaller tributaries join halfway along it
+    const C = i => [pos[i*3], pos[i*3+1], pos[i*3+2]], mid = (i, j) => unit(pos[i*3] + pos[j*3], pos[i*3+1] + pos[j*3+1], pos[i*3+2] + pos[j*3+2]);
+    const ups = new Map(); for (const i of tr.order) { const j = tr.down[i]; if (j >= 0 && tr.acc[i] >= 2 && tr.elev[i] > 0) { if (!ups.has(j)) ups.set(j, []); ups.get(j).push(i); } }
+    for (const i of tr.order) {
+      const j = tr.down[i]; if (j < 0 || tr.elev[i] <= 0 || tr.acc[i] < 2) continue;
+      const out = mid(i, j), U = (ups.get(i) || []).sort((a, b) => tr.acc[b] - tr.acc[a]);
+      const inn = U.length ? mid(U[0], i) : C(i); piece(inn, out, lvl[i], i);
+      const half = unit(inn[0] + out[0], inn[1] + out[1], inn[2] + out[2]);
+      for (let k = 1; k < U.length; k++) piece(mid(U[k], i), half, lvl[i], U[k]);
+    }
+    this.nRiv = cells.length; if (!this.nRiv) return;
+    this.rivCell = Int32Array.from(cells); this.rivQ = new Float32Array(this.nRiv); this.rivDown = tr.down; this.rivOrder = tr.order; this.rivLand = tr.elev;
+    this.rivCellAng = Math.sqrt(4 * Math.PI / m.N);
+    gl.bindVertexArray(this.rivVao);
+    const b = gl.createBuffer(); GLRES.push({ b }); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vb), gl.STATIC_DRAW);
+    const p = this.progs.river.p, at = (nm, n, off) => { const l = gl.getAttribLocation(p, nm); if (l < 0) return; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 36, off); };
+    at('aC', 3, 0); at('aN', 3, 12); at('aSE', 2, 24); at('aL', 1, 32);
+    this.rivQBuf = gl.createBuffer(); GLRES.push({ b: this.rivQBuf }); gl.bindBuffer(gl.ARRAY_BUFFER, this.rivQBuf); gl.bufferData(gl.ARRAY_BUFFER, this.rivQ, gl.DYNAMIC_DRAW);
+    const lq = gl.getAttribLocation(p, 'aQ'); if (lq >= 0) { gl.enableVertexAttribArray(lq); gl.vertexAttribPointer(lq, 1, gl.FLOAT, false, 0, 0); }
+    gl.bindVertexArray(null);
+    const ro = new Float32Array(m.N).fill(0.45); this.riverRunoff(ro);       // until the climate is known: even rain everywhere
+  }
+  // runoff per cell (in units of 1000 mm/yr over one cell) → water carried downstream → ribbon widths
+  riverRunoff(ro, frozen) {
+    if (!this.nRiv) return; const gl = this.gl, Q = Float32Array.from(ro), down = this.rivDown, ord = this.rivOrder;
+    for (let q = ord.length - 1; q >= 0; q--) { const i = ord[q], j = down[i]; if (j >= 0) Q[j] += Q[i]; }
+    for (let v = 0; v < this.nRiv; v++) { const c = this.rivCell[v]; this.rivQ[v] = frozen && frozen[c] ? 0 : Q[c]; }   // frozen over: hidden under snow and ice
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rivQBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.rivQ);
+  }
   draw() {
     const gl = this.gl, s = this.sim, c = s.cur, o = this.opt, P = this.progs, stepR = o.exag * 450 / 6.371e6;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.vw, this.vh);
@@ -2583,6 +2820,12 @@ class Renderer {
     if (this.nWalls) {
       P.wall.use().set(geo).set({ tPos: s.tPos, tVP: s.tVP, tCV: s.tCV, tNbr: s.tNbr, tCol: this.tCol });
       gl.bindVertexArray(this.wallVao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.nWalls);
+    }
+    if (o.rivers && this.nRiv) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      P.river.use().set({ uVP: this.VP, uCam: this.eye, uStepR: stepR, uCell: this.rivCellAng, uPxScale: 2 * Math.tan(this.fov / 2) / this.vh, uPx: 1.1 * (this.dpr || 1), uThr: 1.6 });
+      gl.bindVertexArray(this.rivVao); gl.drawArrays(gl.TRIANGLES, 0, this.nRiv);
+      gl.disable(gl.BLEND); gl.depthMask(true);
     }
     // starfield after the planet, at the far plane: the depth test skips every pixel the globe already covers
     gl.depthMask(false); P.sky.use().set(sky).set({ uPass: 0 }); gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -2631,7 +2874,7 @@ class Renderer {
     probe: null, maxSteps: 3, acc: 0, fps: 60, simRate: 0, daysAtMark: 0, tMark: 0, partDensity: 1, rscale: 1,
   };
   const rend = S.rend = new Renderer(gl, canvas);
-  const WNAME = { earth: 'Earthlike', pangaea: 'Supercontinent', islands: 'Archipelago', ocean: 'Water world', dry: 'Dry world', classic: 'Classic' };
+  const WNAME = { earth: 'Earthlike', pangaea: 'Supercontinent', twins: 'Twin continents', shattered: 'Many continents', islands: 'Archipelago', ocean: 'Water world', volcanic: 'Volcanic', alpine: 'Mountain world', polar: 'Polar lands', belt: 'Tropical belt', dry: 'Dry world', classic: 'Classic', random: 'Surprise' };
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], MD = [31,28,31,30,31,30,31,31,30,31,30,31];
   const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : Math.round(n / 1000) + 'K';
 
@@ -2663,7 +2906,7 @@ class Renderer {
     if (save) { S.seed = save.seed; S.wtype = save.wtype; S.yearDays = save.yearDays; syncWorld(); $('#seg-y').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === S.yearDays)); }
     $('#skip').style.display = 'none';
     bootShow('Raising continents…', 0.02);
-    const labels = { mesh: 'Tiling the sphere…', terrain: S.wtype === 'classic' ? 'Raising continents…' : 'Drifting tectonic plates…', index: 'Indexing cells…', done: 'Uploading…' };
+    const labels = { mesh: 'Tiling the sphere…', terrain: S.wtype === 'classic' ? 'Raising continents…' : 'Drifting plates, carving rivers…', index: 'Indexing cells…', done: 'Uploading…' };
     let world;
     try { world = await buildWorldAsync(S.L, S.seed, (st, f) => bootShow(labels[st] || st, f * 0.45), S.wtype); }
     catch (e) { return fatal('World generation failed: ' + e.message); }
@@ -2675,7 +2918,7 @@ class Renderer {
       rend.attach(S.sim, world.idx, world.IW, world.IH, world.terr.walls);
       rend.partCount = Math.round(256 * 128 * S.partDensity); rend.initParticles(rend.partCount);
     } catch (e) { console.error(e); return fatal('GPU setup failed: ' + e.message); }
-    $('#sub').textContent = (WNAME[S.wtype] || 'World') + ' · ' + world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
+    $('#sub').textContent = (S.wtype === 'random' ? '🎲 ' : '') + (WNAME[world.terr.kind] || WNAME[S.wtype] || 'World') + ' · ' + world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
     if (save) {
       S.hinted = true; await warmup(0, true);
       try { applySave(save); const ct = clockText(); toast('Welcome back — your planet carried on from ' + ct.date + ', ' + ct.sub.split(' · ').slice(0, 2).join(' · '), 6000); return; }
@@ -2765,8 +3008,16 @@ class Renderer {
     const ix = Math.min(S.world.IW - 1, Math.floor((lon / (2 * Math.PI) + .5) * S.world.IW)), iy = Math.min(S.world.IH - 1, Math.floor((lat / Math.PI + .5) * S.world.IH));
     S.probe = { cell: S.world.idx[(iy * S.world.IW + ix) * 4] | 0 }; showProbe();
   }
-  function biomeName(land, T, P, veg, elev, snowc, ice) {
-    if (!land) return ice > 0.5 ? 'Sea ice' : (elev < -3500 ? 'Deep ocean' : 'Ocean');
+  function biomeName(land, T, P, veg, elev, snowc, ice, tr, gr, lake) {
+    if (!land) return lake ? (ice > 0.5 ? 'Frozen lake' : 'Lake') : ice > 0.5 ? 'Sea ice' : (elev < -3500 ? 'Deep ocean' : 'Ocean');
+    if (tr !== undefined && snowc <= 0.55) {                 // from the living vegetation
+      const C = T - 273.15, cov = tr + 0.75 * gr;
+      if (cov < 0.1) return C > 9 ? 'Hot desert' : (C < -2 ? 'Polar desert' : 'Cold desert');
+      if (tr > 0.4) return C < 3 ? 'Boreal forest' : C < 18 ? 'Temperate forest' : P > 1700 ? 'Rainforest' : 'Dry tropical forest';
+      if (C < -3) return 'Tundra';
+      if (C < 17) return gr > 0.5 ? (P < 500 ? 'Steppe' : 'Prairie') : (tr > 0.15 ? 'Woodland' : 'Scrub');
+      return tr > 0.12 ? 'Savanna' : (gr > 0.4 ? 'Tropical grassland' : 'Scrubland');
+    }
     if (snowc > 0.55) return 'Ice & snow'; const C = T - 273.15;
     if (veg < 0.1) return C > 9 ? 'Hot desert' : (C < -2 ? 'Polar desert' : 'Cold desert');
     if (C < -4) return 'Tundra'; if (C < 4) return 'Boreal forest';
@@ -2785,7 +3036,7 @@ class Renderer {
     const slp = 1013.25 * Math.exp(A[2]), ps1 = 800 * Math.exp(A[2]);
     const es = 6.112 * Math.exp(17.67 * (A[0] - 273.15) / (A[0] - 29.65)), qs = 622 * es / Math.max(ps1 - 0.378 * es, 1), rh = Math.min(120, 100 * A[3] / qs);
     const snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35)), iceM = land ? 0 : Sg[3] / 100;
-    const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice);
+    const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice, land && VX ? VX[i*4] : undefined, land && VX ? VX[i*4+1] : 0, sim.terr.down && sim.terr.down[i] >= 0);
     const tC = k => (k - 273.15).toFixed(1) + '°C';
     $('#pb-title').textContent = name;
     $('#pb-loc').textContent = Math.abs(lat).toFixed(1) + '°' + (lat >= 0 ? 'N' : 'S') + '  ' + Math.abs(lon).toFixed(1) + '°' + (lon >= 0 ? 'E' : 'W') + '  ·  cell ' + i.toLocaleString() + '  ·  live, day ' + sim.days.toFixed(1);
@@ -2796,6 +3047,8 @@ class Renderer {
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
       ...((() => { const o = CIV && CIV.owner[i]; const c = o >= 0 ? civByID(o) : null; return c && c.alive ? [['Belongs to', ERAS[c.era][1] + ' the ' + c.name + ' (' + ERAS[c.era][0].toLowerCase() + ')']] : []; })()),
+      ...(land && VX ? [(() => { const t = Math.round(100 * VX[i*4]), g = Math.round(100 * VX[i*4+1]), b = VX[i*4+2];
+        return ['Vegetation', (t + g < 3 ? 'bare ground' : t + '% trees · ' + g + '% grass') + (b > 0.9 ? ' · 🔥 burning now' : b > 0.25 ? ' · burnt ' + Math.round(-40 * Math.log(b)) + ' days ago' : '')]; })()] : []),
       ...(land ? [] : [['Algae', Math.round(100 * algaeJS(Sg[0] - 273.15, Sg[3])) + '% productive']]),
       ...((() => { const ae = snap.Ae[0]; return ae > 0.02 ? [['Volcanic haze', 'blocks ' + Math.round(100 * (1 - Math.exp(-0.8 * ae))) + '% of the sunlight']] : []; })()),
       ...(land ? [] : [(() => { const O = snap.O, w = wind(O); return ['Ocean current', w[0] < 0.005 ? 'still' : w[0].toFixed(2) + ' m/s toward ' + cd((w[1] + 180) % 360)]; })(), (() => { const v = snap.O[3]; return ['Water moving', Math.abs(v) < 0.15 ? 'barely up or down' : (v > 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(1) + ' m/day' + (v > 0 ? ' (upwelling)' : v < -3 ? ' (deep sinking)' : ' (sinking)')]; })()]),
@@ -3067,7 +3320,7 @@ class Renderer {
 
   /* ── views (each picks its own layers) ── */
   const VIEWS = [
-    { m: 0, name: 'Earth',        on: ['clouds'] },
+    { m: 0, name: 'Earth',        on: ['clouds', 'rivers'] },
     { m: 4, name: 'Wind',         on: ['winds'] },
     { m: 1, name: 'Temperature',  on: ['fronts', 'winds', ] },
     { m: 2, name: 'Pressure',     on: ['fronts', 'winds', 'hl', ] },
@@ -3075,10 +3328,10 @@ class Renderer {
     { m: 6, name: 'Jet stream',   on: ['jet', 'winds', ] },
     { m: 7, name: 'Polar vortex', on: ['jet'], pole: true },
     { m: 8, name: 'Ocean',        on: ['winds'] },
-    { m: 9, name: 'Carbon',       on: [] },
+    { m: 9, name: 'Carbon',       on: ['rivers'] },
   ];
-  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows']];
-  const DESC = { 0: 'The living planet: vegetation, snow and sea ice follow the simulated climate. Grey ice is new; white ice is thick; blue ice is melting.',
+  const LAYERS = [['clouds', 'Clouds'], ['fronts', 'Fronts'], ['jet', 'Jet streams'], ['winds', 'Wind flow'], ['lines', 'Contours'], ['hl', 'Highs & lows'], ['rivers', 'Rivers']];
+  const DESC = { 0: 'The living planet. Forests and grasslands grow toward what the climate can carry — forests slowly, spreading from their edges — and green up and brown with the seasons. Dry, hot land catches fire (orange), leaving dark burn scars that regrow. Rivers drain the rain to the sea. Grey sea ice is new, white is thick, blue is melting.',
     1: 'Air temperature near the ground. Rain showers leave cool pools behind, and snow and sea ice keep the poles cold.',
     4: 'Wind speed near the ground. The streaks show where the air is going.',
     2: 'Sea-level pressure. Big lows (L) bring wind and rain; highs (H) bring calm, clear skies.',
@@ -3099,6 +3352,7 @@ class Renderer {
   // the layers you switch on or off are remembered per view (and kept on this device between visits)
   const PREF_KEY = 'tessera.viewLayers.v1';
   let PREFS = {}; try { PREFS = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { PREFS = {}; }
+  if (!PREFS.rv) { PREFS.rv = 1; for (const v of [0, 8]) if (Array.isArray(PREFS[v]) && !PREFS[v].includes('rivers')) PREFS[v].push('rivers'); }   // rivers arrived later: show them on views saved before
   function saveViewPrefs() {
     if (S.view === undefined || CINE.on) return;
     PREFS[S.view] = LAYERS.map(([k]) => k).filter(k => rend.opt[k]);
@@ -3115,7 +3369,7 @@ class Renderer {
     if (m.id === 9) {
       lg.innerHTML = '<div class="sw">' + [['#0d1229', 'No algae'], ['#1f5a52', '40%'], ['#25a370', '70%'], ['#26f28c', '100%'], ['#6b5c45', 'Bare land'], ['#0f6b1f', 'Forest'], ['#c7a95c', 'Farmland']].map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
     } else if (m.id === 0) {
-      const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#8fa844', 'Grass'], ['#ad9e38', 'Savanna'], ['#dbb266', 'Desert'], ['#085c1f', 'Jungle'], ['#2d8fa8', 'Ocean']];
+      const sw = [['#cdd6e2', 'Ice'], ['#85917a', 'Tundra'], ['#1a4d33', 'Taiga'], ['#35802b', 'Forest'], ['#085c1f', 'Jungle'], ['#80ad3d', 'Grass'], ['#b39e61', 'Dry grass'], ['#dbb266', 'Desert'], ['#2a211c', 'Burnt'], ['#ff6b14', 'Fire'], ['#2d8fa8', 'Ocean']];
       lg.innerHTML = '<div class="sw">' + sw.map(s => '<i style="background:' + s[0] + '"></i><u>' + s[1] + '</u>').join('') + '</div>';
     } else if (m.id === 8 && rend.opt.ocnV) {
       lg.innerHTML = '<div class="lab"><span>sinking</span><div class="bar" style="background:linear-gradient(90deg,#9e40f2,#5c339e,#1a2138,#1a8c9e,#59fa9e)"></div><span>upwelling</span></div>';
@@ -3200,8 +3454,16 @@ class Renderer {
     islands: 'Mostly ocean with small continents, volcanic island arcs and hotspot chains.',
     ocean: '95% ocean: only island arcs and volcanic peaks break the surface.',
     dry: 'Land covers most of the planet; the seas are small and inland.',
+    twins: 'Two great continents on opposite sides of the planet, each with its own climate and rivers.',
+    shattered: 'Many mid-sized continents scattered by fast-breaking plates: long coastlines and narrow seas.',
+    volcanic: 'A young, restless world: island arcs and dozens of volcanic hotspot chains rising from the sea.',
+    alpine: 'Plates crash together fast: high ranges and plateaus cut by deep river valleys.',
+    polar: 'Land gathers at high latitudes around open tropical oceans. Cold, snowy continents.',
+    belt: 'A ring of land along the tropics with open polar oceans: jungles, monsoons and deserts.',
+    random: 'Each new world picks a type at random. Every world is also a little different: plate count, land share and roughness change with the seed.',
     classic: 'The original noise-based continents.' };
-  function syncWorld() { $('#seg-w').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.wtype)); $('#w-note').textContent = WNOTE[S.wtype] || ''; }
+  const WCOMMON = ' Rivers drain every continent to the sea, carving valleys; deep basins hold lakes.';
+  function syncWorld() { $('#seg-w').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.wtype)); $('#w-note').textContent = (WNOTE[S.wtype] || '') + WCOMMON; }
   $('#seg-w').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.v === S.wtype) return; S.wtype = b.dataset.v; try { localStorage.setItem('tessera.world', S.wtype); } catch (er) { } syncWorld(); S.seed = (Math.random() * 1e9) | 0; closeSheets(); load(); };
   syncWorld();
   $('#restart').onclick = () => { if (S.sim) { S.sim.reset(0.75); resetEvents(); ST.list.forEach(s => { s.t = []; s.yr = {}; for (const k in s.d) s.d[k] = []; }); ST.lastT = -1e9; closeSheets(); carbonReset(); civReset(); carbonTick(true); if (CIV.on) civSpawn(spawnCount()); civUpload(true); saveGame('restart'); } };
@@ -3542,38 +3804,66 @@ class Renderer {
   const smt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const algaeJS = (c, iceCm) => iceCm > 5 ? 0 : Math.max(0, 1 - 0.1 * Math.ceil(Math.max(5 - c, 0) + Math.max(c - 24, 0) - 1e-4));
   let CB;
-  function carbonReset() { CB = { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C }, said: {} }; if (S.sim) S.sim.ghk = 0; }
+  const K_FIRE = 8;                                // ppm/day if all land burnt within a month
+  function carbonReset() { CB = { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C, fire: 0 }, Fi0: 0, Ds0: 0, fire: 0, desert: 0, fireT: -1e9, said: {} }; if (S.sim) S.sim.ghk = 0; }
   carbonReset();
-  let EX = null;                                   // last climate readback (E texture), shared with the civilisations
+  let EX = null, VX = null;                        // last climate + biome readbacks (E and V textures), shared with civs and the probe
   function carbonTick(force) {
     const sim = S.sim, d = sim.days; if (CB.lastT < 0) CB.lastT = d;
-    const dt = d - CB.lastT; if (!force && dt < 1) return; CB.lastT = d;
+    const dt = d - CB.lastT; if (!force && dt < S.yearDays / 12) return; CB.lastT = d;   // once a month: the GPU readbacks below are what costs
     const m = sim.mesh, Ex = EX = sim.readTex(sim.E[sim.ce]), Sx = sim.readTex(sim.S[sim.cur]), el = sim.terr.elev;
-    let F = 0, A = 0, ow = 0, oa = 0, ts = 0;
+    const Vx = VX = sim.readTex(sim.V[sim.ce]);
+    let F = 0, A = 0, ow = 0, oa = 0, ts = 0, la = 0, fa = 0, da = 0, fbest = -1, fbn = -1;
     for (let i = 0; i < m.N; i++) {
-      const w = m.area[i]; if (el[i] > 0) { F += Ex[i*4+2] * w; continue; }
+      const w = m.area[i];
+      if (el[i] > 0) {
+        F += Ex[i*4+2] * w; la += w;
+        if (Vx[i*4+2] > 0.9) { fa += w; let n = 0; for (let k = 0; k < 3; k++) if (Vx[m.nbr[i*3+k]*4+2] > 0.9) n++; if (n > fbn) { fbn = n; fbest = i; } }   // burning now
+        if (Vx[i*4] + 0.75 * Vx[i*4+1] < 0.12 && Sx[i*4+3] < 15 && Ex[i*4] > 268) da += w;                // desert
+        continue;
+      }
       oa += w; const c = Sx[i*4] - 273.15, ice = Sx[i*4+3]; A += algaeJS(c, ice) * w; if (ice <= 5) { ow += w; ts += c * w; }
     }
     const Tsea = ts / Math.max(ow, 1e-9), open = ow / Math.max(oa, 1e-9);
+    {             // rivers: rain minus what evaporates, frozen ground holds its water
+      CB.rivT = d; const ro = new Float32Array(m.N);
+      for (let i = 0; i < m.N; i++) if (el[i] > 0) { const Tc = Ex[i*4] - 273.15, P = Ex[i*4+1]; ro[i] = Tc < -12 ? 0 : Math.max(0, P - Math.max(120, 250 + 32 * Tc)) / 1000; }
+      const fz = new Uint8Array(m.N); for (let i = 0; i < m.N; i++) { const az = Math.abs(m.pos[i*3+2]); fz[i] = el[i] > 0 && (Sx[i*4+3] > 15 || az > 0.966 || (az > 0.9 && el[i] > 150)) ? 1 : 0; }
+      rend.riverRunoff(ro, fz);
+    }
     // baselines: averaged over the first year (so the seasons don't bias them), then frozen
     if (CB.base0 < 0) CB.base0 = d;
-    if (d - CB.base0 < S.yearDays || !CB.n0) { const n = ++CB.n0; CB.F0 += (F - CB.F0) / n; CB.A0 += (A - CB.A0) / n; CB.T0 += (Tsea - CB.T0) / n; CB.O0 += (open - CB.O0) / n; }
+    // (measured over the second year: the first is spent letting forests and grasslands settle into the climate)
+    if (d - CB.base0 >= S.yearDays && d - CB.base0 < 2 * S.yearDays && !CB.rb) { CB.rb = 1; CB.n0 = 0; }
+    if (d - CB.base0 < 2 * S.yearDays || !CB.n0) { const n = ++CB.n0; CB.F0 += (F - CB.F0) / n; CB.A0 += (A - CB.A0) / n; CB.T0 += (Tsea - CB.T0) / n; CB.O0 += (open - CB.O0) / n; CB.Fi0 += (fa / la - CB.Fi0) / n; }
+    if (d - CB.base0 >= 2 * S.yearDays && d - CB.base0 < 3 * S.yearDays) { const n = CB.nD = (CB.nD || 0) + 1; CB.Ds0 += (da / la - CB.Ds0) / n; }   // deserts: baseline once the rains have settled (year 3)
+    CB.fire = fa / Math.max(la, 1e-9); CB.desert = da / Math.max(la, 1e-9);
     CB.F = F / Math.max(CB.F0, 1e-9); CB.A = A / Math.max(CB.A0, 1e-9); CB.Tsea = Tsea; CB.open = open;
     const civ = civEmissions(), steps = Math.max(1, Math.ceil(dt / 2)), h = dt / steps;
     for (let k = 0; k < steps; k++) {
       const fert = Math.pow(CB.C / CO2_0, 0.4), forest = S0C * 0.5 * CB.F * fert, algae = S0C * 0.5 * CB.A * fert;
       const Ceq = CO2_0 * (1 + 0.042 * (Tsea - CB.T0)) + 0.15 * CB.D, ocean = K_OCN * (open / Math.max(CB.O0, 1e-6)) * (CB.C - Ceq);
-      CB.C = Math.min(5000, Math.max(100, CB.C + h * (civ + S0C - forest - algae - ocean))); CB.D += h * ocean;
-      CB.flux = { civ, forest, algae, ocean, nat: S0C };
+      const fire = K_FIRE * CB.fire, regrow = K_FIRE * CB.Fi0;          // fires release carbon; regrowing forest takes the usual amount back
+      CB.C = Math.min(5000, Math.max(100, CB.C + h * (civ + S0C + fire - forest - regrow - algae - ocean))); CB.D += h * ocean;
+      CB.flux = { civ, forest: forest + regrow, algae, ocean, nat: S0C, fire };
     }
     sim.ghk = 3.0 * Math.log2(CB.C / CO2_0);
     CB.hist.push([d, CB.C]); if (CB.hist.length > 1500) CB.hist = CB.hist.filter((_, i) => i % 2 === 0);
     const say = (k, icon, t) => { if (!CB.said[k]) { CB.said[k] = 1; post(icon, t); } };
     for (const [lvl, t] of [[350, 'CO₂ passes 350 ppm'], [400, 'CO₂ passes 400 ppm — the planet is warming'], [450, 'CO₂ passes 450 ppm: heat records are getting common'], [560, 'CO₂ has doubled (560 ppm): about +3 °C of greenhouse push before feedbacks'], [800, 'CO₂ at 800 ppm: a hothouse world is coming']]) if (CB.C > lvl) say('c' + lvl, '🏭', t);
     if (CB.C < 230) say('low', '🧊', 'CO₂ has fallen to ' + Math.round(CB.C) + ' ppm — the planet is cooling toward an ice age');
-    if (CB.n0 > S.yearDays && CB.A < 0.8) say('a80', '🦠', 'Algae are dying back in warming seas: ocean plankton down ' + Math.round(100 * (1 - CB.A)) + '%');
-    if (CB.n0 > S.yearDays && CB.A < 0.6) say('a60', '🦠', 'Plankton collapse: algae at ' + Math.round(100 * CB.A) + '% — the sea absorbs less CO₂');
-    if (CB.n0 > S.yearDays && CB.F < 0.8) say('f80', '🌲', 'Forests have shrunk ' + Math.round(100 * (1 - CB.F)) + '% — less CO₂ is being taken up on land');
+    if (d - CB.base0 > 2 * S.yearDays && CB.A < 0.8) say('a80', '🦠', 'Algae are dying back in warming seas: ocean plankton down ' + Math.round(100 * (1 - CB.A)) + '%');
+    if (d - CB.base0 > 2 * S.yearDays && CB.A < 0.6) say('a60', '🦠', 'Plankton collapse: algae at ' + Math.round(100 * CB.A) + '% — the sea absorbs less CO₂');
+    if (fbest >= 0 && CB.fire > Math.max(0.004, 2.5 * CB.Fi0) && d - CB.fireT > S.yearDays / 2) {
+      CB.fireT = d; const z = m.pos[fbest*3+2], la2 = Math.asin(z), lo2 = Math.atan2(m.pos[fbest*3+1], m.pos[fbest*3]);
+      post('🔥', 'Wildfires are sweeping the dry ' + (Vx[fbest*4] > 0.35 ? 'forests' : 'grasslands') + ' — ' + (100 * CB.fire).toFixed(1) + '% of all land is burning', la2, lo2);
+    }
+    if (d - CB.base0 > 3 * S.yearDays && CB.Ds0 > 0.01) {
+      const r = CB.desert / CB.Ds0;
+      if (r > 1.25 && !CB.said.d125) { CB.said.d125 = 1; CB.said.d80 = 0; post('🏜️', 'Deserts are spreading: ' + Math.round(100 * (r - 1)) + '% more barren land than at the start'); }
+      if (r < 0.8 && !CB.said.d80) { CB.said.d80 = 1; CB.said.d125 = 0; post('🌱', 'The deserts are greening: ' + Math.round(100 * (1 - r)) + '% less barren land than at the start'); }
+    }
+    if (d - CB.base0 > 2 * S.yearDays && CB.F < 0.8) say('f80', '🌲', 'Forests have shrunk ' + Math.round(100 * (1 - CB.F)) + '% — less CO₂ is being taken up on land');
     civHabit();
   }
   function setCO2(v) { CB.C = v; if (S.sim) S.sim.ghk = 3.0 * Math.log2(CB.C / CO2_0); CB.said = {}; }
@@ -3700,7 +3990,7 @@ class Renderer {
     if (!$('#civs').classList.contains('open') || !CB) return;
     const f = CB.flux, r2 = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2);
     $('#co2-v').textContent = Math.round(CB.C); $('#co2-d').textContent = 'greenhouse push ' + (S.sim.ghk > -0.05 ? '+' : '−') + Math.abs(S.sim.ghk).toFixed(1) + ' °C (before feedbacks)';
-    $('#co2-flux').innerHTML = '<div><span>🏭 Civilisations</span><b>' + r2(f.civ) + '</b></div><div><span>🌋 Natural outgassing</span><b>' + r2(f.nat) + '</b></div><div><span>🌲 Forests (' + Math.round(100 * CB.F) + '%)</span><b>' + r2(-f.forest) + '</b></div><div><span>🦠 Algae (' + Math.round(100 * CB.A) + '%)</span><b>' + r2(-f.algae) + '</b></div><div><span>🌊 Ocean water' + (f.ocean < 0 ? ' (releasing)' : '') + '</span><b>' + r2(-f.ocean) + '</b></div><div class="tot"><span>Net, ppm per day</span><b>' + r2(f.civ + f.nat - f.forest - f.algae - f.ocean) + '</b></div>';
+    $('#co2-flux').innerHTML = '<div><span>🏭 Civilisations</span><b>' + r2(f.civ) + '</b></div><div><span>🌋 Natural outgassing</span><b>' + r2(f.nat) + '</b></div><div><span>🌲 Forests (' + Math.round(100 * CB.F) + '%)</span><b>' + r2(-f.forest) + '</b></div><div><span>🔥 Wildfires (' + (100 * (CB.fire || 0)).toFixed(1) + '% of land burning)</span><b>' + r2(f.fire || 0) + '</b></div><div><span>🦠 Algae (' + Math.round(100 * CB.A) + '%)</span><b>' + r2(-f.algae) + '</b></div><div><span>🌊 Ocean water' + (f.ocean < 0 ? ' (releasing)' : '') + '</span><b>' + r2(-f.ocean) + '</b></div><div class="tot"><span>Net, ppm per day</span><b>' + r2(f.civ + f.nat + (f.fire || 0) - f.forest - f.algae - f.ocean) + '</b></div>';
     if (document.activeElement !== $('#co2-set')) { $('#co2-set').value = Math.round(CB.C); } $('#co2-sv').textContent = Math.round(+$('#co2-set').value) + ' ppm';
     // CO2 history
     const cv = $('#co2-cv'), dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
@@ -3723,7 +4013,7 @@ class Renderer {
   $('#civ-list').onclick = e => { const r = e.target.closest('.cv'); if (!r) return; const c = civByID(+r.dataset.id); if (!c) return; const m = S.sim.mesh; closeSheets(); setView(0, true); goTo(Math.asin(m.pos[c.cap*3+2]), Math.atan2(m.pos[c.cap*3+1], m.pos[c.cap*3]), 2.2); };
   $('#civ-on').onclick = () => { CIV.on = !CIV.on; if (!CIV.on) { const keep = CIV.on; civReset(); CIV.on = keep; post('🏳️', 'Civilisations switched off'); } else { civSpawn(spawnCount()); } drawCivs(); };
   $('#civ-new').onclick = () => { CIV.on = true; civSpawn(3); drawCivs(); };
-  const spawnCount = () => ({ earth: 5, pangaea: 6, islands: 4, ocean: 3, dry: 6, classic: 5 })[S.wtype] || 5;
+  const spawnCount = () => ({ earth: 5, pangaea: 6, twins: 6, shattered: 6, islands: 4, ocean: 3, volcanic: 4, alpine: 5, polar: 4, belt: 5, dry: 6, classic: 5 })[S.sim && S.sim.terr.kind || S.wtype] || 5;
 
   /* ══════════ Save & resume (IndexedDB on this device) ══════════ */
   const idb = () => new Promise((res, rej) => { const r = indexedDB.open('tessera', 1); r.onupgradeneeded = () => r.result.createObjectStore('saves'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -3815,7 +4105,7 @@ class Renderer {
   }
   window.addEventListener('resize', resize);
   window.__tessera = S;
-  S._civ = () => ({ CIV, CB });
+  S._civ = () => ({ CIV, CB }); S.goTo = (la, lo, d) => goTo(la, lo, d);
   S.load = load;
   load();
 })();

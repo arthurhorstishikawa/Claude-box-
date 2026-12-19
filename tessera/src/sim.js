@@ -9,7 +9,7 @@ class Sim {
     this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
     const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
     this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
-    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 1, oHe: 25, oRe: 3e-5, upw: 0.06, aeDays: 40, iceB: 0.0018, iceL: 0.008, seaW: 0 };
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 1, oHe: 25, oRe: 3e-5, upw: 0.06, aeDays: 40, fire: 1, iceB: 0.0018, iceL: 0.008, seaW: 0, seaMix: 30, iceEdge: 20 };
     this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
     this._upload();
     this._programs();
@@ -30,7 +30,7 @@ class Sim {
     this.tPos = mkTex(gl, W, H, 'f32', pos); this.tG0 = mkTex(gl, W, H, 'f32', g0); this.tG1 = mkTex(gl, W, H, 'f32', g1);
     this.tNbr = mkTex(gl, W, H, 'i32', nbr); this.tCV = mkTex(gl, W, H, 'i32', cv); this.tVP = mkTex(gl, WV, HV, 'f32', vp);
     const T = () => mkTex(gl, W, H, 'f32');
-    this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()];
+    this.A = [T(), T()]; this.B = [T(), T()]; this.C = [T(), T()]; this.S = [T(), T()]; this.E = [T(), T()]; this.V = [T(), T()];   // V: living biomes (trees, grass, burn, leaf-out)
     this.R = T(); this.RD = T(); this.D1 = T(); this.D2 = T(); this.D3 = T();
     this.O = [T(), T()]; this.fO = [mkFBO(gl, [this.O[0]]), mkFBO(gl, [this.O[1]])];
     this.Om = [T(), T()]; this.fOm = [mkFBO(gl, [this.Om[0]]), mkFBO(gl, [this.Om[1]])]; this.om = 0;
@@ -38,7 +38,7 @@ class Sim {
     this.tPick = mkTex(gl, 8, 1, 'f32'); this.fPick = mkFBO(gl, [this.tPick]); this.pickBuf = new Float32Array(32);
     this.Ae = [T(), T()]; this.fAe = [mkFBO(gl, [this.Ae[0]]), mkFBO(gl, [this.Ae[1]])]; this.ae = 0; this.volc = null;   // volcanic aerosol optical depth   // smoothed current   // ocean: O[0] is current; O[1] is scratch
     this.fInit = mkFBO(gl, [this.A[0], this.B[0], this.C[0], this.S[0]]);
-    this.fInitE = [mkFBO(gl, [this.E[0]]), mkFBO(gl, [this.E[1]])];
+    this.fInitE = [mkFBO(gl, [this.E[0], this.V[0]]), mkFBO(gl, [this.E[1], this.V[1]])];
     this.fP1 = [mkFBO(gl, [this.A[1], this.S[1], this.R, this.RD]), mkFBO(gl, [this.A[0], this.S[0], this.R, this.RD])];
     this.fP2 = [mkFBO(gl, [this.B[1], this.C[1]]), mkFBO(gl, [this.B[0], this.C[0]])];
     this.fD3 = mkFBO(gl, [this.D3]); this.fD1 = mkFBO(gl, [this.D1]); this.fD2 = mkFBO(gl, [this.D2]);
@@ -89,7 +89,7 @@ class Sim {
   // save / resume: the full prognostic state as plain arrays
   snapshot() {
     const c = this.cur, rd = t => this.readTex(t);
-    return { tex: { A: rd(this.A[c]), B: rd(this.B[c]), C: rd(this.C[c]), S: rd(this.S[c]), E: rd(this.E[this.ce]), O: rd(this.O[0]), Om: rd(this.Om[this.om]), Ae: rd(this.Ae[this.ae]), St: this.readSmall(this.tSt[this.cs], 2, 2) },
+    return { tex: { A: rd(this.A[c]), B: rd(this.B[c]), C: rd(this.C[c]), S: rd(this.S[c]), E: rd(this.E[this.ce]), V: rd(this.V[this.ce]), O: rd(this.O[0]), Om: rd(this.Om[this.om]), Ae: rd(this.Ae[this.ae]), St: this.readSmall(this.tSt[this.cs], 2, 2) },
       sc: { days: this.days, steps: this.steps, simSec: this.simSec, climAccum: this.climAccum, volc: this.volc, aeLive: this.aeLive, stT: this.stT, startPhase: this.opt.startPhase, yearDays: this.opt.yearDays, W: this.W, H: this.H } };
   }
   readSmall(tex, w, h) { const gl = this.gl, f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); const o = new Float32Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, o); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); return o; }
@@ -97,6 +97,8 @@ class Sim {
     const gl = this.gl, { tex, sc } = snap; if (sc.W !== this.W || sc.H !== this.H) throw new Error('save is from a different grid');
     const up = (t, d, w = this.W, h = this.H) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, d); };
     this.cur = 0; this.ce = 0; this.om = 0; this.ae = 0; this.cs = 0;
+    if (!tex.V) this.pass(this.pInitE, this.fInitE[0], { tPos: this.tPos, tS: this.S[0] });   // older save: biomes start from the climate
+    else up(this.V[0], tex.V);
     up(this.A[0], tex.A); up(this.B[0], tex.B); up(this.C[0], tex.C); up(this.S[0], tex.S); up(this.E[0], tex.E); up(this.O[0], tex.O); up(this.Om[0], tex.Om); up(this.Ae[0], tex.Ae); up(this.tSt[0], tex.St, 2, 2);
     Object.assign(this, { steps: sc.steps, simSec: sc.simSec, climAccum: sc.climAccum, volc: sc.volc, aeLive: sc.aeLive, stT: sc.stT });
     this.opt.startPhase = sc.startPhase; this.opt.yearDays = sc.yearDays; this.diag();
@@ -136,7 +138,7 @@ class Sim {
   get days() { return this.simSec / 86400; }
   reset(startPhase) {
     if (startPhase !== undefined) this.opt.startPhase = startPhase;
-    this.simSec = 0; this.steps = 0; this.cur = 0; this.ce = 0; this.climAccum = 0;
+    this.simSec = 0; this.steps = 0; this.cur = 0; this.ce = 0; this.climAccum = 0; this.bioAcc = 0;
     const rng = mulberry32(this.opt.seed * 977 + 5), waves = [];
     for (let i = 0; i < 8; i++) {
       let x = rng() * 2 - 1, y = rng() * 2 - 1, z = rng() * 2 - 1; const l = Math.hypot(x, y, z) || 1, k = 6 + rng() * 7;
@@ -158,7 +160,7 @@ class Sim {
     if (this.aeLive && !this.volc && this.simSec > this.aeLive) { this.aeLive = 0; for (const f of this.fAe) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); } }
     if (this.aeLive) { const v = this.volc, m = 1 - this.ae;     // volcanic veil (P.aeDays e-folding: a third of this 120-day year ≈ Pinatubo's ~1 yr)
       this.pass(this.pAe, this.fAe[m], { tAe: this.Ae[this.ae], tPos: this.tPos, tC: this.C[c], tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, uDt: this.dt, uDecay: 1 / (P.aeDays * 86400), uVolc: v ? [v[0], v[1], v[2], v[3] * this.dt / 3600] : [0, 0, 1, 0] }); this.ae = m; }
-    this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, uGHK: this.ghk, uIceF: Math.min(3, Math.max(1, Math.sqrt(365 / this.opt.yearDays))), uIceB: P.iceB, uIceL: P.iceL, uSeaW: P.seaW, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, uGHK: this.ghk, uIceF: Math.min(3, Math.max(1, Math.sqrt(365 / this.opt.yearDays))), uIceB: P.iceB, uIceL: P.iceL, uSeaW: P.seaW, uSeaMix: 1 / (P.seaMix * 86400), uIceEdge: 1 / (P.iceEdge * 86400), tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
@@ -169,7 +171,9 @@ class Sim {
   climate() {
     const ce = this.ce, ne = 1 - ce, c = this.cur;
     const tau = this.opt.yearDays * 0.5 * 86400;
-    this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], tCiv: this.tCiv, uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
+    this.bioAcc = (this.bioAcc || 0) + this.climAccum;
+    const bio = this.bioAcc >= this.opt.yearDays / 12 * 86400, dtB = this.bioAcc; if (bio) { this.bioAcc = 0; this.bioN = (this.bioN || 0) + 1; }
+    this.pass(this.pClim, this.fInitE[ne], { tPos: this.tPos, tA: this.A[c], tS: this.S[c], tR: this.R, tE: this.E[ce], tCiv: this.tCiv, tV: this.V[ce], tNbr: this.tNbr, uSeed: Math.random() * 1000, uFire: this.par.fire, uBio: bio ? 1 : 0, uDtB: dtB, uDtc: this.climAccum, uTau: tau, uTauV: 15 * 86400 });
     this.ce = ne; this.climAccum = 0;
   }
   diag() {
