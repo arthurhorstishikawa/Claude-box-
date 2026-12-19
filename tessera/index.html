@@ -272,7 +272,7 @@ body.stv-open #hud{visibility:hidden}
 <div id="boot"><h1>TESSERA</h1><p id="boot-msg">Starting…</p><div id="boot-bar"><div id="boot-fill"></div></div><button id="skip">Skip spin-up</button></div>
 <div id="mon" hidden>
   <div class="mon-h"><b>📊 Test monitor</b><span id="mon-st"></span><button id="mon-x" title="Close">✕</button></div>
-  <div class="mon-b"><button id="mon-run">▶ Run at MAX for</button><select id="mon-yrs"><option>20</option><option selected>40</option><option>80</option></select><button id="mon-now">＋ Sample now</button><button id="mon-copy">📋 Copy results</button><button id="mon-clr">Clear</button></div>
+  <div class="mon-b"><button id="mon-run">▶ Run at MAX for</button><select id="mon-yrs"><option>20</option><option selected>40</option><option>80</option></select><select id="mon-storm" title="Test: how strongly land storms pull in moist air"><option value="0" selected>storm 0</option><option value="0.5">storm 0.5</option><option value="1">storm 1</option><option value="1.5">storm 1.5</option></select><button id="mon-now">＋ Sample now</button><button id="mon-copy">📋 Copy results</button><button id="mon-clr">Clear</button></div>
   <p class="mon-n">One row per sim year (and when you tap Sample now). Run it, then copy the results and paste them back to Claude. Keep this tab in front: browsers slow down hidden tabs.</p>
   <div class="mon-t"><table id="mon-tb"></table></div>
 </div>
@@ -876,7 +876,7 @@ void main(){
   oO = vec4(O.xyz, clamp(eta, -400.0, 400.0));
 }`;
 
-// running mean of the current (~2 days) and the vertical motion of the sea, w [m/day]: + upwelling, - sinking
+// running mean of the current (~8 days, so passing weather does not flip it) and the vertical motion of the sea, w [m/day]: + upwelling, - sinking
 //   wind-driven: divergent surface flow is replaced from below (upwelling), convergent flow is pushed down (downwelling)
 //   deep sinking: open polar water chilled by bitter winter air turns dense and sinks, drawing warmer deep water up around it
 const GLSL_OCN_M = GLSL_HEAD + GLSL_SIMLIB + `
@@ -900,7 +900,7 @@ void main(){
   float w = D*uHe*86400.0;                                    // through the base of the wind-dragged surface layer
   vec4 S = texelFetch(tS, fc, 0); float Ta = tAir(S.x, texelFetch(tA, fc, 0).x);
   w -= 8.0*deepSink(S.x, Ta, S.w);
-  oM = vec4(U, mix(m.w, clamp(w, -12.0, 12.0), uA*4.0));
+  oM = vec4(U, mix(m.w, clamp(w, -12.0, 12.0), min(1.0, uA*8.0)));
 }`;
 
 /* ── volcanic aerosol: optical depth carried by the upper-level wind, slowly settling out ── */
@@ -937,7 +937,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
 uniform isampler2D tNbr;
-uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
+uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge, uStormIn;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
@@ -1122,6 +1122,7 @@ void main(){
     float sens = 0.5*ex; T1 -= sens; T3 += sens;
     float dq = min(0.3*ex*satf, 0.5*q);
     q -= dq; precip += dq; conv = dq;
+    q += min(0.7, uStormIn*hotL)*dq;   // land storms suck in moist air from all around: tropical land rains far more than its own vapour allows
     float lat = uLat*0.5*2.49*dq; T1 += lat; T3 += lat;
   }
   // ── large-scale condensation ──
@@ -2447,7 +2448,7 @@ class Sim {
     this.WV = pow2ceil(Math.ceil(Math.sqrt(mesh.NV))); this.HV = Math.ceil(mesh.NV / this.WV);
     const dm = RE_M * Math.sqrt(16 * Math.PI / (Math.sqrt(3) * N)) / Math.sqrt(3);
     this.dm = dm; this.dt = Math.min(900, Math.max(60, 0.5 * dm / 65));
-    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 1, oHe: 25, oRe: 3e-5, upw: 0.06, aeDays: 40, iceB: 0.0018, iceL: 0.008, seaW: 0, seaMix: 30, iceEdge: 20 };
+    this.par = { alphaX: 0.06, stab: 30, ks: 0.012, kv: 0.05, seaSST: 31, warm: 8, evap: 6.0e-8, conv: 1, tauR: 10, lat: 0.35, tauX: 8, tauXz: 1.0, oro: 1.0, oroT: 1.0, noise: 4, kd: 0.25, tauU: 1.5, fric: 2, fricU: 1 / 30, stKd: 18, stF0: 0.6, stTau: 12, stCT: 0.8, stTauT: 10, stCpl: 1, oGH: 400, oH: 400, oR: 1 / 8, oK: 0.04, oTau: 1, oHe: 25, oRe: 3e-5, upw: 0.06, aeDays: 40, iceB: 0.0018, iceL: 0.008, seaW: 0, seaMix: 30, stormIn: (() => { const v = parseFloat(new URLSearchParams(location.search).get('storm')); return isFinite(v) ? Math.max(0, Math.min(2, v)) : 0; })(), iceEdge: 20 };
     this.cur = 0; this.ce = 0; this.steps = 0; this.simSec = 0; this.climAccum = 0;
     this._upload();
     this._programs();
@@ -2516,7 +2517,7 @@ class Sim {
     const P = this.par, u = { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tB: this.B[n], uDt: dt, uGH: P.oGH, uHo: P.oH, uRo: P.oR / 86400, uKo: P.oK, uTau: P.oTau };
     this.pass(this.pOU, this.fO[1], Object.assign({ tO: this.O[0] }, u));
     this.pass(this.pOH, this.fO[0], Object.assign({ tO: this.O[1] }, u));
-    const m = 1 - this.om; this.pass(this.pOM, this.fOm[m], { tO: this.O[0], tOm: this.Om[this.om], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tS: this.S[n], tA: this.A[n], tB: this.B[n], uTau: P.oTau, uHe: P.oHe, uRe: P.oRe, uA: dt / (2 * 86400) }); this.om = m;
+    const m = 1 - this.om; this.pass(this.pOM, this.fOm[m], { tO: this.O[0], tOm: this.Om[this.om], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tS: this.S[n], tA: this.A[n], tB: this.B[n], uTau: P.oTau, uHe: P.oHe, uRe: P.oRe, uA: dt / (8 * 86400) }); this.om = m;
   }
   // Ocean-only spin-up under the current winds: gyres take ~2 months to form from rest, so at boot we run just the
   // (cheap) ocean passes, 15-min steps (30-min steps overshoot ~7x). Returns iterations done.
@@ -2598,7 +2599,7 @@ class Sim {
     if (this.aeLive && !this.volc && this.simSec > this.aeLive) { this.aeLive = 0; for (const f of this.fAe) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); } }
     if (this.aeLive) { const v = this.volc, m = 1 - this.ae;     // volcanic veil (P.aeDays e-folding: a third of this 120-day year ≈ Pinatubo's ~1 yr)
       this.pass(this.pAe, this.fAe[m], { tAe: this.Ae[this.ae], tPos: this.tPos, tC: this.C[c], tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, uDt: this.dt, uDecay: 1 / (P.aeDays * 86400), uVolc: v ? [v[0], v[1], v[2], v[3] * this.dt / 3600] : [0, 0, 1, 0] }); this.ae = m; }
-    this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, uGHK: this.ghk, uIceF: Math.min(3, Math.max(1, Math.sqrt(365 / this.opt.yearDays))), uIceB: P.iceB, uIceL: P.iceL, uSeaW: P.seaW, uSeaMix: 1 / (P.seaMix * 86400), uIceEdge: 1 / (P.iceEdge * 86400), tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, uGHK: this.ghk, uIceF: Math.min(3, Math.max(1, Math.sqrt(365 / this.opt.yearDays))), uIceB: P.iceB, uIceL: P.iceL, uSeaW: P.seaW, uSeaMix: 1 / (P.seaMix * 86400), uIceEdge: 1 / (P.iceEdge * 86400), uStormIn: P.stormIn, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
@@ -4111,7 +4112,7 @@ class Renderer {
   }
   function monDraw() {
     $('#mon-tb').innerHTML = '<tr>' + MON_COLS.map(c => '<th>' + c + '</th>').join('') + '</tr>' + MON.rows.slice().reverse().map(r => '<tr>' + r.map(v => '<td>' + v + '</td>').join('') + '</tr>').join('');
-    $('#mon-st').textContent = (WNAME[S.sim.terr.kind] || S.wtype) + ' · seed ' + S.seed + ' · ' + S.yearDays + '-day year · ' + MON.rows.length + ' rows' + (MON.run ? ' · running to year ' + MON.until : '');
+    $('#mon-st').textContent = (WNAME[S.sim.terr.kind] || S.wtype) + ' · seed ' + S.seed + ' · ' + S.yearDays + '-day year · storm ' + S.sim.par.stormIn + ' · ' + MON.rows.length + ' rows' + (MON.run ? ' · running to year ' + MON.until : '');
   }
   function monTick() {
     if ($('#mon').hidden || !S.sim) return; const y = Math.floor(S.sim.days / S.yearDays);
@@ -4122,7 +4123,8 @@ class Renderer {
   $('#mon-x').onclick = () => { $('#mon').hidden = true; };
   $('#mon-now').onclick = () => monSample();
   $('#mon-clr').onclick = () => { MON.rows = []; monDraw(); };
-  $('#mon-run').onclick = () => { MON.until = Math.floor(S.sim.days / S.yearDays) + +($('#mon-yrs') ? $('#mon-yrs').value : 20); MON.run = true; setSpeed(99); monDraw(); };
+  if ($('#mon-storm')) { $('#mon-storm').value = String(S.sim ? S.sim.par.stormIn : 0); $('#mon-storm').onchange = e => { if (S.sim) S.sim.par.stormIn = +e.target.value; }; }
+  $('#mon-run').onclick = () => { if ($('#mon-storm')) S.sim.par.stormIn = +$('#mon-storm').value; MON.until = Math.floor(S.sim.days / S.yearDays) + +($('#mon-yrs') ? $('#mon-yrs').value : 20); MON.run = true; setSpeed(99); monDraw(); };
   $('#mon-copy').onclick = async () => {
     const txt = 'TESSERA monitor · ' + (WNAME[S.sim.terr.kind] || S.wtype) + ' · seed ' + S.seed + ' · ' + S.yearDays + '-day year · ' + navigator.userAgent.replace(/\s+/g, ' ').slice(0, 120) + '\n' + MON_COLS.join('\t') + '\n' + MON.rows.map(r => r.join('\t')).join('\n');
     try { await navigator.clipboard.writeText(txt); toast('Copied ' + MON.rows.length + ' rows.'); }

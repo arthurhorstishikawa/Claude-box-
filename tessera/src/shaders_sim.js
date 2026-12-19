@@ -190,7 +190,7 @@ void main(){
   oO = vec4(O.xyz, clamp(eta, -400.0, 400.0));
 }`;
 
-// running mean of the current (~2 days) and the vertical motion of the sea, w [m/day]: + upwelling, - sinking
+// running mean of the current (~8 days, so passing weather does not flip it) and the vertical motion of the sea, w [m/day]: + upwelling, - sinking
 //   wind-driven: divergent surface flow is replaced from below (upwelling), convergent flow is pushed down (downwelling)
 //   deep sinking: open polar water chilled by bitter winter air turns dense and sinks, drawing warmer deep water up around it
 const GLSL_OCN_M = GLSL_HEAD + GLSL_SIMLIB + `
@@ -214,7 +214,7 @@ void main(){
   float w = D*uHe*86400.0;                                    // through the base of the wind-dragged surface layer
   vec4 S = texelFetch(tS, fc, 0); float Ta = tAir(S.x, texelFetch(tA, fc, 0).x);
   w -= 8.0*deepSink(S.x, Ta, S.w);
-  oM = vec4(U, mix(m.w, clamp(w, -12.0, 12.0), uA*4.0));
+  oM = vec4(U, mix(m.w, clamp(w, -12.0, 12.0), min(1.0, uA*8.0)));
 }`;
 
 /* ── volcanic aerosol: optical depth carried by the upper-level wind, slowly settling out ── */
@@ -251,7 +251,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe;
 uniform isampler2D tNbr;
-uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
+uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge, uStormIn;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hash13(i), hash13(i+vec3(1,0,0)), f.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
@@ -436,6 +436,7 @@ void main(){
     float sens = 0.5*ex; T1 -= sens; T3 += sens;
     float dq = min(0.3*ex*satf, 0.5*q);
     q -= dq; precip += dq; conv = dq;
+    q += min(0.7, uStormIn*hotL)*dq;   // land storms suck in moist air from all around: tropical land rains far more than its own vapour allows
     float lat = uLat*0.5*2.49*dq; T1 += lat; T3 += lat;
   }
   // ── large-scale condensation ──
