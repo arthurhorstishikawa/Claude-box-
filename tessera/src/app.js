@@ -59,7 +59,8 @@
       rend.partCount = Math.round(256 * 128 * S.partDensity); rend.initParticles(rend.partCount);
     } catch (e) { console.error(e); return fatal('GPU setup failed: ' + e.message); }
     $('#sub').textContent = (S.wtype === 'random' ? '🎲 ' : '') + (WNAME[world.terr.kind] || WNAME[S.wtype] || 'World') + ' · ' + world.mesh.N.toLocaleString() + ' cells · ~' + Math.round(S.sim.dm * 1.15 / 1000) + ' km';
-    if (save) {
+    S.freshMsg = !!(save && save.fresh);
+    if (save && !save.fresh) {
       S.hinted = true; await warmup(0, true);
       try { applySave(save); const ct = clockText(); toast('Welcome back — your planet carried on from ' + ct.date + ', ' + ct.sub.split(' · ').slice(0, 2).join(' · '), 6000); return; }
       catch (e) { console.warn('resume failed, starting fresh', e); }
@@ -92,6 +93,7 @@
     $('#boot').style.display = 'none';
     S.ready = true; S.fcount = 3; resetEvents(); S.scanT = 0; S.last = performance.now(); S.tMark = S.last; S.daysAtMark = sim.days;
     S.raf = requestAnimationFrame(frame);
+    if (S.freshMsg) { S.freshMsg = false; S.hinted = true; setTimeout(() => toast('TESSERA has new terrain and living biomes, so your old planet couldn’t carry on — here’s a fresh one of the same kind.', 8000), 600); }
     if (!S.hinted) { S.hinted = true; setTimeout(() => toast('Drag to spin · pinch to zoom · tap any spot for its weather. Big events show up in the news bar below.', 8000), 600); }
   }
 
@@ -945,7 +947,8 @@
   const algaeJS = (c, iceCm) => iceCm > 5 ? 0 : Math.max(0, 1 - 0.1 * Math.ceil(Math.max(5 - c, 0) + Math.max(c - 24, 0) - 1e-4));
   let CB;
   const K_FIRE = 8;                                // ppm/day if all land burnt within a month
-  function carbonReset() { CB = { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C, fire: 0 }, Fi0: 0, Ds0: 0, fire: 0, desert: 0, fireT: -1e9, said: {} }; if (S.sim) S.sim.ghk = 0; }
+  function carbonReset() { CB = cbFresh(); if (S.sim) S.sim.ghk = 0; }
+  function cbFresh() { return { C: CO2_0, D: 0, F0: 0, A0: 0, T0: 0, O0: 0, n0: 0, base0: -1, F: 1, A: 1, open: 1, Tsea: 0, hist: [], lastT: -1, flux: { civ: 0, forest: 0, algae: 0, ocean: 0, nat: S0C, fire: 0 }, Fi0: 0, Ds0: 0, fire: 0, desert: 0, fireT: -1e9, said: {} }; }
   carbonReset();
   let EX = null, VX = null;                        // last climate + biome readbacks (E and V textures), shared with civs and the probe
   function carbonTick(force) {
@@ -987,6 +990,7 @@
       CB.C = Math.min(5000, Math.max(100, CB.C + h * (civ + S0C + fire - forest - regrow - algae - ocean))); CB.D += h * ocean;
       CB.flux = { civ, forest: forest + regrow, algae, ocean, nat: S0C, fire };
     }
+    if (!isFinite(CB.C)) CB.C = CO2_0;               // never let one bad number poison the climate
     sim.ghk = 3.0 * Math.log2(CB.C / CO2_0);
     CB.hist.push([d, CB.C]); if (CB.hist.length > 1500) CB.hist = CB.hist.filter((_, i) => i % 2 === 0);
     const say = (k, icon, t) => { if (!CB.said[k]) { CB.said[k] = 1; post(icon, t); } };
@@ -1162,7 +1166,7 @@
   async function saveGame(why) {
     if (!S.ready || !S.sim || SAVE.busy) return; SAVE.busy = true;
     try {
-      const data = { v: 1, at: Date.now(), L: S.L, seed: S.seed, wtype: S.wtype, yearDays: S.yearDays, sim: S.sim.snapshot(),
+      const data = { v: 1, tv: SAVE_TV, at: Date.now(), L: S.L, seed: S.seed, wtype: S.wtype, yearDays: S.yearDays, sim: S.sim.snapshot(),
         carbon: JSON.parse(JSON.stringify(CB)), civ: { list: CIV.list.map(c => Object.assign({}, c)), owner: CIV.owner, next: CIV.next, on: CIV.on, accord: !!CIV.accord },
         st: { next: ST.next, list: ST.list.map(s => ({ id: s.id, name: s.name, cell: s.cell, lat: s.lat, lon: s.lon, land: s.land, t: s.t, d: s.d, yr: s.yr, rec: s.rec })) },
         ev: { rec: EV.rec, news: EV.news, said: EV.said || null } };
@@ -1171,10 +1175,14 @@
     SAVE.busy = false; saveNote();
   }
   function saveNote() { const el = $('#save-note'); if (!el) return; el.textContent = SAVE.ok === false ? 'This browser won’t let the page save here, so the planet resets when you close it.' : SAVE.t ? '💾 Saved automatically · ' + new Date(SAVE.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' — closing the page keeps your planet.' : '💾 Your planet saves automatically.'; }
-  async function loadSave() { try { const d = await idbDo('readonly', st => st.get('auto')); return d && d.v === 1 && d.L === S.L ? d : null; } catch (e) { SAVE.ok = false; return null; } }
+  // tv: terrain/biome version. The world is rebuilt from its seed on resume, so a save from an older generator
+  // (or one damaged by a bad number) can't carry on: keep its world type, seed and year, start the planet afresh.
+  const SAVE_TV = 2;
+  function saveDamaged(d) { try { if (!isFinite(d.carbon.C)) return true; for (const k of ['A', 'S']) { const a = d.sim.tex[k]; for (let i = 0; i < a.length; i += 97) if (!isFinite(a[i])) return true; } return false; } catch (e) { return true; } }
+  async function loadSave() { try { const d = await idbDo('readonly', st => st.get('auto')); if (!(d && d.v === 1 && d.L === S.L)) return null; if (d.tv !== SAVE_TV || saveDamaged(d)) d.fresh = true; return d; } catch (e) { SAVE.ok = false; return null; } }
   function applySave(d) {
     S.sim.restore(d.sim);
-    CB = Object.assign({}, d.carbon); S.sim.ghk = 3.0 * Math.log2(CB.C / CO2_0);
+    CB = Object.assign(cbFresh(), d.carbon); if (!isFinite(CB.C)) CB.C = CO2_0; S.sim.ghk = 3.0 * Math.log2(CB.C / CO2_0);   // fields added since the save get their defaults
     CIV = { list: d.civ.list, owner: d.civ.owner, h: null, lastT: -1, dirty: true, upT: 0, next: d.civ.next, on: d.civ.on, accord: !!d.civ.accord };
     ST.next = d.st.next; for (const s of d.st.list) { const pin = document.createElement('div'); pin.className = 'pin'; pin.textContent = s.id; pin.onclick = () => openSV(s.id); $('#hud').appendChild(pin); ST.list.push(Object.assign(s, { pin })); }
     syncStBtn(); EV.rec = d.ev.rec; EV.news = d.ev.news || []; renderNews(); $('#newsbtn').textContent = EV.news.length;
