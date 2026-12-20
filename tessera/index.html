@@ -748,7 +748,16 @@ float teq3f(float qn){ return 213.0 + 24.0*pow(qcap(qn), 1.3); }        // upper
 float xProfile(float lat){
   return (-3.0*exp(-pow(lat/10.0,2.0)) + 8.0*exp(-pow((lat-30.0)/12.0,2.0)) - 11.0*exp(-pow((lat-62.0)/12.0,2.0)) + 4.0*exp(-pow((lat-90.0)/14.0,2.0)))/1013.25;
 }
-float tAir(float Tg, float T1){ return 0.4*Tg + 0.6*(T1 + 14.0); }   // ~2 m air temperature from ground and the lower model layer
+float tAir(float Tg, float T1){ return 0.4*Tg + 0.6*(T1 + 14.0); }
+// relative humidity a few metres above the ground (what a weather station reads): the model's moisture lives in the lowest
+// ~2 km of air; right above wet ground or sea there is extra vapour, and the warmer surface air can hold more of it
+float surfRH(vec4 A, vec4 S, vec4 E, bool land){
+  float snowc = land ? clamp((S.w - 2.0)/38.0, 0.0, 1.0) : 0.0, ice = land ? 0.0 : clamp(S.w/35.0, 0.0, 1.0);
+  float wet = land ? mix(min(1.0, S.z*(0.6 + 0.6*E.z) + 0.45*E.w*clamp((S.z - 0.08)/0.22, 0.0, 1.0)), 0.7, snowc) : mix(1.0, 0.7, ice);   // snow and ice keep the air above them near saturation
+  float qsg = qsat(S.x, 1000.0*exp(A.z));
+  float q = A.w + 0.45*wet*max(qsg - A.w, 0.0);
+  return clamp(q/qsat(tAir(S.x, A.x), 1013.0*exp(A.z)), 0.0, 1.0);
+}   // ~2 m air temperature from ground and the lower model layer
 float sst(float a, float b, float x){ float t = clamp((x-a)/(b-a), 0.0, 1.0); return t*t*(3.0-2.0*t); }
 // open, near-freezing sea under much colder air: the chilled surface water turns dense and sinks (0..1)
 float deepSink(float Tg, float Ta, float iceCm){ return sst(276.0, 272.5, Tg)*sst(4.0, 18.0, Tg - Ta)*(1.0 - sst(10.0, 60.0, iceCm)); }
@@ -1531,7 +1540,7 @@ float field(ivec2 c, int m){
   vec4 A = texelFetch(tA, c, 0);
   if(m == 1){ return tAir(texelFetch(tS, c, 0).x, A.x) - 273.15; }
   if(m == 2){ ivec4 nb = texelFetch(tNbr, c, 0); float xs = 0.5*A.z + (texelFetch(tA, cuv(nb.x), 0).z + texelFetch(tA, cuv(nb.y), 0).z + texelFetch(tA, cuv(nb.z), 0).z)/6.0; return 1013.25*exp(xs); }
-  if(m == 3){ return clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2); }
+  if(m == 3){ return surfRH(A, texelFetch(tS, c, 0), texelFetch(tE, c, 0), texelFetch(tPos, c, 0).w > 0.0); }
   if(m == 4){ return length(texelFetch(tB, c, 0).xyz); }
   if(m == 5){ return texelFetch(tR, c, 0).x; }
   if(m == 6){ return length(texelFetch(tC, c, 0).xyz); }
@@ -1963,13 +1972,13 @@ void main(){
 
 /* ── weather stations: gather up to 16 cells into one tiny texture so all stations are read back at once ── */
 const GLSL_STATION = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tA, tB, tS, tR, tO; uniform vec4 uC[4];
+uniform sampler2D tA, tB, tS, tR, tO, tE, tPos; uniform vec4 uC[4];
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 void main(){
   int k = int(gl_FragCoord.x); int cell = int(uC[k/4][k - (k/4)*4] + 0.5); ivec2 c = cuv(cell);
   vec4 A = texelFetch(tA, c, 0), S = texelFetch(tS, c, 0);
   o0 = vec4(tAir(S.x, A.x) - 273.15, 1013.25*exp(A.z), length(texelFetch(tB, c, 0).xyz), texelFetch(tR, c, 0).x);
-  o1 = vec4(100.0*clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2), S.x - 273.15, length(texelFetch(tO, c, 0).xyz), S.w);
+  o1 = vec4(100.0*surfRH(A, S, texelFetch(tE, c, 0), texelFetch(tPos, c, 0).w > 0.0), S.x - 273.15, length(texelFetch(tO, c, 0).xyz), S.w);
 }`;
 
 /* ───────────── Icosahedral geodesic mesh: every triangle is a cell ───────────── */
@@ -2778,7 +2787,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, n = Math.min(16, cells.length); if (!n) return [];
     const u = new Float32Array(16); for (let i = 0; i < n; i++) u[i] = cells[i];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fStn.f); gl.viewport(0, 0, 16, 1); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.Ocur, uC: u });
+    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.Ocur, tE: s.E[s.ce], tPos: s.tPos, uC: u });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     const a = new Float32Array(64), b = new Float32Array(64);
     gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, a);
@@ -3095,7 +3104,11 @@ class Renderer {
     const w1 = wind(B), w3 = wind(C); const comp = ['N','NE','E','SE','S','SW','W','NW'];
     const cd = a => comp[Math.round(a / 45) % 8];
     const slp = 1013.25 * Math.exp(A[2]), ps1 = 800 * Math.exp(A[2]);
-    const es = 6.112 * Math.exp(17.67 * (A[0] - 273.15) / (A[0] - 29.65)), qs = 622 * es / Math.max(ps1 - 0.378 * es, 1), rh = Math.min(120, 100 * A[3] / qs);
+    const es = 6.112 * Math.exp(17.67 * (A[0] - 273.15) / (A[0] - 29.65)), qs = 622 * es / Math.max(ps1 - 0.378 * es, 1), rh1 = 100 * A[3] / qs;
+    const qsat = (T, p) => { const e = 6.112 * Math.exp(17.67 * (T - 273.15) / (T - 29.65)); return 622 * e / Math.max(p - 0.378 * e, 1); };
+    const rh = (() => { const snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35));
+      const w0 = Math.min(1, Sg[2] * (0.6 + 0.6 * E[2]) + 0.45 * E[3] * Math.min(1, Math.max(0, (Sg[2] - 0.08) / 0.22))), wet = land ? w0 + (0.7 - w0) * snowc : 1 - 0.3 * ice;
+      const q = A[3] + 0.45 * wet * Math.max(qsat(Sg[0], 1000 * Math.exp(A[2])) - A[3], 0); return Math.min(100, 100 * q / qsat(0.4 * Sg[0] + 0.6 * (A[0] + 14), 1013 * Math.exp(A[2]))); })();
     const snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35)), iceM = land ? 0 : Sg[3] / 100;
     const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice, land && VX ? VX[i*4] : undefined, land && VX ? VX[i*4+1] : 0, sim.terr.down && sim.terr.down[i] >= 0);
     const tC = k => (k - 273.15).toFixed(1) + '°C';
@@ -3104,7 +3117,7 @@ class Renderer {
     const rows = [
       ['Elevation', land ? Math.round(elev) + ' m' : Math.round(-elev) + ' m deep'],
       ['Air temperature', tC(0.4 * Sg[0] + 0.6 * (A[0] + 14))], ['Ground / sea surface', tC(Sg[0])], ['Air at ~2 km', tC(A[0])], ['Upper air (~8 km)', tC(A[1])],
-      ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
+      ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '%' + (rh > 99.5 ? ' · fog' : '')], ['Cloud layer (~2 km)', rh1 >= 100 ? 'saturated — cloud' : Math.round(rh1) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
       ...((() => { const o = CIV && CIV.owner[i]; const c = o >= 0 ? civByID(o) : null; return c && c.alive ? [['Belongs to', ERAS[c.era][1] + ' the ' + c.name + ' (' + ERAS[c.era][0].toLowerCase() + ')']] : []; })()),

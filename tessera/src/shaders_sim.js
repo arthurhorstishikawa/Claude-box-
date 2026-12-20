@@ -56,7 +56,16 @@ float teq3f(float qn){ return 213.0 + 24.0*pow(qcap(qn), 1.3); }        // upper
 float xProfile(float lat){
   return (-3.0*exp(-pow(lat/10.0,2.0)) + 8.0*exp(-pow((lat-30.0)/12.0,2.0)) - 11.0*exp(-pow((lat-62.0)/12.0,2.0)) + 4.0*exp(-pow((lat-90.0)/14.0,2.0)))/1013.25;
 }
-float tAir(float Tg, float T1){ return 0.4*Tg + 0.6*(T1 + 14.0); }   // ~2 m air temperature from ground and the lower model layer
+float tAir(float Tg, float T1){ return 0.4*Tg + 0.6*(T1 + 14.0); }
+// relative humidity a few metres above the ground (what a weather station reads): the model's moisture lives in the lowest
+// ~2 km of air; right above wet ground or sea there is extra vapour, and the warmer surface air can hold more of it
+float surfRH(vec4 A, vec4 S, vec4 E, bool land){
+  float snowc = land ? clamp((S.w - 2.0)/38.0, 0.0, 1.0) : 0.0, ice = land ? 0.0 : clamp(S.w/35.0, 0.0, 1.0);
+  float wet = land ? mix(min(1.0, S.z*(0.6 + 0.6*E.z) + 0.45*E.w*clamp((S.z - 0.08)/0.22, 0.0, 1.0)), 0.7, snowc) : mix(1.0, 0.7, ice);   // snow and ice keep the air above them near saturation
+  float qsg = qsat(S.x, 1000.0*exp(A.z));
+  float q = A.w + 0.45*wet*max(qsg - A.w, 0.0);
+  return clamp(q/qsat(tAir(S.x, A.x), 1013.0*exp(A.z)), 0.0, 1.0);
+}   // ~2 m air temperature from ground and the lower model layer
 float sst(float a, float b, float x){ float t = clamp((x-a)/(b-a), 0.0, 1.0); return t*t*(3.0-2.0*t); }
 // open, near-freezing sea under much colder air: the chilled surface water turns dense and sinks (0..1)
 float deepSink(float Tg, float Ta, float iceCm){ return sst(276.0, 272.5, Tg)*sst(4.0, 18.0, Tg - Ta)*(1.0 - sst(10.0, 60.0, iceCm)); }

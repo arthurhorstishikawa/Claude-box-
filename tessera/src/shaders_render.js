@@ -26,7 +26,7 @@ float field(ivec2 c, int m){
   vec4 A = texelFetch(tA, c, 0);
   if(m == 1){ return tAir(texelFetch(tS, c, 0).x, A.x) - 273.15; }
   if(m == 2){ ivec4 nb = texelFetch(tNbr, c, 0); float xs = 0.5*A.z + (texelFetch(tA, cuv(nb.x), 0).z + texelFetch(tA, cuv(nb.y), 0).z + texelFetch(tA, cuv(nb.z), 0).z)/6.0; return 1013.25*exp(xs); }
-  if(m == 3){ return clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2); }
+  if(m == 3){ return surfRH(A, texelFetch(tS, c, 0), texelFetch(tE, c, 0), texelFetch(tPos, c, 0).w > 0.0); }
   if(m == 4){ return length(texelFetch(tB, c, 0).xyz); }
   if(m == 5){ return texelFetch(tR, c, 0).x; }
   if(m == 6){ return length(texelFetch(tC, c, 0).xyz); }
@@ -458,11 +458,11 @@ void main(){
 
 /* ── weather stations: gather up to 16 cells into one tiny texture so all stations are read back at once ── */
 const GLSL_STATION = GLSL_HEAD + GLSL_SIMLIB + `
-uniform sampler2D tA, tB, tS, tR, tO; uniform vec4 uC[4];
+uniform sampler2D tA, tB, tS, tR, tO, tE, tPos; uniform vec4 uC[4];
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 void main(){
   int k = int(gl_FragCoord.x); int cell = int(uC[k/4][k - (k/4)*4] + 0.5); ivec2 c = cuv(cell);
   vec4 A = texelFetch(tA, c, 0), S = texelFetch(tS, c, 0);
   o0 = vec4(tAir(S.x, A.x) - 273.15, 1013.25*exp(A.z), length(texelFetch(tB, c, 0).xyz), texelFetch(tR, c, 0).x);
-  o1 = vec4(100.0*clamp(A.w/qsat(A.x, 800.0*exp(A.z)), 0.0, 1.2), S.x - 273.15, length(texelFetch(tO, c, 0).xyz), S.w);
+  o1 = vec4(100.0*surfRH(A, S, texelFetch(tE, c, 0), texelFetch(tPos, c, 0).w > 0.0), S.x - 273.15, length(texelFetch(tO, c, 0).xyz), S.w);
 }`;

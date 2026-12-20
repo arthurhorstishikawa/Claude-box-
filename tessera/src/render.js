@@ -99,7 +99,7 @@ class Renderer {
     const gl = this.gl, s = this.sim, c = s.cur, n = Math.min(16, cells.length); if (!n) return [];
     const u = new Float32Array(16); for (let i = 0; i < n; i++) u[i] = cells[i];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fStn.f); gl.viewport(0, 0, 16, 1); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.Ocur, uC: u });
+    this.progs.stn.use().set(s.common()).set({ tA: s.A[c], tB: s.B[c], tS: s.S[c], tR: s.R, tO: s.Ocur, tE: s.E[s.ce], tPos: s.tPos, uC: u });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
     const a = new Float32Array(64), b = new Float32Array(64);
     gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.readPixels(0, 0, 16, 1, gl.RGBA, gl.FLOAT, a);

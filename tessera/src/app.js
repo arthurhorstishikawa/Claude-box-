@@ -176,7 +176,11 @@
     const w1 = wind(B), w3 = wind(C); const comp = ['N','NE','E','SE','S','SW','W','NW'];
     const cd = a => comp[Math.round(a / 45) % 8];
     const slp = 1013.25 * Math.exp(A[2]), ps1 = 800 * Math.exp(A[2]);
-    const es = 6.112 * Math.exp(17.67 * (A[0] - 273.15) / (A[0] - 29.65)), qs = 622 * es / Math.max(ps1 - 0.378 * es, 1), rh = Math.min(120, 100 * A[3] / qs);
+    const es = 6.112 * Math.exp(17.67 * (A[0] - 273.15) / (A[0] - 29.65)), qs = 622 * es / Math.max(ps1 - 0.378 * es, 1), rh1 = 100 * A[3] / qs;
+    const qsat = (T, p) => { const e = 6.112 * Math.exp(17.67 * (T - 273.15) / (T - 29.65)); return 622 * e / Math.max(p - 0.378 * e, 1); };
+    const rh = (() => { const snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35));
+      const w0 = Math.min(1, Sg[2] * (0.6 + 0.6 * E[2]) + 0.45 * E[3] * Math.min(1, Math.max(0, (Sg[2] - 0.08) / 0.22))), wet = land ? w0 + (0.7 - w0) * snowc : 1 - 0.3 * ice;
+      const q = A[3] + 0.45 * wet * Math.max(qsat(Sg[0], 1000 * Math.exp(A[2])) - A[3], 0); return Math.min(100, 100 * q / qsat(0.4 * Sg[0] + 0.6 * (A[0] + 14), 1013 * Math.exp(A[2]))); })();
     const snowc = land ? Math.min(1, Math.max(0, (Sg[3] - 2) / 38)) : 0, ice = land ? 0 : Math.min(1, Math.max(0, Sg[3] / 35)), iceM = land ? 0 : Sg[3] / 100;
     const name = biomeName(land, E[0], E[1], E[2], elev, snowc, ice, land && VX ? VX[i*4] : undefined, land && VX ? VX[i*4+1] : 0, sim.terr.down && sim.terr.down[i] >= 0);
     const tC = k => (k - 273.15).toFixed(1) + '°C';
@@ -185,7 +189,7 @@
     const rows = [
       ['Elevation', land ? Math.round(elev) + ' m' : Math.round(-elev) + ' m deep'],
       ['Air temperature', tC(0.4 * Sg[0] + 0.6 * (A[0] + 14))], ['Ground / sea surface', tC(Sg[0])], ['Air at ~2 km', tC(A[0])], ['Upper air (~8 km)', tC(A[1])],
-      ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '% · ' + A[3].toFixed(1) + ' g/kg'],
+      ['Sea-level pressure', slp.toFixed(1) + ' hPa'], ['Humidity', rh.toFixed(0) + '%' + (rh > 99.5 ? ' · fog' : '')], ['Cloud layer (~2 km)', rh1 >= 100 ? 'saturated — cloud' : Math.round(rh1) + '% · ' + A[3].toFixed(1) + ' g/kg'],
       ['Surface wind', w1[0].toFixed(1) + ' m/s from ' + cd(w1[1])], ['Jet level wind', w3[0].toFixed(0) + ' m/s from ' + cd(w3[1])],
       ['Precipitation', R[0] < 0.05 ? 'none' : R[0].toFixed(1) + ' mm/day of ' + (0.4 * Sg[0] + 0.6 * (A[0] + 14) < 274 ? 'snow' : 'rain')], ['Cloud water', Sg[1].toFixed(2) + ' g/kg'],
       ...((() => { const o = CIV && CIV.owner[i]; const c = o >= 0 ? civByID(o) : null; return c && c.alive ? [['Belongs to', ERAS[c.era][1] + ' the ' + c.name + ' (' + ERAS[c.era][0].toLowerCase() + ')']] : []; })()),
