@@ -402,9 +402,8 @@ void main(){
 
   // ── stochastic heating: slowly evolving large patches (~1500 km) so waves of many sizes compete ──
   if(uNoise > 0.0){
-    float tn = uDay/2.5;
-    float nz = vn3(p*4.2 + vec3(0.0, 0.0, floor(tn)*17.3)), nz2 = vn3(p*4.2 + vec3(0.0, 0.0, (floor(tn)+1.0)*17.3));
-    float nn = (mix(nz, nz2, smoothstep(0.0, 1.0, fract(tn))) - 0.5)*2.0;
+    float tn = uDay/2.5; vec4 EN = texelFetch(tEn, fc, 0);      // the two noise fields are worked out on the CPU every 2.5 days (y: now, z: next)
+    float nn = (mix(EN.y, EN.z, smoothstep(0.0, 1.0, fract(tn))) - 0.5)*2.0;
     T1 += uNoise*uDt/86400.0*nn; T3 += 0.5*uNoise*uDt/86400.0*nn;
   }
   // ── orographic uplift: moist lower air forced up slopes condenses, windward side rains ──

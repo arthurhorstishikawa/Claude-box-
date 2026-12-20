@@ -74,19 +74,33 @@ class Sim {
     this.pZ.use().set({ tA: this.A[c], tB: this.B[c], tC: this.C[c], tG0: this.tG0, tPos: this.tPos, uMask: this.mask, uShift: this.shift, uN: this.mesh.N, uNB: this.NB });
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.POINTS, 0, this.mesh.N); gl.disable(gl.BLEND);
   }
-  ocean(n, dt = this.dt) {
-    const P = this.par, u = { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tB: this.B[n], uDt: dt, uGH: P.oGH, uHo: P.oH, uRo: P.oR / 86400, uKo: P.oK, uTau: P.oTau };
+  ocean(n, dt = this.dt, allM = false) {
+    const P = this.par, u = { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tB: this.B[n], uDt: dt, uGH: P.oGH, uHo: P.oH, uRo: P.oR / 86400, uKo: Math.min(0.3, P.oK * dt / 900), uTau: P.oTau };   // lateral friction per unit time, so longer ocean steps are not slicker
     this.pass(this.pOU, this.fO[1], Object.assign({ tO: this.O[0] }, u));
     this.pass(this.pOH, this.fO[0], Object.assign({ tO: this.O[1] }, u));
-    const m = 1 - this.om; this.pass(this.pOM, this.fOm[m], { tO: this.O[0], tOm: this.Om[this.om], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tS: this.S[n], tA: this.A[n], tB: this.B[n], uTau: P.oTau, uHe: P.oHe, uRe: P.oRe, uA: dt / (8 * 86400) }); this.om = m;
+    if (!allM && this.steps % 2) return;   // the 8-day running mean and up/downwelling only need every other step
+    const md = allM ? dt : 2 * dt;
+    const m = 1 - this.om; this.pass(this.pOM, this.fOm[m], { tO: this.O[0], tOm: this.Om[this.om], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tS: this.S[n], tA: this.A[n], tB: this.B[n], uTau: P.oTau, uHe: P.oHe, uRe: P.oRe, uA: md / (8 * 86400) }); this.om = m;
   }
   // Ocean-only spin-up under the current winds: gyres take ~2 months to form from rest, so at boot we run just the
   // (cheap) ocean passes, 15-min steps (30-min steps overshoot ~7x). Returns iterations done.
-  spinOcean(iters) { for (let i = 0; i < iters; i++) this.ocean(this.cur, 900); return iters; }
+  spinOcean(iters) { for (let i = 0; i < iters; i++) this.ocean(this.cur, 900, true); return iters; }
   // a big eruption: ~2 days of injection at the vent, enough sulfate for a global-mean optical depth of ~0.3 once it has spread
   erupt(p, rate = 10) { this.volc = [p[0], p[1], p[2], rate, this.simSec + 2 * 86400]; this.aeLive = this.simSec + (2 + 10 * this.par.aeDays) * 86400; }
   setBase(data) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tBase); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, data); }
-  setEnso(data) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tEn); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, data); }
+  setEnso(data) { const b = this.enBuf || (this.enBuf = new Float32Array(this.W * this.H * 4)); for (let i = 0; i < b.length; i += 4) b[i] = data[i]; this.upEn(); }
+  upEn() { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tEn); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, this.enBuf); }
+  // the slowly drifting random heating patches change only every 2.5 days: work them out here once, not on the GPU every step
+  noiseFields() {
+    const k = Math.floor(this.days / 2.5); if (k === this.nzK) return; this.nzK = k;
+    const b = this.enBuf || (this.enBuf = new Float32Array(this.W * this.H * 4)), P = this.mesh.pos, fr = x => x - Math.floor(x);
+    const h13 = (x, y, z) => { x = fr(x * 0.1031); y = fr(y * 0.1031); z = fr(z * 0.1031); const d = x * (z + 31.32) + y * (y + 31.32) + z * (x + 31.32); x += d; y += d; z += d; return fr((x + y) * z); };
+    const vn = (x, y, z) => { const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let fx = x - ix, fy = y - iy, fz = z - iz; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+      const L = (a, c, t) => a + (c - a) * t;
+      return L(L(L(h13(ix, iy, iz), h13(ix + 1, iy, iz), fx), L(h13(ix, iy + 1, iz), h13(ix + 1, iy + 1, iz), fx), fy), L(L(h13(ix, iy, iz + 1), h13(ix + 1, iy, iz + 1), fx), L(h13(ix, iy + 1, iz + 1), h13(ix + 1, iy + 1, iz + 1), fx), fy), fz); };
+    for (let i = 0; i < this.mesh.N; i++) { const x = P[i*3] * 4.2, y = P[i*3+1] * 4.2, z = P[i*3+2] * 4.2; b[i*4+1] = vn(x, y, z + k * 17.3); b[i*4+2] = vn(x, y, z + (k + 1) * 17.3); }
+    this.upEn();
+  }
   setCiv(data) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tCiv); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.UNSIGNED_BYTE, data); }
   // save / resume: the full prognostic state as plain arrays
   snapshot() {
@@ -156,7 +170,8 @@ class Sim {
   }
   step() {
     const [sD, cD] = this.decl(), P = this.par, c = this.cur, n = 1 - c;
-    if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK && (this.steps % 8 === 0 || this.steps === 1)) { this.zonal(); this.strat(); } }   // zonal means feed slow (days) relaxations: every 2 h is plenty
+    if (this.steps % 4 === 0 || this.steps === 1) { this.massFix(); if (this.zonOK && (this.steps % 16 === 0 || this.steps === 1)) { this.zonal(); this.strat(); } }   // zonal means feed slow (days) relaxations: every 4 h is plenty
+    if (P.noise > 0) this.noiseFields();
     if (this.volc && this.simSec > this.volc[4]) this.volc = null;
     // the aerosol pass only runs while a veil can exist (≈10 settling times after the last eruption)
     if (this.aeLive && !this.volc && this.simSec > this.aeLive) { this.aeLive = 0; for (const f of this.fAe) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); } }
