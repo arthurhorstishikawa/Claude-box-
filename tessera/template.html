@@ -14,7 +14,7 @@
   <div id="brand" class="g"><b>TESSERA</b><span id="sub">—</span></div>
   <div id="clock" class="g"><div id="date">—</div><div id="datesub">—</div><div id="stat"></div></div>
   <div id="speedbar" class="g"><button data-s="0" title="Pause">⏸</button><button data-s="0.5" title="Slow">▶</button><button data-s="1" title="1 day per second" class="d1">1d/s</button><button data-s="2" title="Fast">▶▶</button><button data-s="8" title="Very fast">▶▶▶</button><button data-s="99" title="As fast as this device can go" class="mx">MAX</button></div>
-  <div id="ctl"><button id="tourbtn" title="Explore">✦</button><button id="brush" title="Weather brush">✎</button><button id="civbtn" title="Carbon &amp; civilisations">🏛</button><button id="gear" title="Settings">⚙</button></div>
+  <div id="ctl"><button id="tourbtn" title="Explore">✦</button><button id="brush" title="Weather brush">✎</button><button id="civbtn" title="Carbon &amp; civilisations">🏛</button><button id="msnbtn" title="Missions">🎯</button><button id="gear" title="Settings">⚙</button></div>
   <div id="toast" class="g"></div>
   <div id="tour" class="g sheet"><h4>Explore</h4><div id="tour-list"></div></div>
   <div id="news" class="g sheet"><h4>Planet news</h4><div id="news-list"></div></div>
@@ -31,6 +31,8 @@
     <div id="stv-years"></div>
     <p class="stv-hint">Tap any two years to compare them. “Coldest” and “hottest” go by the year’s mean air temperature.</p>
   </div>
+  <div id="msn" class="g sheet"><h4>Missions <span id="msn-score" style="float:right;letter-spacing:0"></span></h4><div id="msn-list"></div><p class="note">One mission at a time. Use the weather brush ✎, volcanoes, the speed buttons and the polar-vortex tools in ✦ Explore. Progress shows at the top of the screen.</p></div>
+  <div id="msn-bar" class="g" hidden><span id="mb-i"></span><div class="mb-t"><b id="mb-n"></b><span id="mb-s"></span><div class="mb-p"><i id="mb-f"></i></div></div><button id="mb-x" title="Give up">✕</button></div>
   <div id="civs" class="g sheet">
     <h4>Carbon dioxide</h4>
     <div class="co2"><b id="co2-v">280</b><span>ppm CO₂</span></div>

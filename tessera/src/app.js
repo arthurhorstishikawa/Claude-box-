@@ -591,7 +591,7 @@
   }
 
   /* ── settings ── */
-  const closeSheets = except => { ['#panel', '#tour', '#news', '#stations', '#civs'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
+  const closeSheets = except => { ['#panel', '#tour', '#news', '#stations', '#civs', '#msn'].forEach(id => { if (id !== except) $(id).classList.remove('open'); }); };
   const toggleSheet = id => { closeSheets(id); $(id).classList.toggle('open'); };
   $('#gear').onclick = () => toggleSheet('#panel');
   const seg = (id, cb) => { const el = $(id); el.querySelectorAll('button').forEach(b => b.onclick = () => { el.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); cb(b.dataset.v); }); };
@@ -837,6 +837,7 @@
     const t = $('#ticker'); $('#tk-icon').textContent = icon; $('#tk-text').textContent = text; $('#tk-day').textContent = 'day ' + ev.day.toFixed(0);
     t.dataset.i = 0; t.classList.add('show'); t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
     $('#newsbtn').textContent = EV.news.length; renderNews();
+    try { msnPost(icon, text); } catch (e) { console.error(e); }
   }
   function renderNews() {
     const L = $('#news-list'); if (!L || !EV) return;
@@ -1364,6 +1365,7 @@
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
     try { if (!S.paused || rend.opt.mode === 10) warmTick(); } catch (er) { console.error(er); } if (!S.paused) { try { ensoTick(); } catch (er) { console.error(er); } } if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
     try { monTick(); } catch (er) { console.error(er); }
+    try { msnTick(now); } catch (er) { console.error(er); }
     placeHL(); placePins();
     if (!S.paused) logStations(); if (now - (S.stdT || 0) > 600) { S.stdT = now; drawStations(); if (SV.id) renderSV(); drawCivs(); }
     // dynamic render resolution: keep the frame rate up on slow GPUs
@@ -1391,6 +1393,67 @@
     }
   }
   window.addEventListener('resize', resize);
+
+  /* ── missions: goals to reach with the brush, volcanoes, the vortex tools and time ── */
+  var MSN = null;
+  const msnDone = (() => { try { return new Set(JSON.parse(localStorage.getItem('tessera.msn') || '[]')); } catch (e) { return new Set(); } })();
+  function globalT() { const s = S.sim, m = s.mesh, Sx = s.readTex(s.S[s.cur]), A = s.readTex(s.A[s.cur]); let t = 0, w = 0; for (let i = 0; i < m.N; i++) { const a = m.area[i]; t += a * (0.4 * Sx[i*4] + 0.6 * (A[i*4] + 14)); w += a; } return t / w - 273.15; }
+  function minSLP() { const s = S.sim, A = s.readTex(s.A[s.cur]); let mn = 1e9; for (let i = 0; i < s.mesh.N; i++) mn = Math.min(mn, A[i*4+2]); return 1013.25 * Math.exp(mn); }
+  const MISSIONS = [
+    { id: 'storm', icon: '🌀', t: 'Storm chaser', d: 'Brew a deep storm: get the pressure somewhere below 970 hPa. Tip: the ✎ brush “Low” over warm sea.',
+      tick(st) { const p = minSLP(); st.best = Math.min(st.best || 1e9, p); return { p: Math.min(1, Math.max(0, (1005 - st.best) / 35)), s: 'Deepest low: ' + st.best.toFixed(0) + ' hPa (goal 970)', done: st.best < 970 }; } },
+    { id: 'eqsnow', icon: '❄️', t: 'Snow on the equator', d: 'Get snow lying on land within 10° of the equator. Tip: high mountains and the ✎ “Cold” brush.',
+      tick(st) { const s = S.sim, m = s.mesh, Sx = s.readTex(s.S[s.cur]), el = s.terr.elev; let best = 0; for (let i = 0; i < m.N; i++) if (el[i] > 0 && Math.abs(m.pos[i*3+2]) < 0.174) best = Math.max(best, Sx[i*4+3]); st.best = Math.max(st.best || 0, best); return { p: Math.min(1, st.best / 5), s: 'Deepest equatorial snow: ' + st.best.toFixed(1) + ' mm (goal 5)', done: st.best >= 5 }; } },
+    { id: 'volc', icon: '🌋', t: 'Volcanic winter', d: 'Cool the whole planet by 1 °C within one year. Tip: the ✎ brush has a volcano.', limit: 1,
+      start(st) { st.T0 = globalT(); st.ema = st.T0; },
+      tick(st) { const T = globalT(); st.ema += (T - st.ema) * 0.15; const dT = st.T0 - st.ema; return { p: Math.min(1, Math.max(0, dT)), s: 'Cooled ' + dT.toFixed(2) + ' °C (goal 1.0)', done: dT >= 1 }; } },
+    { id: 'vortex', icon: '💥', t: 'Break the vortex', d: 'Collapse a polar vortex: trigger it in ✦ Explore, or wait for one to break on its own in winter.', ev: ['💥'] },
+    { id: 'outbreak', icon: '🥶', t: 'Arctic outbreak', d: 'Get frigid polar air to spill out of a broken vortex. Break one in winter, then watch.', ev: ['🥶'] },
+    { id: 'nino', icon: '🌊', t: 'Monster El Niño', d: 'Witness an El Niño stronger than +2.2. Rare: speed time up and be patient.',
+      tick(st) { st.best = Math.max(st.best || -9, ENSO.T); return { p: Math.min(1, Math.max(0, st.best / 2.2)), s: 'Strongest El Niño so far: ' + st.best.toFixed(2) + ' (goal 2.2)', done: st.best > 2.2 }; } },
+    { id: 'record', icon: '🔥', t: 'Record breaker', d: 'Have a weather station set a record high. Place stations (tap the globe → 📍) and let the years roll.', ev: ['🔥'] },
+    { id: 'desert', icon: '🏜️', t: 'Desert gardener', d: 'Shrink the world’s deserts by 2 points within two years. Tip: the ✎ “Moisture” brush on desert edges.', limit: 2,
+      start(st) { st.D0 = 100 * (CB.desert || 0); },
+      tick(st) { const D = 100 * (CB.desert || 0), dd = st.D0 - D; return { p: Math.min(1, Math.max(0, dd / 2)), s: 'Deserts: ' + D.toFixed(1) + '% (started at ' + st.D0.toFixed(1) + '%)', done: dd >= 2 }; } },
+    { id: 'hold', icon: '🌡️', t: 'Hold the line', d: 'With nations on, keep global warming under +1.5 °C until every nation runs on clean energy. Volcanoes and the brush are allowed; the CO₂ slider is not.',
+      start(st) { st.T0 = globalT(); st.ema = st.T0; st.peak = 0; },
+      tick(st) { const T = globalT(); st.ema += (T - st.ema) * 0.1; const w = st.ema - st.T0; st.peak = Math.max(st.peak, w);
+        const L = CIV && CIV.on ? CIV.list.filter(c => c.alive) : []; const ind = L.filter(c => c.era >= 3), g = ind.length ? Math.min(...ind.map(c => c.green || 0)) : 0;
+        if (!CIV || !CIV.on) return { p: 0, s: 'Switch nations on in 🏛 first', fail: false };
+        return { p: L.length && ind.length === L.length ? g : 0, s: 'Warming ' + (w >= 0 ? '+' : '') + w.toFixed(2) + ' °C (peak ' + st.peak.toFixed(2) + ', limit 1.5) · greenest laggard ' + Math.round(100 * g) + '%',
+          done: L.length > 0 && ind.length === L.length && g > 0.95, fail: st.peak > 1.5 ? 'Warming passed +1.5 °C' : false }; },
+      ev: { '🎚️': 'You touched the CO₂ slider' } },
+  ];
+  function msnRender() {
+    $('#msn-score').textContent = msnDone.size + ' / ' + MISSIONS.length + ' done';
+    $('#msn-list').innerHTML = MISSIONS.map(m => '<div class="msn-it' + (msnDone.has(m.id) ? ' ok' : '') + '"><div class="ic">' + m.icon + '</div><div class="tx"><b>' + m.t + (m.limit ? ' <small style="color:var(--dim);font-weight:500">· ' + m.limit + ' yr limit</small>' : '') + '</b><span>' + m.d + '</span></div><button data-m="' + m.id + '">' + (MSN && MSN.m.id === m.id ? 'Active' : msnDone.has(m.id) ? 'Again' : 'Start') + '</button></div>').join('');
+    $('#msn-list').querySelectorAll('button').forEach(b => b.onclick = () => msnStart(b.dataset.m));
+  }
+  function msnStart(id) {
+    const m = MISSIONS.find(x => x.id === id); if (!m || !S.sim) return;
+    MSN = { m, st: {}, day0: S.sim.days, t: 0, end: null }; if (m.start) m.start(MSN.st);
+    closeSheets(); $('#msn-bar').hidden = false; document.body.classList.add('msn-on'); $('#msn-bar').classList.remove('done'); $('#mb-i').textContent = m.icon; $('#mb-n').textContent = m.t; $('#mb-s').textContent = m.ev && !m.tick ? 'Waiting for it to happen…' : 'Starting…'; $('#mb-f').style.width = '0%';
+    msnRender();
+  }
+  function msnEnd(ok, why) {
+    if (!MSN) return; const m = MSN.m; MSN.end = performance.now();
+    if (ok) { msnDone.add(m.id); try { localStorage.setItem('tessera.msn', JSON.stringify([...msnDone])); } catch (e) {} $('#msn-bar').classList.add('done'); $('#mb-f').style.width = '100%'; $('#mb-s').textContent = 'Mission complete! 🏆'; post('🏆', 'Mission complete: ' + m.t); }
+    else { $('#mb-s').textContent = 'Mission failed: ' + why; toast('❌ ' + m.t + ' failed — ' + why, 5000); }
+    MSN.over = true; msnRender(); setTimeout(() => { if (MSN && MSN.over) { MSN = null; $('#msn-bar').hidden = true; document.body.classList.remove('msn-on'); msnRender(); } }, 6000);
+  }
+  function msnPost(icon, text) {
+    if (!MSN || MSN.over) return; const ev = MSN.m.ev; if (!ev) return;
+    if (Array.isArray(ev)) { if (ev.includes(icon)) msnEnd(true); }
+    else if (ev[icon]) msnEnd(false, ev[icon]);
+  }
+  function msnTick(now) {
+    if (!MSN || MSN.over || !S.sim || now - MSN.t < 1500) return; MSN.t = now; const m = MSN.m, yrs = (S.sim.days - MSN.day0) / S.yearDays;
+    if (m.tick) { const r = m.tick(MSN.st); $('#mb-f').style.width = Math.round(100 * r.p) + '%'; $('#mb-s').textContent = r.s + (m.limit ? ' · ' + Math.max(0, m.limit - yrs).toFixed(1) + ' yr left' : '');
+      if (r.done) return msnEnd(true); if (r.fail) return msnEnd(false, r.fail); }
+    if (m.limit && yrs > m.limit) msnEnd(false, 'time ran out');
+  }
+  $('#msnbtn').onclick = () => { if ($('#msn').classList.contains('open')) closeSheets(); else { closeSheets('#msn'); msnRender(); $('#msn').classList.add('open'); } };
+  $('#mb-x').onclick = () => { if (MSN && !MSN.over) { toast('Mission abandoned'); } MSN = null; $('#msn-bar').hidden = true; document.body.classList.remove('msn-on'); msnRender(); };
   window.__tessera = S;
   S._civ = () => ({ CIV, CB }); S._warm = () => WARM; S.goTo = (la, lo, d) => goTo(la, lo, d);
   S.load = load;

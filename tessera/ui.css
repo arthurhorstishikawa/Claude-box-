@@ -198,3 +198,16 @@ body.stv-open #hud{visibility:hidden}
 
 #speedbar button.d1{font-size:12px;font-weight:600;letter-spacing:-.02em}
 @media (max-width:440px){#speedbar button{padding:8px 7px;min-width:32px}#speedbar button.mx{padding:8px 7px}#speedbar button.d1{font-size:11px}}
+
+#msn-bar{position:absolute;left:12px;top:calc(var(--top) + 56px);max-width:min(420px,calc(100% - 84px));display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:14px;z-index:2}
+#msn-bar #mb-i{font-size:20px}#msn-bar .mb-t{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+#msn-bar b{font-size:13px}#msn-bar #mb-s{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#msn-bar .mb-p{height:5px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}#msn-bar .mb-p i{display:block;height:100%;width:0;background:linear-gradient(90deg,#6fd0ff,#8dffb0);transition:width .4s}
+#msn-bar #mb-x{border:0;background:none;color:var(--dim);font-size:15px;padding:4px}
+#msn-bar.done .mb-p i{background:#ffd166}
+.msn-it{display:flex;gap:10px;align-items:flex-start;padding:9px 4px;border-bottom:1px solid var(--line)}
+.msn-it .ic{font-size:22px;width:30px;text-align:center}.msn-it .tx{flex:1;min-width:0}.msn-it .tx b{display:block;font-size:14px}.msn-it .tx span{font-size:12px;color:var(--dim);line-height:1.35}
+.msn-it button{border:1px solid var(--line);background:rgba(111,208,255,.12);color:#e8eefc;border-radius:10px;padding:6px 11px;font-size:12.5px;white-space:nowrap}
+.msn-it.ok .ic::after{content:'✅';font-size:12px;position:relative;left:-6px;top:8px}
+#msn-bar[hidden]{display:none}
+body.msn-on #toast{top:calc(var(--top) + 128px)}
