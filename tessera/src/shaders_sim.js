@@ -260,7 +260,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe, tEn;
 uniform isampler2D tNbr;
-uniform float uEnso;
+uniform float uEnso; uniform vec2 uDome;   // heat-dome strength now, northern / southern hemisphere (shape in tEn.w)
 uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge, uStormIn;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
@@ -415,6 +415,9 @@ void main(){
     float nn = (mix(EN.y, EN.z, smoothstep(0.0, 1.0, fract(tn))) - 0.5)*2.0;
     T1 += uNoise*uDt/86400.0*nn; T3 += 0.5*uNoise*uDt/86400.0*nn;
   }
+  // heat dome: a stalled ridge. Sinking air warms the whole column and smothers clouds and storms; sun and dry soil do the rest
+  float dome = texelFetch(tEn, fc, 0).w*(p.z >= 0.0 ? uDome.x : uDome.y);
+  T1 += 1.6*dome*uDt/86400.0; T3 += 0.9*dome*uDt/86400.0;
   // ── orographic uplift: moist lower air forced up slopes condenses, windward side rains ──
   float precip = 0.0;      // g/kg removed this step
   if(land){
@@ -438,7 +441,7 @@ void main(){
   // hot, moist ground: air right at the surface is far more buoyant than the 2 km layer suggests, so land storms
   // fire in the afternoon heat (most tropical land rain falls this way)
   float hotL = land ? sst(293.0, 301.0, Tg)*sst(0.15, 0.4, soil) : 0.0;
-  float satf = sst(0.55 - 0.12*wrm - 0.15*hotL, 0.95 - 0.12*wrm - 0.2*hotL, RH);
+  float satf = sst(0.55 - 0.12*wrm - 0.15*hotL + 0.35*dome, 0.95 - 0.12*wrm - 0.2*hotL + 0.35*dome, RH);
   float Gam = 80.0 - 40.0*satf - 9.0*wrm*satf;
   float ex = max(T1 - T3 + 0.4*hotL*max(Tg - (T1 + 14.0), 0.0) + 4.5*hotL - Gam, 0.0) * min(1.0, uDt/(8.0*3600.0)) * uConv;
   float conv = 0.0;
@@ -462,7 +465,7 @@ void main(){
   float RH2 = clamp(q/max(qsat(T1, ps1),1e-3), 0.0, 1.2);
   float rain = max(cl - 0.015, 0.0) * min(1.0, uDt/(3.0*3600.0));
   cl -= rain; precip += rain;
-  float evc = cl * (1.0-min(RH2,1.0)) * min(1.0, uDt/(5.0*3600.0));
+  float evc = cl * min(1.0, (1.0-min(RH2,1.0)) * min(1.0, uDt/(5.0*3600.0)) + 0.6*dome*min(1.0, uDt/43200.0));
   cl -= evc; q += evc;
   cl = max(cl, 0.0);
   // ── rain and snow cooling ──

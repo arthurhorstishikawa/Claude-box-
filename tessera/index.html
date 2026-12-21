@@ -278,6 +278,7 @@ body.msn-on #toast{top:calc(var(--top) + 128px)}
     <div class="seg wrap" id="seg-w"><button data-v="random">🎲 Surprise</button><button data-v="earth">Earthlike</button><button data-v="pangaea">Supercontinent</button><button data-v="twins">Twins</button><button data-v="shattered">Many continents</button><button data-v="islands">Archipelago</button><button data-v="volcanic">Volcanic</button><button data-v="ocean">Water world</button><button data-v="alpine">Mountains</button><button data-v="polar">Polar lands</button><button data-v="belt">Tropical belt</button><button data-v="dry">Dry world</button><button data-v="classic">Classic</button></div>
     <p class="note" id="w-note"></p>
     <p class="note" id="save-note"></p>
+    <div class="seg"><button id="w-exp">⬇ Export world</button><button id="w-imp">⬆ Import world</button></div><input id="w-file" type="file" accept=".tessera,application/octet-stream" hidden>
     <button class="btn" id="newworld">Generate a new world</button>
     <button class="btn" id="restart">Restart the climate</button>
     <button class="btn" id="monbtn">📊 Test monitor</button>
@@ -967,7 +968,7 @@ void main(){
 const GLSL_THERMO = GLSL_HEAD + GLSL_SIMLIB + `
 uniform sampler2D tPos, tG0, tG1, tA, tB, tC, tS, tE, tMass, tO, tAe, tEn;
 uniform isampler2D tNbr;
-uniform float uEnso;
+uniform float uEnso; uniform vec2 uDome;   // heat-dome strength now, northern / southern hemisphere (shape in tEn.w)
 uniform float uUpw, uGHK, uIceF, uIceB, uIceL, uSeaW, uSeaMix, uIceEdge, uStormIn;   // uIceF: ice growth/melt speed-up for short years (the seasons are compressed)     // uGHK: greenhouse push from CO2 [K], before feedbacks
 uniform sampler2D tZon, tSt; uniform float uNB, uCpl; uniform vec4 uPoke, uPA; uniform float uOroT, uDay, uNoise;
 float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
@@ -1122,6 +1123,9 @@ void main(){
     float nn = (mix(EN.y, EN.z, smoothstep(0.0, 1.0, fract(tn))) - 0.5)*2.0;
     T1 += uNoise*uDt/86400.0*nn; T3 += 0.5*uNoise*uDt/86400.0*nn;
   }
+  // heat dome: a stalled ridge. Sinking air warms the whole column and smothers clouds and storms; sun and dry soil do the rest
+  float dome = texelFetch(tEn, fc, 0).w*(p.z >= 0.0 ? uDome.x : uDome.y);
+  T1 += 1.6*dome*uDt/86400.0; T3 += 0.9*dome*uDt/86400.0;
   // ── orographic uplift: moist lower air forced up slopes condenses, windward side rains ──
   float precip = 0.0;      // g/kg removed this step
   if(land){
@@ -1145,7 +1149,7 @@ void main(){
   // hot, moist ground: air right at the surface is far more buoyant than the 2 km layer suggests, so land storms
   // fire in the afternoon heat (most tropical land rain falls this way)
   float hotL = land ? sst(293.0, 301.0, Tg)*sst(0.15, 0.4, soil) : 0.0;
-  float satf = sst(0.55 - 0.12*wrm - 0.15*hotL, 0.95 - 0.12*wrm - 0.2*hotL, RH);
+  float satf = sst(0.55 - 0.12*wrm - 0.15*hotL + 0.35*dome, 0.95 - 0.12*wrm - 0.2*hotL + 0.35*dome, RH);
   float Gam = 80.0 - 40.0*satf - 9.0*wrm*satf;
   float ex = max(T1 - T3 + 0.4*hotL*max(Tg - (T1 + 14.0), 0.0) + 4.5*hotL - Gam, 0.0) * min(1.0, uDt/(8.0*3600.0)) * uConv;
   float conv = 0.0;
@@ -1169,7 +1173,7 @@ void main(){
   float RH2 = clamp(q/max(qsat(T1, ps1),1e-3), 0.0, 1.2);
   float rain = max(cl - 0.015, 0.0) * min(1.0, uDt/(3.0*3600.0));
   cl -= rain; precip += rain;
-  float evc = cl * (1.0-min(RH2,1.0)) * min(1.0, uDt/(5.0*3600.0));
+  float evc = cl * min(1.0, (1.0-min(RH2,1.0)) * min(1.0, uDt/(5.0*3600.0)) + 0.6*dome*min(1.0, uDt/43200.0));
   cl -= evc; q += evc;
   cl = max(cl, 0.0);
   // ── rain and snow cooling ──
@@ -2566,6 +2570,8 @@ class Sim {
   erupt(p, rate = 10) { this.volc = [p[0], p[1], p[2], rate, this.simSec + 2 * 86400]; this.aeLive = this.simSec + (2 + 10 * this.par.aeDays) * 86400; }
   setBase(data) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tBase); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, data); }
   setEnso(data) { const b = this.enBuf || (this.enBuf = new Float32Array(this.W * this.H * 4)); for (let i = 0; i < b.length; i += 4) b[i] = data[i]; this.upEn(); }
+  setDome(h, cx, cy, cz, r) { const b = this.enBuf || (this.enBuf = new Float32Array(this.W * this.H * 4)), P = this.mesh.pos;   // h: 0 north, 1 south; r: radius [rad]
+    for (let i = 0; i < this.mesh.N; i++) { const z = P[i*3+2]; if ((z >= 0) !== (h === 0)) continue; const d = Math.acos(Math.max(-1, Math.min(1, P[i*3]*cx + P[i*3+1]*cy + z*cz))); b[i*4+3] = r > 0 ? Math.exp(-(d / r) * (d / r)) : 0; } this.upEn(); }
   upEn() { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tEn); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.W, this.H, gl.RGBA, gl.FLOAT, this.enBuf); }
   // the slowly drifting random heating patches change only every 2.5 days: work them out here once, not on the GPU every step
   noiseFields() {
@@ -2654,7 +2660,7 @@ class Sim {
     if (this.aeLive && !this.volc && this.simSec > this.aeLive) { this.aeLive = 0; for (const f of this.fAe) { this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, f.f); this.gl.clearColor(0, 0, 0, 0); this.gl.clear(this.gl.COLOR_BUFFER_BIT); } }
     if (this.aeLive) { const v = this.volc, m = 1 - this.ae;     // volcanic veil (P.aeDays e-folding: a third of this 120-day year ≈ Pinatubo's ~1 yr)
       this.pass(this.pAe, this.fAe[m], { tAe: this.Ae[this.ae], tPos: this.tPos, tC: this.C[c], tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, uDt: this.dt, uDecay: 1 / (P.aeDays * 86400), uVolc: v ? [v[0], v[1], v[2], v[3] * this.dt / 3600] : [0, 0, 1, 0] }); this.ae = m; }
-    this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, uGHK: this.ghk + P.gh0, tEn: this.tEn, uEnso: this.enso, uIceF: Math.min(3, Math.max(1, Math.sqrt(365 / this.opt.yearDays))), uIceB: P.iceB, uIceL: P.iceL, uSeaW: P.seaW, uSeaMix: 1 / (P.seaMix * 86400), uIceEdge: 1 / (P.iceEdge * 86400), uStormIn: P.stormIn, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
+    this.pass(this.pTh, this.fP1[c], { tAe: this.Ae[this.ae], tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[c], tB: this.B[c], tC: this.C[c], tS: this.S[c], tE: this.E[this.ce], tMass: this.tMass, tO: this.Om[this.om], uUpw: P.upw, uGHK: this.ghk + P.gh0, tEn: this.tEn, uEnso: this.enso, uDome: this.domeAmp || [0, 0], uIceF: Math.min(3, Math.max(1, Math.sqrt(365 / this.opt.yearDays))), uIceB: P.iceB, uIceL: P.iceL, uSeaW: P.seaW, uSeaMix: 1 / (P.seaMix * 86400), uIceEdge: 1 / (P.iceEdge * 86400), uStormIn: P.stormIn, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uPoke: this.pk ? this.pk.slice(0, 4) : [0, 0, 1, 0], uPA: this.pk ? this.pk.slice(4, 8) : [0, 0, 0, 0], uNB: this.NB, uXz: this.zonOK ? 1 / (P.tauXz * 86400) : 0, uMfix: (this.steps % 4 === 0) ? 1 : 0, uEfix: this.steps > 0 ? 1 : 0, uTauR: P.tauR, uLat: P.lat, uXr: 1/(P.tauX*86400),
       uDt: this.dt, uSD: sD, uCD: cD, uOroT: P.oroT, uDay: this.days, uNoise: P.noise, uAlphaX: P.alphaX, uStab: P.stab, uKS: P.ks, uSeaSST: P.seaSST, uWarm: P.warm, uEvap: P.evap, uConv: P.conv });
     this.pass(this.pMom, this.fP2[c], { tPos: this.tPos, tG0: this.tG0, tG1: this.tG1, tNbr: this.tNbr, tA: this.A[n], tB: this.B[c], tC: this.C[c], tRD: this.RD, tZon: this.tZon, tSt: this.tSt[this.cs], uCpl: this.zonOK ? P.stCpl : 0, uNB: this.NB, uSD: sD, uUz: this.zonOK ? 1 / (P.tauU * 86400) : 0,
       uDt: this.dt, uKD: P.kd, uKV: P.kv, uOro: P.oro, uFric: P.fric, uFricU: P.fricU });
@@ -4306,7 +4312,7 @@ class Renderer {
     S.fc = (S.fc || 0) + 1; if (!(S.lite && !S.paused && S.speed > 1 && !pointers.size && !cam.goto && !CINE.on && (S.fc & 1))) rend.draw();   // lite: draw every other frame while time runs fast
     if (now - S.scanT > 1500 && sim.days - EV.scanDay > 0.2 && !pointers.size) { S.scanT = now; EV.scanDay = sim.days; try { scanEvents(); } catch (er) { console.error(er); } }
     if (S.hunt && now - (S.huntT || 0) > 300) { S.huntT = now; try { huntCheck(); } catch (er) { console.error(er); S.hunt = null; } }
-    try { if (!S.paused || rend.opt.mode === 10) warmTick(); } catch (er) { console.error(er); } if (!S.paused) { try { ensoTick(); } catch (er) { console.error(er); } } if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
+    try { if (!S.paused || rend.opt.mode === 10) warmTick(); } catch (er) { console.error(er); } if (!S.paused) { try { ensoTick(); domeTick(); } catch (er) { console.error(er); } } if (!S.paused && CIV) { try { carbonTick(); civTick(); } catch (er) { console.error(er); } } if (CIV) { civUpload(); placeCivs(); }
     try { monTick(); } catch (er) { console.error(er); }
     try { msnTick(now); } catch (er) { console.error(er); }
     placeHL(); placePins();
@@ -4337,6 +4343,57 @@ class Renderer {
   }
   window.addEventListener('resize', resize);
 
+
+
+  /* ── export / import: the whole planet as one file, to move it to another copy or device ── */
+  const TA = { Float32Array, Int16Array, Int32Array, Uint8Array, Uint16Array, Int8Array, Uint32Array, Float64Array };
+  function packSave(d) { const bufs = []; let n = 0;
+    const walk = v => { if (v && ArrayBuffer.isView(v)) { const b = new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)); bufs.push(b); n += b.length; return { __ta: v.constructor.name, i: bufs.length - 1 }; }
+      if (Array.isArray(v)) return v.map(walk); if (v && typeof v === 'object') { const o = {}; for (const k in v) o[k] = walk(v[k]); return o; } return v; };
+    const js = new TextEncoder().encode(JSON.stringify({ d: walk(d), sz: bufs.map(b => b.length) })), out = new Uint8Array(8 + js.length + n), dv = new DataView(out.buffer);
+    out.set([84, 83, 82, 49]); dv.setUint32(4, js.length, true); out.set(js, 8); let o = 8 + js.length; for (const b of bufs) { out.set(b, o); o += b.length; } return out; }
+  function unpackSave(u) { if (!(u[0] === 84 && u[1] === 83 && u[2] === 82 && u[3] === 49)) throw new Error('not a TESSERA world file');
+    const dv = new DataView(u.buffer, u.byteOffset), jl = dv.getUint32(4, true), H = JSON.parse(new TextDecoder().decode(u.subarray(8, 8 + jl))); const bufs = []; let o = 8 + jl; for (const z of H.sz) { bufs.push(u.slice(o, o + z)); o += z; }
+    const walk = v => { if (v && typeof v === 'object' && v.__ta) { const b = bufs[v.i]; return new TA[v.__ta](b.buffer, 0, b.byteLength / TA[v.__ta].BYTES_PER_ELEMENT); } if (Array.isArray(v)) return v.map(walk); if (v && typeof v === 'object') { const r = {}; for (const k in v) r[k] = walk(v[k]); return r; } return v; };
+    return walk(H.d); }
+  async function gz(u, dir) { if (typeof CompressionStream === 'undefined') return u; const st = new Blob([u]).stream().pipeThrough(dir ? new CompressionStream('gzip') : new DecompressionStream('gzip')); return new Uint8Array(await new Response(st).arrayBuffer()); }
+  $('#w-exp').onclick = async () => {
+    try { await saveGame('export'); const d = await idbDo('readonly', st => st.get('auto')); if (!d) throw new Error('nothing saved yet');
+      const raw = packSave(d), z = await gz(raw, true), blob = new Blob([z], { type: 'application/octet-stream' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'tessera-' + (WNAME[S.sim.terr.kind] || S.wtype).toLowerCase().replace(/\W+/g, '-') + '-' + S.seed + '-year' + Math.floor(S.sim.days / S.yearDays) + '.tessera';
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); toast('World exported (' + (z.length / 1e6).toFixed(1) + ' MB). Keep the file safe.', 4000);
+    } catch (e) { console.error(e); toast('Export failed: ' + e.message, 5000); } };
+  $('#w-imp').onclick = () => $('#w-file').click();
+  $('#w-file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { let u = new Uint8Array(await f.arrayBuffer()); if (u[0] === 0x1f && u[1] === 0x8b) u = await gz(u, false); const d = unpackSave(u);
+      if (!(d && d.v === 1 && d.sim)) throw new Error('not a TESSERA world file'); if (d.L !== S.L) throw new Error('this world was made at a different detail level');
+      await idbDo('readwrite', st => st.put(d, 'auto')); closeSheets(); toast('Loading the imported world…', 3000); S.tryResume = true; load();
+    } catch (er) { console.error(er); toast('Import failed: ' + er.message, 5000); } };
+  /* ── heat domes: now and then in summer a high stalls over mid-latitude land for one to three weeks ── */
+  var DOME = { sim: null, h: [null, null], lastD: -1, cool: [0, 0] };
+  function domeTick() {
+    const sim = S.sim; if (!sim) return; if (DOME.sim !== sim) { DOME = { sim, h: [null, null], lastD: sim.days, cool: [0, 0] }; sim.domeAmp = [0, 0]; }
+    const d = sim.days; if (d - DOME.lastD < 0.25 && d >= DOME.lastD) return; const step = Math.max(0, Math.min(d - DOME.lastD, 5)); DOME.lastD = d;
+    const sD = sim.decl()[0], m = sim.mesh, el = sim.terr.elev, amp = [0, 0];
+    for (let h = 0; h < 2; h++) {
+      const D = DOME.h[h];
+      if (D) { const t = d - D.t0; if (t > D.dur || t < 0) { DOME.h[h] = null; DOME.cool[h] = d + 4; sim.setDome(h, 0, 0, 1, 0); continue; }
+        amp[h] = D.a * Math.min(1, t / 3) * Math.min(1, (D.dur - t) / 3); continue; }
+      const summer = h === 0 ? sD > 0.12 : sD < -0.12; if (!summer || d < DOME.cool[h] || d < 60) continue;
+      const pr = 0.06 * (1 + 0.3 * Math.max(0, sim.ghk || 0)) * step; if (Math.random() > pr) continue;
+      // the simulated weather picks the spot: hot, dry land already sitting under high pressure
+      const A = sim.readTex(sim.A[sim.cur]), Sx = sim.readTex(sim.S[sim.cur]); let c = -1, best = 0;
+      for (let i = 0; i < m.N; i++) { const la = Math.asin(m.pos[i*3+2]) * 180 / Math.PI; if (!(el[i] > 0 && el[i] < 2200 && (h === 0 ? la : -la) > 25 && Math.abs(la) < 55)) continue;
+        const slp = 1013.25 * Math.exp(A[i*4+2]), T = 0.4 * Sx[i*4] + 0.6 * (A[i*4] + 14) - 273.15, soil = Sx[i*4+2];
+        if (slp < 1012 || T < 18 || Sx[i*4+3] > 2) continue; const sc = (slp - 1012) + 10 * (1 - soil) + 0.4 * (T - 18) + 2 * Math.random(); if (sc > best) { best = sc; c = i; } }
+      if (c < 0) continue;
+      const dur = 7 + Math.random() * 13, a = 0.8 + Math.random() * 0.6;
+      DOME.h[h] = { t0: d, dur, a, c }; sim.setDome(h, m.pos[c*3], m.pos[c*3+1], m.pos[c*3+2], 0.2);
+      const lat = Math.asin(m.pos[c*3+2]), lon = Math.atan2(m.pos[c*3+1], m.pos[c*3]);
+      post('🥵', (a > 1.2 ? 'A fierce heat dome' : 'A heat dome') + ' parks over ' + Math.abs(lat * 57.3).toFixed(0) + '°' + (lat >= 0 ? 'N' : 'S') + ' ' + Math.abs(lon * 57.3).toFixed(0) + '°' + (lon >= 0 ? 'E' : 'W') + ': a stalled high bakes the land under clear skies for ' + Math.round(dur) + ' days or so', lat, lon);
+    }
+    sim.domeAmp = amp;
+  }
   /* ── missions: goals to reach with the brush, volcanoes, the vortex tools and time ── */
   var MSN = null;
   const msnDone = (() => { try { return new Set(JSON.parse(localStorage.getItem('tessera.msn') || '[]')); } catch (e) { return new Set(); } })();
