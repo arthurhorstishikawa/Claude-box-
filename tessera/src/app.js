@@ -1410,13 +1410,20 @@
   async function gz(u, dir) { if (typeof CompressionStream === 'undefined') return u; const st = new Blob([u]).stream().pipeThrough(dir ? new CompressionStream('gzip') : new DecompressionStream('gzip')); return new Uint8Array(await new Response(st).arrayBuffer()); }
   $('#w-exp').onclick = async () => {
     try { await saveGame('export'); const d = await idbDo('readonly', st => st.get('auto')); if (!d) throw new Error('nothing saved yet');
-      const raw = packSave(d), z = await gz(raw, true), blob = new Blob([z], { type: 'application/octet-stream' }), a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = 'tessera-' + (WNAME[S.sim.terr.kind] || S.wtype).toLowerCase().replace(/\W+/g, '-') + '-' + S.seed + '-year' + Math.floor(S.sim.days / S.yearDays) + '.tessera';
-      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); toast('World exported (' + (z.length / 1e6).toFixed(1) + ' MB). Keep the file safe.', 4000);
+      const raw = packSave(d), z = await gz(raw, true); let b64 = ''; for (let i = 0; i < z.length; i += 0x8000) b64 += String.fromCharCode.apply(null, z.subarray(i, i + 0x8000));
+      const txt = JSON.stringify({ format: 'tessera-world', v: 1, gz: z !== raw, seed: S.seed, world: S.wtype, year: Math.floor(S.sim.days / S.yearDays), data: btoa(b64) });
+      const name = 'tessera-' + (WNAME[S.sim.terr.kind] || S.wtype).toLowerCase().replace(/\W+/g, '-') + '-' + S.seed + '-year' + Math.floor(S.sim.days / S.yearDays) + '.json', mb = (txt.length / 1e6).toFixed(1);
+      const dl = window.claude && window.claude.use ? await Promise.race([window.claude.use('downloads'), new Promise(r => setTimeout(() => r(null), 8000))]) : null;
+      if (dl) { try { await dl.save({ filename: name, data: new Blob([txt]) }); toast('World exported (' + mb + ' MB). Keep the file safe.', 4000); } catch (er) { toast(er && er.code === 'declined' ? 'Export cancelled' : er && er.code === 'host_unavailable' ? 'This app can’t save files: open the artifact in a browser to export' : 'Export failed: ' + (er && (er.message || er.code)), 5000); } return; }
+      if (window.claude && window.claude.use) { toast('Saving files isn’t available in this view', 5000); return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = name;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); toast('World exported (' + mb + ' MB). Keep the file safe.', 4000);
     } catch (e) { console.error(e); toast('Export failed: ' + e.message, 5000); } };
   $('#w-imp').onclick = () => $('#w-file').click();
   $('#w-file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { let u = new Uint8Array(await f.arrayBuffer()); if (u[0] === 0x1f && u[1] === 0x8b) u = await gz(u, false); const d = unpackSave(u);
+    try { let u = new Uint8Array(await f.arrayBuffer());
+      if (u[0] === 0x7b) { const j = JSON.parse(new TextDecoder().decode(u)); if (j.format !== 'tessera-world') throw new Error('not a TESSERA world file'); const bs = atob(j.data); u = new Uint8Array(bs.length); for (let i = 0; i < bs.length; i++) u[i] = bs.charCodeAt(i); }
+      if (u[0] === 0x1f && u[1] === 0x8b) u = await gz(u, false); const d = unpackSave(u);
       if (!(d && d.v === 1 && d.sim)) throw new Error('not a TESSERA world file'); if (d.L !== S.L) throw new Error('this world was made at a different detail level');
       await idbDo('readwrite', st => st.put(d, 'auto')); closeSheets(); toast('Loading the imported world…', 3000); S.tryResume = true; load();
     } catch (er) { console.error(er); toast('Import failed: ' + er.message, 5000); } };
