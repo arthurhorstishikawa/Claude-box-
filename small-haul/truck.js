@@ -40,7 +40,7 @@
     suspension: {
       name: 'Suspension', costs: [60, 140, 280],
       notes: ['Leaf springs. Bangs the freight about.', 'New dampers. Kinder to the freight.', 'Long-travel springs. Wheels stay on the ground.', 'Air suspension. Eggs would survive it.'],
-      k: [30, 26, 22, 19], zeta: [0.22, 0.4, 0.58, 0.75], travel: [0.17, 0.21, 0.26, 0.31], stop: [1, 0.7, 0.45, 0.3], rest: [0.24, 0.26, 0.29, 0.33],
+      k: [25, 22, 19, 17], zeta: [0.5, 0.62, 0.74, 0.85], travel: [0.22, 0.25, 0.29, 0.33], stop: [1, 0.7, 0.45, 0.3], rest: [0.24, 0.26, 0.29, 0.33],
     },
     wheels: {
       name: 'Wheel size', costs: [60, 150],
@@ -76,10 +76,10 @@
 
   // grip: how hard a tyre can hold per unit of load, drag: rolling resistance, soft: how deep mud gets; [dry, wet]
   const SURFACE = {
-    [GRASS]: { name: 'Grass', wetName: 'Wet grass', grip: [0.8, 0.55], drag: [0.03, 0.045], soft: [0.1, 0.5] },
-    [SAND]: { name: 'Sand', wetName: 'Damp sand', grip: [0.58, 0.66], drag: [0.06, 0.04], soft: [0.48, 0.34] },
-    [DIRT]: { name: 'Dirt track', wetName: 'Mud', grip: [0.82, 0.48], drag: [0.02, 0.04], soft: [0.08, 0.85] },
-    [GRAVEL]: { name: 'Gravel', wetName: 'Wet gravel', grip: [0.78, 0.66], drag: [0.02, 0.024], soft: [0, 0.06] },
+    [GRASS]: { name: 'Grass', wetName: 'Wet grass', grip: [0.88, 0.66], drag: [0.03, 0.045], soft: [0.1, 0.5] },
+    [SAND]: { name: 'Sand', wetName: 'Damp sand', grip: [0.66, 0.72], drag: [0.06, 0.04], soft: [0.48, 0.34] },
+    [DIRT]: { name: 'Dirt track', wetName: 'Mud', grip: [0.9, 0.6], drag: [0.02, 0.04], soft: [0.08, 0.85] },
+    [GRAVEL]: { name: 'Gravel', wetName: 'Wet gravel', grip: [0.88, 0.76], drag: [0.02, 0.024], soft: [0, 0.06] },
   };
 
   function createTruck(world, levels) {
@@ -120,7 +120,8 @@
       let lift = 0, tp = 0, tr = 0, hits = 0, puddle = 0, wheelSunk = 0, bodySunk = 0, bogged = 0;
       for (const w of wheels) {
         w.wx = truck.x + cy * w.x + sy * w.z; w.wz = truck.z - sy * w.x + cy * w.z;
-        w.ground = world.height(w.wx, w.wz) - w.bog * 0.24; // a bogged wheel stands in its own hole
+        // a big soft tyre rests on a patch of ground, not a point, so it rolls over small lumps
+        const e = radius * 0.8, mid = world.height(w.wx, w.wz); w.ground = Math.max(mid * 0.4 + (world.height(w.wx + sy * e, w.wz + cy * e) + world.height(w.wx - sy * e, w.wz - cy * e)) * 0.3, mid - 0.06) - w.bog * 0.24; // a bogged wheel stands in its own hole
         const mount = truck.y + sp * w.z + sr * w.x;
         const loosewater = world.water(w.wx, w.wz), still = world.still(w.wx, w.wz);
         w.deep = Math.max(0, still > 0 ? still + loosewater : loosewater); puddle += Math.max(0, loosewater) / 6; if (w.deep > 0) w.deep += w.bog * 0.24;
@@ -163,7 +164,8 @@
       truck.steer += (input.steer - truck.steer) * Math.min(1, dt * 5);
       const lock = truck.steer * 0.74 / (1 + v0 * 0.15), idle = !input.go && !input.back && v0 < 0.35 && !input.reel;
       let drive = 0, brake = 0, F = 0, L = 0, Y = 0, slip = 0;
-      const pullAt = (v, limit) => Math.min(most, power / Math.max(v, 0.5)) * clamp((1 - v / limit) * 5, 0, 1);
+      const climb = truck.low ? 1 : 1 + clamp(Math.sin(truck.pitch) * Math.sign(input.back && !input.go ? -1 : 1) * 2.2, 0, 0.8) * clamp(1.6 - v0 * 0.35, 0, 1); // on a hill the gearbox drops down by itself
+      const pullAt = (v, limit) => Math.min(most * climb, power / Math.max(v, 0.5)) * clamp((1 - v / limit) * 5, 0, 1);
       if (input.go > 0) { if (vf < -0.3) brake = input.go; else drive = pullAt(v0, top) * input.go; }
       truck.braking = input.back > 0 && vf > 0.3;
       if (truck.braking) brake = input.back; else if (input.back > 0) drive = -pullAt(v0, truck.low ? 2 : 3) * 0.9 * input.back;
@@ -180,7 +182,8 @@
         const plane = 1 - 0.3 * clamp((w.deep - 0.05) / 0.12, 0, 1) * clamp((v0 - 4) / 5, 0, 1);
         w.cap = w.hit ? 1.12 * w.grip * plane * (1 - 0.3 * w.bog) * w.load : 0;
       }
-      const axleShare = 1 / 6, locked = truck.low && levels.lockers;
+      // Half the pull goes evenly to all wheels, the rest to whichever axles can use it.
+      const locked = truck.low && levels.lockers, roomOf = i => (locked ? wheels[i].cap : Math.min(wheels[i].cap, wheels[i ^ 1].cap * 1.8 + 0.2 * M)); let rooms = 1e-6; for (let i = 0; i < 6; i++) rooms += roomOf(i);
       for (const [i, w] of wheels.entries()) {
         const front = i < 2, lvx = vl + w.z * truck.yawV, lvz = vf - w.x * truck.yawV, mate = wheels[i ^ 1];
         // water drags on each corner by how much of it is under, relative to how the water itself moves
@@ -189,7 +192,7 @@
           const c = (w.sunk * 1.1 + w.hull * 3.2) / 6 + Math.hypot(rx, rz) * (w.sunk * 0.05 + w.hull * 1.3) / 6; F -= rz * c; L -= rx * c; Y += -w.z * rx * c + w.x * rz * c;
         }
         // An open differential gives both wheels only what the one with less grip can take.
-        const share = drive * axleShare, room = locked ? w.cap : Math.min(w.cap, mate.cap * 1.15 + 0.05);
+        const room = roomOf(i), share = drive * (0.5 / 6 + 0.5 * room / rooms);
         const limit = truck.low ? 2.3 : 6.5, over = Math.max(0, Math.abs(share) * (1 + Math.max(0, 0.6 - v0 * 0.3)) - (locked ? w.cap : w.cap <= mate.cap ? w.cap : 1e9) * 0.94), spin = clamp(over * 5, 0, limit) * Math.sign(drive || 1);
         w.skid = 0; w.slipV = lerp(w.slipV, w.hit ? spin : drive ? limit * 0.8 * Math.sign(drive) : 0, Math.min(1, dt * 6)); w.roll = vf;
         if (!w.hit) continue;

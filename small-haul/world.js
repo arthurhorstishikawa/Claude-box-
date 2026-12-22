@@ -35,7 +35,7 @@ const puddleWorldSource = function () {
   const fbm = (x, y) => noise(x, y) * 0.55 + noise(x * 2.1 + 7, y * 2.1 + 3) * 0.3 + noise(x * 4.3 + 1, y * 4.3 + 9) * 0.15;
 
   // Heights along the edges between gardens come from the seed alone, so both sides agree.
-  function edgeHeight(seed, x, z) { const a = seed % 5000, h = (fbm(x * 0.024 + a, z * 0.024 - a) - 0.47) * 9 + (noise(x * 0.11 + a, z * 0.11) - 0.5) * 0.9 + 0.7; return h < 0 ? h * 0.18 : h; }
+  function edgeHeight(seed, x, z) { const a = seed % 5000, h = (fbm(x * 0.024 + a, z * 0.024 - a) - 0.47) * 7.5 + (noise(x * 0.11 + a, z * 0.11) - 0.5) * 0.5 + 0.7; return h < 0 ? h * 0.18 : h; }
   const rimOf = (x, z) => HALF - Math.max(Math.abs(x), Math.abs(z)); // distance to the edge, in garden coordinates
   // Where lanes cross an edge. side 0: between (i-1, j) and (i, j). side 1: between (i, j-1) and (i, j).
   const crossing = (seed, side, i, j) => { const a = (seed % 100003) + side * 7919; return hash(i * 3 + a, j * 5 - a) < 0.16 ? null : (hash(i * 11 - a, j * 17 + a) - 0.5) * 52; };
@@ -52,7 +52,7 @@ const puddleWorldSource = function () {
 
     // --- hills: warped noise with some ridges, then worn down by running water ---
     const M = 192, U = SIZE / (M - 1), land = new Float32Array(M * M);
-    const amp = between(11, 18), ridge = between(2, 7), scale = between(0.028, 0.042);
+    const amp = between(9.5, 14), ridge = between(1.5, 4.5), scale = between(0.028, 0.042);
     for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) {
       const X = x * U, Z = z * U, wx = (f(X * 0.03 + 50, Z * 0.03) - 0.5) * 26, wz = (f(X * 0.03, Z * 0.03 + 90) - 0.5) * 26;
       const a = f((X + wx) * scale, (Z + wz) * scale), b = 1 - Math.abs(f((X - wz) * scale * 0.9 + 300, (Z + wx) * scale * 0.9) * 2 - 1);
@@ -366,6 +366,14 @@ const puddleWorldSource = function () {
       p.y = p.y.map((y, i) => y + a * smooth(Math.min(16, n * 0.6), 0, i) + b * smooth(Math.min(16, n * 0.6), 0, n - 1 - i));
       p.y = p.y.map((y, i) => { const t = smooth(9, 4.5, rimOf(p.pts[i][0], p.pts[i][1])); return t ? lerp(y, Math.max(-0.2, edgeHeight(seed, p.pts[i][0] + X0, p.pts[i][1] + Z0)), t) : y; }); // the garden next door does the same
       if (p.house && p.house.id === 'home') { const up = Math.max(0, 0.85 - p.y[n - 1]); p.y = p.y.map((y, i) => y + up * smooth(Math.min(34, n * 0.8), 0, n - 1 - i)); } // home stays above any flood
+      { // No track climbs steeper than a plain truck can manage: hills are cut through and hollows filled in.
+        let i0 = 0, i1 = n - 1; while (i0 < i1 && rimOf(...p.pts[i0]) < 2) i0++; while (i1 > i0 && rimOf(...p.pts[i1]) < 2) i1--; // the border itself is shared with next door
+        const e0 = p.y[i0], e1 = p.y[i1], g = Math.max(0.17 * 0.4, Math.abs(e1 - e0) / Math.max(1, i1 - i0)), hi = p.y.slice(), lo = p.y.slice();
+        for (let i = i0 + 1; i <= i1; i++) { hi[i] = Math.min(hi[i], hi[i - 1] + g); lo[i] = Math.max(lo[i], lo[i - 1] - g); }
+        for (let i = i1 - 1; i >= i0; i--) { hi[i] = Math.min(hi[i], hi[i + 1] + g); lo[i] = Math.max(lo[i], lo[i + 1] - g); }
+        const cut = p.y.map((y, i) => i <= i0 || i >= i1 ? y : clamp((hi[i] + lo[i]) / 2, Math.max(e0 - g * (i - i0), e1 - g * (i1 - i)), Math.min(e0 + g * (i - i0), e1 + g * (i1 - i))));
+        p.y = cut.map((y, i) => { const w = Math.min(6, i - i0, i1 - i); if (w <= 0) return y; let t = 0; for (let k = -w; k <= w; k++) t += cut[i + k]; return t / (2 * w + 1); }); // rounded crests
+      }
       if (p.house) p.house.y = p.y[n - 1];
     }
 
@@ -377,7 +385,7 @@ const puddleWorldSource = function () {
       const best = new Map();
       p.pts.forEach((q, i) => {
         const endPad = p.house ? smooth(6, 0, (p.pts.length - 1 - i) * 0.4) * 2 : 0; // turning circle by the house
-        const w = p.w + endPad, R = w + 4.8;
+        const w = p.w + endPad, R = w + 6.5;
         const x0 = Math.max(0, Math.ceil(toCell(q[0] - R))), x1 = Math.min(N - 1, Math.floor(toCell(q[0] + R)));
         const z0 = Math.max(0, Math.ceil(toCell(q[1] - R))), z1 = Math.min(N - 1, Math.floor(toCell(q[1] + R)));
         for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
@@ -386,7 +394,7 @@ const puddleWorldSource = function () {
         }
       });
       for (const [k, [d, y, w]] of best) {
-        const t = smooth(4.8, 0, d);
+        const t = smooth(6.5, 0, d);
         sumW[k] += t * t; sumY[k] += y * t * t;
         maxW[k] = Math.max(maxW[k], t);
         roadDist[k] = Math.min(roadDist[k], d);
@@ -415,10 +423,10 @@ const puddleWorldSource = function () {
 
       let yard = 1; for (const c of houses) yard = Math.min(yard, 0.22 + 0.78 * smooth(5, 9, Math.hypot(x - c.stop.x, z - c.stop.z))); // yards are kept level
       // Lanes sit a little low and are full of dips: that is where the water ends up.
-      const pot = (smooth(0.5, 0.8, noise(gx * 0.27 + 31, gz * 0.27 + 17)) * 0.36 + smooth(0.6, 0.85, noise(gx * 0.8 + 3, gz * 0.8 + 8)) * 0.1) * yard;
+      const pot = (smooth(0.5, 0.8, noise(gx * 0.17 + 31, gz * 0.17 + 17)) * 0.26 + smooth(0.6, 0.9, noise(gx * 0.45 + 3, gz * 0.45 + 8)) * 0.05) * yard;
       const crown = yard * clamp(-roadDist[k] / 1.3, 0, 1);
       h += hard * (crown * 0.1 - 0.02 - pot) - wheel[k] * 0.075;
-      h += (1 - hard) * ((noise(gx * 0.9, gz * 0.9) - 0.5) * 0.24 + (noise(gx * 0.33 + 60, gz * 0.33) - 0.5) * 0.5) + hard * (noise(gx * 1.7, gz * 1.7) - 0.5) * 0.09;
+      h += (1 - hard) * ((noise(gx * 0.9, gz * 0.9) - 0.5) * 0.09 + (noise(gx * 0.25 + 60, gz * 0.25) - 0.5) * 0.4) + hard * (noise(gx * 1.7, gz * 1.7) - 0.5) * 0.02;
 
       H[k] = h;
       splat[k * 4] = sand * 255; splat[k * 4 + 1] = dirt * 255; splat[k * 4 + 2] = gravel * 255; splat[k * 4 + 3] = 255;

@@ -463,7 +463,7 @@
   }
 
   // ------------------------------------------------------------------ camera
-  const eye = new T.Vector3(), look = new T.Vector3(), wantE = new T.Vector3(), wantL = new T.Vector3(), headE = new T.Euler(0, 0, 0, 'YXZ'), headQ = new T.Quaternion(), headP = new T.Vector3(); let swing = 0, bunkK = 0, pull = 1;
+  const eye = new T.Vector3(), look = new T.Vector3(), wantE = new T.Vector3(), wantL = new T.Vector3(), headE = new T.Euler(0, 0, 0, 'YXZ'), headQ = new T.Quaternion(), headP = new T.Vector3(); let swing = 0, bunkK = 0, pull = 1, levelP = 0, levelR = 0; const STEADY = 1; // eyes stay on the horizon while the cab rocks around them
   function aim(dt = 1 / 60) {
     if (mode === 'garage') { const a = pose.yaw + 0.75 + Math.sin(clock * 0.2) * 0.35, side = innerHeight < 480, G = portrait ? 10 : 6.6; wantE.set(pose.x + Math.sin(a) * G, pose.y + G * 0.24, pose.z + Math.cos(a) * G); wantL.set(pose.x, pose.y + (side ? 0.5 : portrait ? -1.9 : -1.4), pose.z); if (side) { wantL.x += Math.cos(a) * 2.2; wantL.z -= Math.sin(a) * 2.2; } return; }
     if (mode === 'title') { const a = pose.yaw + 0.55 + Math.sin(clock * 0.1) * 0.4, G = portrait ? 9 : 7.2; wantE.set(pose.x + Math.sin(a) * G, pose.y + 1.1, pose.z + Math.cos(a) * G); wantL.set(pose.x, pose.y + 0.75, pose.z); if (innerHeight < 480) { wantL.x -= Math.cos(a) * 2; wantL.z += Math.sin(a) * 2; } return; }
@@ -476,17 +476,17 @@
     lens.uniforms.lid.value = lid; const heavy = mode === 'drive' ? smooth(0.7, 1, save.tired) : 0;
     if (seated()) { // sitting at the wheel: your head sways against the truck's movements
       const f = [truck.vx * Math.sin(pose.yaw) + truck.vz * Math.cos(pose.yaw), truck.vy], ax = calm ? 0 : clamp((f[0] - lastV[0]) / dt, -12, 12), ay = calm ? 0 : clamp((f[1] - lastV[1]) / dt, -30, 30); lastV = f;
-      jogV.x += (-jog.x * 90 - jogV.x * 11 - truck.rollV * (calm ? 0 : 0.5)) * dt; jogV.y += (-jog.y * 130 - jogV.y * 13 - ay * 0.028) * dt; jogV.z += (-jog.z * 90 - jogV.z * 12 - ax * 0.07) * dt; jog.addScaledVector(jogV, dt); jog.clampScalar(-0.05, 0.05);
+      jogV.x += (-jog.x * 90 - jogV.x * 11 - truck.rollV * (calm ? 0 : 0.2)) * dt; jogV.y += (-jog.y * 130 - jogV.y * 13 - ay * 0.01) * dt; jogV.z += (-jog.z * 90 - jogV.z * 12 - ax * 0.07) * dt; jog.addScaledVector(jogV, dt); jog.clampScalar(-0.05, 0.05);
       const goal = mode === 'sleep' && nap < 4.3 ? 1 : 0; bunkK += (goal - bunkK) * (1 - Math.exp(-dt * 3.4)); const b = smooth(0, 1, bunkK);
       headP.set(lerp(CAB.eye[0], 0.26, b), lerp(CAB.eye[1], 0.72, b) + Math.sin(b * Math.PI) * 0.14, lerp(CAB.eye[2], -0.16, b)); if (!b) headP.add(jog); headP.z += Math.abs(lookX) > 1.2 && !b ? 0.05 : 0;
-      headE.set(lerp((portrait ? -0.04 : -0.17) - lookY, 0.0, b), Math.PI + lerp(-lookX, -1.3, b), lerp(jog.x * 0.6, 0.35, b)); headQ.setFromEuler(headE);
+      headE.set(lerp((portrait ? -0.04 : -0.17) - lookY, 0.0, b), Math.PI + lerp(-lookX, -1.3, b), lerp(jog.x * 0.6, 0.35, b)); if (!b) { const e = 1 - Math.exp(-dt * 2.2); levelP += (pose.pitch - levelP) * e; levelR += (pose.roll - levelR) * e; headE.x -= clamp(pose.pitch - levelP, -0.2, 0.2) * 0.65 * STEADY; headE.z += clamp(pose.roll - levelR, -0.2, 0.2) * 0.65 * STEADY; } headQ.setFromEuler(headE);
       const g = model.group; camera.position.copy(headP).applyMatrix4(g.matrixWorld); camera.quaternion.copy(g.quaternion).multiply(headQ); swing = pose.yaw; eye.copy(camera.position); lens.uniforms.amt.value = heavy * 1.2; lens.uniforms.mid.value = 0.5; rainMesh.material.uniforms.uKeep.value = 1.5; return;
     }
     rainMesh.material.uniforms.uKeep.value = 0; lens.uniforms.amt.value = mode === 'drive' ? heavy : 0.35; lens.uniforms.mid.value = 0.46;
     aim(dt); wantE.y = Math.max(wantE.y, world.height(wantE.x, wantE.z) + 0.9, world.rise > 0.01 ? world.level + 0.7 : -99);
     const k = 1 - Math.exp(-dt * (mode === 'drive' ? 7 : 3)); eye.lerp(wantE, k); look.lerp(wantL, k); camera.position.copy(eye); camera.position.y = Math.max(camera.position.y, world.height(eye.x, eye.z) + 0.5); camera.lookAt(look);
   }
-  function snapCamera() { remember(); blend(1); swing = truck.yaw; for (let i = 0; i < 40; i++) aim(); eye.copy(wantE); look.copy(wantL); jog.set(0, 0, 0); jogV.set(0, 0, 0); lastV = [0, 0]; }
+  function snapCamera() { remember(); blend(1); swing = truck.yaw; for (let i = 0; i < 40; i++) aim(); eye.copy(wantE); look.copy(wantL); jog.set(0, 0, 0); jogV.set(0, 0, 0); lastV = [0, 0]; levelP = pose.pitch; levelR = pose.roll; }
 
   // ------------------------------------------------------------------ frame
   const STEP = 1 / 120, still = { steer: 0, go: 0, back: 0 }, ahead = { x: 0, z: 0 }; let last = 0, acc = 0, hudIn = 0, seekIn = 0, half = false;
@@ -577,5 +577,5 @@
     requestAnimationFrame(t => { last = t - 16; frame(t); });
   }, 60);
 
-  globalThis.__haul = { get s() { return { world, lots, truck, car: truck, model, cab, weather, save, mode, home, far, place, day, night, stuckFor, stuck, trail, lid }; }, tick, draw, grow, setWeather, begin, openSheet, closeSheet, rebuild, showLoad, snapCamera, hud, renderer, labour, tow, tank, work, setPart, offersAt, accept, hook, unhook, goToBed, setLow, setView, recover, get pose() { return pose; }, get quality() { return { part, thrift }; }, look(x, y) { lookX = x; lookY = y; lookRest = 9; } };
+  globalThis.__haul = { camera, get s() { return { world, lots, truck, car: truck, model, cab, weather, save, mode, home, far, place, day, night, stuckFor, stuck, trail, lid }; }, tick, draw, grow, setWeather, begin, openSheet, closeSheet, rebuild, showLoad, snapCamera, hud, renderer, labour, tow, tank, work, setPart, offersAt, accept, hook, unhook, goToBed, setLow, setView, recover, get pose() { return pose; }, get quality() { return { part, thrift }; }, look(x, y) { lookX = x; lookY = y; lookRest = 9; } };
 }
