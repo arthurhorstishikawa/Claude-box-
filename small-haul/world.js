@@ -40,6 +40,8 @@ const puddleWorldSource = function () {
   // Where lanes cross an edge. side 0: between (i-1, j) and (i, j). side 1: between (i, j-1) and (i, j).
   const crossing = (seed, side, i, j) => { const a = (seed % 100003) + side * 7919; return hash(i * 3 + a, j * 5 - a) < 0.16 ? null : (hash(i * 11 - a, j * 17 + a) - 0.5) * 52; };
 
+  const seedOf = (seed, tx, tz) => (!tx && !tz ? seed : (hash(tx * 73 + (seed % 9973), tz * 179 + (seed >> 9)) * 2 ** 31) | 0);
+
   // ---------------------------------------------------------------- planning a garden
   // Everything about the layout comes from the seed: the lie of the land, where the pond and
   // dunes sit, who lives where, and how the lanes wind between them.
@@ -50,7 +52,7 @@ const puddleWorldSource = function () {
 
     // --- hills: warped noise with some ridges, then worn down by running water ---
     const M = 192, U = SIZE / (M - 1), land = new Float32Array(M * M);
-    const amp = between(7, 13), ridge = between(0, 4), scale = between(0.03, 0.045);
+    const amp = between(11, 18), ridge = between(2, 7), scale = between(0.028, 0.042);
     for (let z = 0; z < M; z++) for (let x = 0; x < M; x++) {
       const X = x * U, Z = z * U, wx = (f(X * 0.03 + 50, Z * 0.03) - 0.5) * 26, wz = (f(X * 0.03, Z * 0.03 + 90) - 0.5) * 26;
       const a = f((X + wx) * scale, (Z + wz) * scale), b = 1 - Math.abs(f((X - wz) * scale * 0.9 + 300, (Z + wx) * scale * 0.9) * 2 - 1);
@@ -100,27 +102,27 @@ const puddleWorldSource = function () {
 
     // --- houses: home first in the first garden, then neighbours, all spread out and on fairly level ground ---
     const steep = (x, z) => Math.hypot(baseHeight(x + 3, z) - baseHeight(x - 3, z), baseHeight(x, z + 3) - baseHeight(x, z - 3));
-    const houses = [], ids = ['teapot', 'can', 'pot', 'mushroom', 'birdhouse'];
+    const houses = [], ids = ['sawmill', 'quarry', 'farm', 'camp', 'drill'];
     for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
     const first = !tx && !tz;
     for (const id of first ? ['home', ...ids] : ids.slice(0, 3 + Math.floor(r() * 2))) {
-      const pad = id === 'home' ? 7.5 : 3, edge = HALF - (id === 'home' ? 15 : 10);
+      const pad = id === 'home' ? 7.5 : 4.4, edge = HALF - (id === 'home' ? 16 : 13);
       let best = null, score = Infinity;
       for (let t = 0; t < 90; t++) {
         const x = between(-edge, edge), z = between(-edge, edge);
         if (Math.hypot(x - pond.x, z - pond.z) < pond.r + pad + 6) continue;
         const near = houses.reduce((m, h) => Math.min(m, Math.hypot(h.x - x, h.z - z)), 99);
-        if (near < 19) continue;
-        const s = steep(x, z) + duneAt(x, z) * 4 - Math.min(near, 34) * 0.04;
+        if (near < 24) continue;
+        const s = steep(x, z) + duneAt(x, z) * 4 - Math.min(near, 44) * 0.05;
         if (s < score) { score = s; best = { id, x, z, pad }; }
       }
       if (best) houses.push(best);
     }
     // face the gate towards the middle of things, turned a little
     houses.forEach((h, i) => {
-      const a = Math.atan2(-h.x * 0.8 + pond.x * 0.2, -h.z * 0.8 + pond.z * 0.2) + between(-0.6, 0.6), L = i || !first ? between(8.5, 11) : 13;
+      const a = Math.atan2(-h.x * 0.8 + pond.x * 0.2, -h.z * 0.8 + pond.z * 0.2) + between(-0.6, 0.6), L = i || !first ? between(11, 13) : 14.5;
       h.kind = i === 0 || i % 2 === 0 ? GRAVEL : DIRT;
-      h.stop = { x: h.x + Math.sin(a) * 4.6, z: h.z + Math.cos(a) * 4.6 };
+      h.stop = { x: h.x + Math.sin(a) * 5.9, z: h.z + Math.cos(a) * 5.9 };
       h.gate = [clamp(h.x + Math.sin(a) * L, 9 - HALF, HALF - 9), clamp(h.z + Math.cos(a) * L, 9 - HALF, HALF - 9)];
       h.face = a;
     });
@@ -230,7 +232,7 @@ const puddleWorldSource = function () {
     const px = i => (i % M) * step * CELL - HALF, pz = i => Math.floor(i / M) * step * CELL - HALF;
     for (let i = 0; i < size; i++) {
       h[i] = H[Math.floor(i / M) * step * N + (i % M) * step];
-      for (const c of houses) if (Math.hypot(px(i) - c.x, pz(i) - c.z) < c.pad + (c.pad > 5 ? 5 : 1.5)) h[i] += 4; // flow round the houses
+      for (const c of houses) if (Math.hypot(px(i) - c.x, pz(i) - c.z) < c.pad + (c.pad > 5 ? 5 : 2) || Math.hypot(px(i) - c.stop.x, pz(i) - c.stop.z) < 7.5) h[i] += 4; // flow round the houses and their yards
       h[i] += 5 * smooth(9, 2, rimOf(px(i), pz(i))); // and stay inside this garden
     }
     const heap = [], key = new Float32Array(size);
@@ -339,7 +341,7 @@ const puddleWorldSource = function () {
   // One garden, start to finish. Pure: the same arguments always give the same garden.
   // `thin` sows fewer plants for phones.
   function createTile(seed, tx, tz, thin = 1) {
-    const X0 = tx * SIZE, Z0 = tz * SIZE, tileSeed = !tx && !tz ? seed : (hash(tx * 73 + (seed % 9973), tz * 179 + (seed >> 9)) * 2 ** 31) | 0;
+    const X0 = tx * SIZE, Z0 = tz * SIZE, tileSeed = seedOf(seed, tx, tz);
     const { r, pond, pondDist, duneAt, baseHeight, houses, paths } = planGarden(tileSeed, seed, tx, tz);
     const H = new Float32Array(N * N);      // ground height, including ruts pressed in by tyres
     const splat = new Uint8Array(N * N * 4); // r sand, g dirt, b gravel, a unused
@@ -374,8 +376,8 @@ const puddleWorldSource = function () {
     for (const p of paths) {
       const best = new Map();
       p.pts.forEach((q, i) => {
-        const endPad = p.house ? smooth(4.5, 0, (p.pts.length - 1 - i) * 0.4) * 1.3 : 0; // turning circle by the house
-        const w = p.w + endPad, R = w + 3.2;
+        const endPad = p.house ? smooth(6, 0, (p.pts.length - 1 - i) * 0.4) * 2 : 0; // turning circle by the house
+        const w = p.w + endPad, R = w + 4.8;
         const x0 = Math.max(0, Math.ceil(toCell(q[0] - R))), x1 = Math.min(N - 1, Math.floor(toCell(q[0] + R)));
         const z0 = Math.max(0, Math.ceil(toCell(q[1] - R))), z1 = Math.min(N - 1, Math.floor(toCell(q[1] + R)));
         for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
@@ -384,7 +386,7 @@ const puddleWorldSource = function () {
         }
       });
       for (const [k, [d, y, w]] of best) {
-        const t = smooth(3.2, 0, d);
+        const t = smooth(4.8, 0, d);
         sumW[k] += t * t; sumY[k] += y * t * t;
         maxW[k] = Math.max(maxW[k], t);
         roadDist[k] = Math.min(roadDist[k], d);
@@ -392,15 +394,16 @@ const puddleWorldSource = function () {
         const edge = smooth(0.25, -0.35, d + (noise((x + X0) * 1.3, (z + Z0) * 1.3) - 0.5) * 0.9);
         const arr = p.kind === DIRT ? wDirt : wGravel;
         arr[k] = Math.max(arr[k], edge);
-        wheel[k] = Math.max(wheel[k], Math.exp(-(((d + w - 0.55) / 0.24) ** 2)) * edge);
+        wheel[k] = Math.max(wheel[k], Math.exp(-(((d + w - 0.5) / 0.2) ** 2)) * edge);
       }
     }
 
     for (let zi = 0; zi < N; zi++) for (let xi = 0; xi < N; xi++) {
       const k = zi * N + xi, x = xi * CELL - HALF, z = zi * CELL - HALF, gx = x + X0, gz = z + Z0;
       let h = baseHeight(x, z);
-      for (const c of houses) h = lerp(h, c.y, smooth(c.pad + (c.pad > 5 ? 7 : 4), c.pad, Math.hypot(x - c.x, z - c.z)));
+      for (const c of houses) h = lerp(h, c.y, smooth(c.pad + (c.pad > 5 ? 7 : 5), c.pad, Math.hypot(x - c.x, z - c.z)));
       if (sumW[k] > 0) h = lerp(h, sumY[k] / sumW[k], maxW[k]);
+      for (const c of houses) { const d = Math.hypot(x - c.stop.x, z - c.stop.z); if (d < 9.5) h = lerp(h, c.y, smooth(9.5, 4.4, d) * smooth(1.5, 6, rimOf(x, z))); } // somewhere level to park
 
       const pd = pondDist(x, z) - pond.r;
       let sand = Math.max(duneAt(x, z), smooth(5.8, 2.8, pd + (noise(gx * 0.5, gz * 0.5) - 0.5) * 3));
@@ -410,11 +413,12 @@ const puddleWorldSource = function () {
       const hard = dirt + gravel;
       sand *= 1 - hard;
 
+      let yard = 1; for (const c of houses) yard = Math.min(yard, 0.22 + 0.78 * smooth(5, 9, Math.hypot(x - c.stop.x, z - c.stop.z))); // yards are kept level
       // Lanes sit a little low and are full of dips: that is where the water ends up.
-      const pot = smooth(0.52, 0.8, noise(gx * 0.36 + 31, gz * 0.36 + 17)) * 0.46 + smooth(0.6, 0.85, noise(gx * 1.1 + 3, gz * 1.1 + 8)) * 0.12;
-      const crown = clamp(-roadDist[k] / 1.3, 0, 1);
-      h += hard * (crown * 0.1 - 0.02 - pot) - wheel[k] * 0.035;
-      h += (1 - hard) * (noise(gx * 0.9, gz * 0.9) - 0.5) * 0.2 + hard * (noise(gx * 1.9, gz * 1.9) - 0.5) * 0.05;
+      const pot = (smooth(0.5, 0.8, noise(gx * 0.27 + 31, gz * 0.27 + 17)) * 0.36 + smooth(0.6, 0.85, noise(gx * 0.8 + 3, gz * 0.8 + 8)) * 0.1) * yard;
+      const crown = yard * clamp(-roadDist[k] / 1.3, 0, 1);
+      h += hard * (crown * 0.1 - 0.02 - pot) - wheel[k] * 0.075;
+      h += (1 - hard) * ((noise(gx * 0.9, gz * 0.9) - 0.5) * 0.24 + (noise(gx * 0.33 + 60, gz * 0.33) - 0.5) * 0.5) + hard * (noise(gx * 1.7, gz * 1.7) - 0.5) * 0.09;
 
       H[k] = h;
       splat[k * 4] = sand * 255; splat[k * 4 + 1] = dirt * 255; splat[k * 4 + 2] = gravel * 255; splat[k * 4 + 3] = 255;
@@ -439,42 +443,37 @@ const puddleWorldSource = function () {
     // --- plants and litter, sown where each one would really turn up ---
     const solids = [], plants = {};
     const home = houses.find(h => h.id === 'home');
-    if (home) {
-      const at = (x, z, f = home.face) => [home.x + Math.cos(f) * x + Math.sin(f) * z, home.z - Math.sin(f) * x + Math.cos(f) * z];
-      for (const x of [-1.2, 0, 1.2, 3.2]) for (const z of [-0.7, 0.7]) { const p = at(x, z - (x > 2 ? 0.3 : 0)); solids.push({ x: p[0], z: p[1], r: 1.05 }); }
-      const p = at(-6.6, 0.6), f = home.face + 0.35; home.shelfAt = [p[0], height(p[0], p[1]) - 0.05, p[1], f];
-      for (const x of [-2.4, -0.8, 0.8, 2.4]) solids.push({ x: p[0] + Math.cos(f) * x - Math.sin(f) * 0.9, z: p[1] - Math.sin(f) * x - Math.cos(f) * 0.9, r: 1.15 });
+    for (const h of houses) { // walls are a row of circles; the yard in front stays clear
+      const spots = h.id === 'home' ? [-3.6, -2.4, -1.2, 0, 1.2, 2.4, 3.6].flatMap(x => [[x, -1.1, 1], [x, 0.4, 1]]) : [-1.7, -0.6, 0.6, 1.7].flatMap(x => [[x, -0.9, 0.95], [x, 0.5, 0.95]]);
+      for (const [x, z, R] of spots) solids.push({ x: h.x + Math.cos(h.face) * x + Math.sin(h.face) * z, z: h.z - Math.sin(h.face) * x + Math.cos(h.face) * z, r: R });
     }
-    for (const h of houses) if (h !== home) solids.push({ x: h.x, z: h.z, r: 1.95 });
     // a fuel pump beside one driveway in every garden
-    const pumpHouse = home || houses[0], pf = pumpHouse.face, ps = pumpHouse.stop, pump = { x: ps.x + Math.cos(pf) * 2.3, z: ps.z - Math.sin(pf) * 2.3, face: pf - Math.PI / 2, stop: [ps.x, ps.z], free: !!home };
-    pump.y = height(pump.x, pump.z); solids.push({ x: pump.x, z: pump.z, r: 0.42 });
-    const blocked = (x, z) => houses.some(h => Math.hypot(h.x - x, h.z - z) < (h === home ? 9.5 : 3.6) || Math.hypot(h.stop.x - x, h.stop.z - z) < 3.6);
-    const sow = (name, count, ok, scale, solid = 0, clump = 1) => {
+    const pumpHouse = home || houses[0], pf = pumpHouse.face, ps = pumpHouse.stop, pump = { x: ps.x + Math.cos(pf) * 3.4, z: ps.z - Math.sin(pf) * 3.4, face: pf - Math.PI / 2, stop: [ps.x, ps.z], free: !!home };
+    pump.y = height(pump.x, pump.z); solids.push({ x: pump.x, z: pump.z, r: 0.5 });
+    const blocked = (x, z) => houses.some(h => Math.hypot(h.x - x, h.z - z) < (h === home ? 9 : 6) || Math.hypot(h.stop.x - x, h.stop.z - z) < 5.2);
+    const sow = (name, count, ok, scale, solid = 0, clump = 1, gap = 0.8) => {
       const list = (plants[name] ||= { solid, at: [] }).at, goal = list.length / 6 + count; let tries = 0;
       while (list.length / 6 < goal && tries++ < count * 60) {
         const c0 = [(r() - 0.5) * SIZE, (r() - 0.5) * SIZE]; if (!ok(...c0)) continue;
         for (let k = 0; k < clump && list.length / 6 < goal; k++) {
           const x = k ? c0[0] + (r() - 0.5) * 5 : c0[0], z = k ? c0[1] + (r() - 0.5) * 5 : c0[1];
-          if (rimOf(x, z) < 0.2 || !ok(x, z) || roadAt(x, z) < 0.8 || blocked(x, z)) continue;
-          const s = lerp(scale[0], scale[1], r()); list.push(x + X0, height(x, z) - 0.04, z + Z0, s, r() * 6.28, (r() - 0.5) * 0.12); if (solid) solids.push({ x, z, r: solid * s });
+          if (rimOf(x, z) < 0.2 || !ok(x, z) || roadAt(x, z) < gap || blocked(x, z)) continue;
+          const s = lerp(scale[0], scale[1], r()); list.push(x + X0, height(x, z) - 0.04, z + Z0, s, r() * 6.28, (r() - 0.5) * 0.12); if (solid) { solids.push({ x, z, r: solid * s, post: gap > 1 }); }
         }
       }
     };
     const on = (k, f = () => true) => (x, z) => kindAt(x, z) === k && streamy(x, z) < 90 && f(x, z), patchy = (o, t) => (x, z) => noise((x + X0) * 0.09 + o + (seed % 97), (z + Z0) * 0.09) > t, away = (x, z) => pondDist(x, z) > pond.r + 1, q = thin;
-    sow('daisy', 90 * q | 0, on(GRASS, patchy(10, 0.5)), [0.55, 1.15], 0, 5); sow('poppy', 60 * q | 0, on(GRASS, patchy(60, 0.52)), [0.6, 1.2], 0, 6); sow('clock', 26 * q | 0, on(GRASS), [0.6, 1.1], 0, 2);
-    sow('bluebell', 55 * q | 0, on(GRASS, patchy(140, 0.55)), [0.6, 1.1], 0, 7); sow('fern', 40 * q | 0, on(GRASS, patchy(200, 0.45)), [0.6, 1.3], 0, 3);
-    sow('clover', 170 * q | 0, on(GRASS), [0.6, 1.2], 0, 6); sow('toadstool', 34, on(GRASS, patchy(90, 0.45)), [0.7, 1.7], 0.3, 4);
-    sow('pebble', 90, (x, z) => away(x, z) && streamy(x, z) < 90 && kindAt(x, z) <= SAND, [0.35, 1.7], 0.48, 3); sow('twig', 14, on(GRASS), [0.7, 1.2], 0.4); sow('pinecone', 12, on(GRASS), [0.8, 1.2], 0.5, 2);
-    sow('reed', 46, (x, z) => { const d = pond.level - height(x, z); return pondDist(x, z) < pond.r + 2.5 && d > -0.12 && d < 0.35; }, [0.7, 1.25], 0, 7);
+    const flat = (x, z, most = 0.75) => Math.hypot(height(x + 0.7, z) - height(x - 0.7, z), height(x, z + 0.7) - height(x, z - 0.7)) / 1.4 < most, wood = (t, f) => (x, z) => patchy(20, t)(x, z) && flat(x, z) && (!f || f(x, z)), up = y => (x, z) => height(x, z) > y && away(x, z);
+    // forest first: spruce in the dips, pine on the rises, birch along the edges, and the dead among them
+    sow('spruce', 74 * q | 0, on(GRASS, wood(0.5, away)), [0.75, 1.35], 0.2, 5, 1.7); sow('pine', 40 * q | 0, on(GRASS, wood(0.44, up(1))), [0.8, 1.25], 0.2, 3, 1.7);
+    sow('birch', 26 * q | 0, on(GRASS, (x, z) => away(x, z) && flat(x, z)), [0.75, 1.15], 0.15, 3, 1.6); sow('snag', 11, on(GRASS, away), [0.7, 1.2], 0.17, 1, 1.5); sow('stump', 12, on(GRASS, away), [0.8, 1.3], 0.3, 2, 1.3);
+    sow('log', 9, on(GRASS, away), [0.7, 1.1], 0.4, 1, 1.5); sow('boulder', 24, (x, z) => away(x, z) && streamy(x, z) < 90 && kindAt(x, z) <= SAND, [0.5, 1.7], 0.6, 2, 1.4);
+    sow('bush', 60 * q | 0, on(GRASS), [0.5, 1.15], 0, 4); sow('fern', 90 * q | 0, on(GRASS, patchy(20, 0.45)), [0.22, 0.45], 0, 6); sow('straw', 230 * q | 0, (x, z) => kindAt(x, z) <= SAND && streamy(x, z) < 90, [0.5, 1.1], 0, 8, 0.2);
+    sow('stone', 130 * q | 0, (x, z) => away(x, z) && streamy(x, z) < 90, [0.12, 0.42], 0, 5, -0.4);
+    sow('reed', 46, (x, z) => { const d = pond.level - height(x, z); return pondDist(x, z) < pond.r + 2.5 && d > -0.12 && d < 0.35; }, [0.4, 0.7], 0, 7);
     const bankside = (x, z) => { const f = streamy(x, z); return f > 15 && f < 110 && kindAt(x, z) === GRASS; };
-    sow('fern', 34 * q | 0, bankside, [0.4, 0.9]); sow('bluebell', 22 * q | 0, bankside, [0.6, 1], 0, 2); sow('reed', 26, bankside, [0.45, 0.8], 0, 2);
-    plants.stone = { solid: 0, at: stones.flatMap(t => [t.x + X0, height(t.x, t.z) - 0.05 * t.s, t.z + Z0, t.s, r() * 6.28, 0]) };
-
-    // --- places where something might have been lost ---
-    const spots = [], clear = (x, z, pad) => rimOf(x, z) > 3 && !solids.some(s => Math.hypot(s.x - x, s.z - z) < s.r + pad);
-    for (let t = 0; t < 1500 && spots.length < 26; t++) { const x = (r() - 0.5) * (SIZE - 8), z = (r() - 0.5) * (SIZE - 8); if (pondDist(x, z) < pond.r + 1.5 || !clear(x, z, 1) || blocked(x, z) || spots.some(p => Math.hypot(p[0] - x, p[1] - z) < (spots.length < 14 ? 13 : 7))) continue; spots.push([x, z]); }
-    const wade = pondDist(pond.x, pond.z) < pond.r ? [pond.x, pond.z] : null;
+    sow('bush', 16 * q | 0, bankside, [0.4, 0.8]); sow('reed', 40, bankside, [0.3, 0.55], 0, 3);
+    for (const t of stones) plants.stone.at.push(t.x + X0, height(t.x, t.z) - 0.05 * t.s, t.z + Z0, t.s * 0.8, r() * 6.28, 0);
 
     // --- bytes for the graphics chip and the map ---
     const M = N - 1, C = M * M, out = { H: new Float32Array(C), splat: new Uint8Array(C * 4), flow: new Uint8Array(C * 4), state: new Uint8Array(C * 4), kind: new Uint8Array(C), map: new Uint8ClampedArray((M / 4) ** 2 * 4) };
@@ -488,15 +487,21 @@ const puddleWorldSource = function () {
       const sx = (far(-1, 0) - far(1, 0) + (far(-2, 0) - far(2, 0)) * 0.5) / (4 * CELL), sz = (far(0, -1) - far(0, 1) + (far(0, -2) - far(0, 2)) * 0.5) / (4 * CELL), L = Math.hypot(sx, 1, sz);
       out.state[i] = 128 + (sx / L) * 127; out.state[i + 1] = 128 + (sz / L) * 127;
     }
-    const inks = [[104, 150, 66], [232, 206, 146], [140, 98, 62], [176, 172, 164]], K = M / 4;
-    for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) { const o = j * 4 * M + i * 4, p = (j * K + i) * 4; let c = inks[out.kind[o] & 3]; if (out.kind[o] & 4 && out.H[o] < pond.level) c = [64, 132, 164]; const f = clamp(0.98 + (out.state[o * 4] + out.state[o * 4 + 1] - 256) * 0.004, 0.6, 1.25); for (let m = 0; m < 3; m++) out.map[p + m] = c[m] * f; out.map[p + 3] = 255; }
+    const inks = [[74, 92, 54], [176, 154, 108], [128, 98, 68], [168, 160, 148]], K = M / 4;
+    for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) { const o = j * 4 * M + i * 4, p = (j * K + i) * 4; let c = inks[out.kind[o] & 3]; if (out.kind[o] & 4 && out.H[o] < pond.level) c = [62, 96, 112]; const f = clamp(0.98 + (out.state[o * 4] + out.state[o * 4 + 1] - 256) * 0.004, 0.6, 1.25); for (let m = 0; m < 3; m++) out.map[p + m] = c[m] * f; out.map[p + 3] = 255; }
     const depths = []; { const R = pond.r + 4; for (let ring = 0; ring <= 40; ring++) for (let a = 0; a <= 72; a++) { const q = 0.01 + (R - 0.01) * ring / 40, t = a / 72 * Math.PI * 2; depths.push(pond.level - height(pond.x + Math.cos(t) * q, pond.z - Math.sin(t) * q)); } }
 
     const shift = p => { p.x += X0; p.z += Z0; return p; }, pair = p => [p[0] + X0, p[1] + Z0];
-    for (const h of houses) { shift(h); shift(h.stop); h.gate = pair(h.gate); if (h.shelfAt) { h.shelfAt[0] += X0; h.shelfAt[2] += Z0; } }
+    for (const h of houses) { shift(h); shift(h.stop); h.gate = pair(h.gate); h.key = [tx, tz, h.id].join(); }
     solids.forEach(shift); shift(pump); pump.stop = pair(pump.stop); shift(pond); for (const k in plants) plants[k].at = Float32Array.from(plants[k].at);
     const runs = []; for (let t = 0; t < 60 && streamCells.length; t++) { const c = streamCells[Math.floor(r() * streamCells.length)]; runs.push([(c % N) * CELL - HALF + X0, Math.floor(c / N) * CELL - HALF + Z0]); }
-    return { tx, tz, tileSeed, ...out, depths: Float32Array.from(depths), pond: { ...pond }, houses: houses.map(({ id, x, y, z, face, stop, gate, shelfAt }) => ({ id, x, y, z, face, stop, gate, shelfAt })), solids, pump, plants, spots: spots.map(pair), wade: wade && pair(wade), runs };
+    return { tx, tz, tileSeed, ...out, depths: Float32Array.from(depths), pond: { ...pond }, houses: houses.map(({ id, key, x, y, z, face, stop, gate }) => ({ id, key, x, y, z, face, stop, gate })), solids, pump, plants, runs };
+  }
+
+  // Only where the places are, for freight bound beyond the horizon. Much quicker than the whole tile.
+  function scout(seed, tx, tz) {
+    const tileSeed = seedOf(seed, tx, tz), X0 = tx * SIZE, Z0 = tz * SIZE;
+    return planGarden(tileSeed, seed, tx, tz).houses.map(h => ({ id: h.id, key: [tx, tz, h.id].join(), x: h.x + X0, z: h.z + Z0, face: h.face, stop: { x: h.stop.x + X0, z: h.stop.z + Z0 } }));
   }
   const buffersOf = t => [t.H, t.splat, t.flow, t.state, t.kind, t.map, t.depths, ...Object.values(t.plants).map(p => p.at)].map(a => a.buffer);
 
@@ -611,16 +616,17 @@ const puddleWorldSource = function () {
     const lift = (k, p, d) => { if (stillOf(k) > 0 || runAt(k) > 0.02) eta[p] = clamp(eta[p] + d, -0.3, 0.3); else if ((kind[k] & 3) >= DIRT) W[p] = Math.max(0, W[p] + (d > 0 ? Math.min(d, W[p]) : d)); };
     // The car takes up room: water rises where the hull arrives, drops where it leaves, and is dragged along.
     // `under(lx, lz)` gives the height of the car's underside at a point in its own frame.
-    function displace(car, under, dt) {
+    function displace(car, under, dt, foot) {
       const old = hullCells; hullCells = [];
       const sn = Math.sin(car.yaw), cs = Math.cos(car.yaw), cx = Math.round(toCell(car.x)), cz = Math.round(toCell(car.z)), speed = Math.hypot(car.vx, car.vz);
       const put = (gx, gz, b) => { const p = near(gx, gz), d = clamp((b - hull[p]) * 0.6, -0.16, 0.16); hull[p] = b; if (d) lift(idx(gx, gz), p, d); };
-      if (!quiet) for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) {
+      if (!quiet) for (let j = -10; j <= 10; j++) for (let i = -10; i <= 10; i++) {
         const gx = cx + i, gz = cz + j; if (!inWindow(gx, gz)) continue;
         const k = idx(gx, gz), p = near(gx, gz), dx = gx * CELL - HALF - car.x, dz = gz * CELL - HALF - car.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-        const cover = clamp((0.56 - Math.abs(lx)) / 0.2, 0, 1) * clamp((1.24 - Math.abs(lz)) / 0.24, 0, 1); if (!cover) continue;
+        const cover = clamp((foot.w - Math.abs(lx)) / 0.2, 0, 1) * clamp((foot.l - Math.abs(lz)) / 0.24, 0, 1); if (!cover) continue;
         const deep = deepAt(k, p); if (deep < 0.012) continue;
-        const tyre = clamp(1 - Math.hypot(Math.abs(lx) - 0.41, Math.abs(lz) - 0.8) / 0.32, 0, 1), body = clamp(H[k] + deep - under(lx, lz), 0, deep);
+        let near_ = 9; for (const [x, z] of foot.wheels) near_ = Math.min(near_, Math.hypot(lx - x, lz - z));
+        const tyre = clamp(1 - near_ / foot.r, 0, 1), body = clamp(H[k] + deep - under(lx, lz), 0, deep);
         const b = Math.max(body * cover, tyre * deep * 0.5); if (b <= 0.002) continue;
         put(gx, gz, b); hullCells.push([gx, gz]);
         const share = b / deep, grab = Math.min(0.6, dt * 14) * share, side = Math.sign(lx) * speed * 0.4; // pushed forward and out to both sides
@@ -682,7 +688,7 @@ const puddleWorldSource = function () {
         const gx = cx + dx, gz = cz + dz, f = clamp(1.25 - Math.hypot(gx * CELL - HALF - x, gz * CELL - HALF - z) / 0.21, 0, 1); if (!f) continue;
         const k = idx(gx, gz), t = kind[k] & 3, o = k * 4;
         state[o + 2] = Math.max(state[o + 2], f * [0.7, 1, 0.9, 0.5][t] * 255);
-        const max = [0.012, 0.08, wet > 0.4 ? 0.085 : 0.03, 0.03][t] * f * 2550, add = Math.min(max - state[o + 3], Math.ceil(amount * 51 * f));
+        const max = [0.012, 0.08, wet > 0.4 ? 0.1 : 0.03, 0.03][t] * f * 2550, add = Math.min(max - state[o + 3], Math.ceil(amount * 51 * f));
         if (add >= 1) { state[o + 3] += add; H[k] -= Math.floor(add) / 2550; }
       }
       touch(cx - 1, cz - 1, cx + 1, cz + 1);
@@ -702,6 +708,8 @@ const puddleWorldSource = function () {
       still: (x, z) => { const k = cellAt(x, z); return kind[k] & 4 || world.rise > 0.01 ? world.level - sample(H, x, z) : -9; },
       pondAt: (x, z) => !!(kind[cellAt(x, z)] & 4),
       kindAt: (x, z) => kind[cellAt(x, z)] & 3,
+      mudAt: (x, z) => Math.min(0.85, basin[cellAt(x, z)] / 425 * 3.2), // the dips in a track never quite dry out
+      bedAt: (x, z) => clamp((flowMap[cellAt(x, z) * 4 + 2] / 255 - 0.6) * 4, 0, 1), // washed stones on a stream bed
       streamDepth: (x, z) => (world.runoff > 0.02 ? runAt(cellAt(x, z)) : 0),
       // which way, and how fast, the water at a point is moving
       flowAt(x, z, out) { const gx = Math.round(toCell(x)), gz = Math.round(toCell(z)), k = idx(gx, gz), p = near(gx, gz), run = world.runoff > 0.05 ? runAt(k) : 0, s = 4.5 * Math.min(1, run / 0.1), w = inWindow(gx, gz); out.x = (w ? velX[p] : 0) + (flowMap[k * 4] - 128) / 127 * s; out.z = (w ? velZ[p] : 0) + (flowMap[k * 4 + 1] - 128) / 127 * s;
@@ -713,7 +721,7 @@ const puddleWorldSource = function () {
     });
   }
 
-  globalThis.PuddleWorld = { SIZE, HALF, N, T, NT, CELL, GRASS, SAND, DIRT, GRAVEL, clamp, lerp, smooth, rng, noise, hash, createTile, buffersOf, createWorld };
+  globalThis.PuddleWorld = { SIZE, HALF, N, T, NT, CELL, GRASS, SAND, DIRT, GRAVEL, clamp, lerp, smooth, rng, noise, hash, createTile, scout, buffersOf, createWorld };
 };
 puddleWorldSource();
 PuddleWorld.source = `(${puddleWorldSource})()`; // the same code, for the worker that grows gardens in the background

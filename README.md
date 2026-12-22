@@ -193,4 +193,4 @@ See [`docs/PLAN.md`](docs/PLAN.md) for the design notes behind the models.
 
 ## Also in this repository
 
-- [`small-haul/`](small-haul/): a separate, self-contained driving game in endless, tiny generated gardens.
+- [`small-haul/`](small-haul/): a separate, self-contained first-person trucking game in an endless generated wilderness.

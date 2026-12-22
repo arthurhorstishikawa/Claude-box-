@@ -45,10 +45,10 @@
       out.setAttribute('color', new T.BufferAttribute(col, 3));
       return out;
     }
-    build(shadow = true) {
+    build(shadow = true, looks = finishes) {
       const group = new T.Group();
       for (const f in this.parts) {
-        const m = new T.Mesh(this.geometry(f), finishes[f]);
+        const m = new T.Mesh(this.geometry(f), looks[f]);
         m.castShadow = shadow && f !== 'glow'; m.receiveShadow = shadow;
         group.add(m);
       }
@@ -82,37 +82,6 @@
   const tube = (pts, r, n = 20, closed = false) => new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p)), closed), n, r, r < 0.01 ? 4 : r < 0.06 ? 6 : 10, closed);
   const shade = (a, b) => { const A = new T.Color(a), B = new T.Color(b); return (c, x, y, z, t) => c.copy(A).lerp(B, t); };
 
-  // ------------------------------------------------------------------ the car
-  const RED = 0xd8331f, CREAM = 0xf6efe0, RUBBER = 0x1b1c1e, DARK = 0x26292c, CHROME = 0xd5dadd;
-
-  function wheelModel(tyre, rim, radius, width) {
-    const b = new Batch(), R = radius, W = width, r0 = R * [0.62, 0.6, 0.62, 0.56][rim];
-    const flat = [0, 0, PI / 2]; // lathe axis onto x
-    b.add(turned([[r0, -W * 0.42], [R * 0.86, -W / 2], [R * 0.97, -W * 0.36], [R, 0], [R * 0.97, W * 0.36], [R * 0.86, W / 2], [r0, W * 0.42]], 30), RUBBER, 'matte', [0, 0, 0], flat);
-    // tread blocks get bigger with each tyre
-    const n = [0, 30, 26, 22][tyre], lug = [0, 0.006, 0.010, 0.014][tyre];
-    for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
-      const a = ((i + (s > 0 ? 0.5 : 0)) / n) * PI * 2;
-      b.add(new T.BoxGeometry(W * 0.46, lug * 2, (R * PI) / n), 0x25272a, 'matte', [s * W * 0.27, Math.cos(a) * R * 0.985, Math.sin(a) * R * 0.985], [a, 0, 0]);
-    }
-    const metal = [0xc9ced1, 0xd9dcdd, 0xcfd5d9, 0xb9954a][rim];
-    for (const s of [-1, 1]) {
-      const X = s * W * 0.36;
-      b.add(cyl(r0, r0, 0.03, 26), rim > 1 ? 0x2b2e31 : metal, rim > 1 ? 'matte' : 'paint', [X * 0.62, 0, 0], flat); b.add(turned([[r0 * 0.98, 0.05], [r0 * 0.9, 0.03], [r0 * 0.86, -0.04]], 26), metal, rim > 1 ? 'metal' : 'paint', [X * 0.95, 0, 0], [0, 0, -s * PI / 2]);
-      b.add(ring(R * 0.8, 0.008, 30), 0x3a3d40, 'matte', [s * W * 0.475, 0, 0], [0, PI / 2, 0]); for (let i = 0; i < 5; i++) { const a = (i / 5) * PI * 2; b.add(cyl(0.012, 0.012, 0.02, 6), CHROME, 'metal', [X * 1.0, Math.cos(a) * r0 * 0.2 * 1.6, Math.sin(a) * r0 * 0.2 * 1.6], flat); }
-      b.add(ring(r0 * 0.96, 0.018, 26), CHROME, 'metal', [X * 1.12, 0, 0], [0, PI / 2, 0]);
-      b.add(cyl(r0 * 0.24, r0 * 0.28, 0.05, 14), CHROME, 'metal', [X * 0.95, 0, 0], flat);
-      const spokes = [10, 8, 5, 8][rim];
-      for (let i = 0; i < spokes; i++) {
-        const a = (i / spokes) * PI * 2;
-        if (rim < 2) b.add(cyl(r0 * 0.12, r0 * 0.12, 0.012, 10), DARK, 'matte', [X * 0.86, Math.cos(a) * r0 * 0.62, Math.sin(a) * r0 * 0.62], flat);
-        else b.add(box(0.03, r0 * 0.78, r0 * 0.2, 0.01), rim === 3 ? 0xc9a24f : 0xf0f3f5, 'metal', [X * 0.95, Math.cos(a) * r0 * 0.52, Math.sin(a) * r0 * 0.52], [a, 0, 0]);
-      }
-      if (rim > 3) for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2; b.add(ball(0.014, 6), CHROME, 'metal', [X * 1.22, Math.cos(a) * r0 * 0.96, Math.sin(a) * r0 * 0.96]); }
-    }
-    return b.build();
-  }
-
   // A smooth surface from a function of (u, v) in 0..1, facing outwards for the +x side.
   function surface(fn, nu, nv, flip = false) {
     const pos = [], idx = [];
@@ -128,384 +97,247 @@
     return (2 * t3 - 3 * t2 + 1) * a[1] + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * b[1] + (t3 - t2) * m1;
   };
 
-  // A low four-door saloon. Origin is the chassis centre, nose towards +z.
-  const PAINT = 0x9d1b1a, TRIM = 0x1c1e20;
-  const deckLine = keyed([[-1.36, 0.1], [-1.33, 0.19], [-1.24, 0.235], [-0.95, 0.255], [0, 0.26], [0.5, 0.25], [0.95, 0.222], [1.24, 0.18], [1.33, 0.13], [1.36, 0.06]]);
-  const halfWidth = keyed([[-1.36, 0.4], [-1.3, 0.445], [-1.1, 0.48], [-0.6, 0.5], [0.3, 0.5], [0.9, 0.485], [1.15, 0.465], [1.3, 0.43], [1.36, 0.385]]);
-  function carModel(levels) {
-    const car = new T.Group(), b = new Batch(), WZ = HaulCar.WZ, A = 0.305, ay = -0.115, sill = -0.215;
-    const bottom = z => { const d = Math.min(Math.abs(z - WZ), Math.abs(z + WZ)); return d < A ? Math.max(sill, ay + Math.sqrt(A * A - d * d)) : sill + Math.max(0, Math.abs(z) - 1.12) * 0.25; };
-    const width = z => halfWidth(z) + 0.012 * (Math.exp(-(((z - WZ) / 0.3) ** 2)) + Math.exp(-(((z + WZ) / 0.3) ** 2)));
-    // stations along the car, packed tightly round the arches so they cut cleanly
-    const zs = []; for (let i = 0; i <= 60; i++) zs.push(-1.36 + (i / 60) * 2.72);
-    for (const c of [-WZ, WZ]) for (let i = 0; i <= 26; i++) zs.push(c - A * Math.cos((i / 26) * PI));
-    zs.sort((a, c) => a - c);
-    // one flank from its lower edge, out to the waist, over the shoulder and in to the centre line
-    const skin = (z, v, out = 0) => {
-      const w = width(z) + out, top = deckLine(z), lo = bottom(z), waist = Math.max(0.055, lo + 0.004);
-      if (v < 0.4) { const y = lo + (waist - lo) * (v / 0.4); return [w * (1 - 0.055 * Math.max(0, (0.055 - y) / 0.27) ** 2), y, z]; }
-      const a = ((v - 0.4) / 0.6) * PI / 2, n = 2 / 5.5;
-      return [w * Math.pow(Math.max(0, Math.cos(a)), n), waist + (top + 0.018 - waist) * Math.pow(Math.sin(a), n) - 0.018 * Math.pow(Math.cos(a), n * 2) * Math.sin(a), z];
-    };
-    for (const m of [1, -1]) {
-      b.add(surface((u, v) => { const p = skin(zs[Math.round(u * (zs.length - 1))], v); return [p[0] * m, p[1], p[2]]; }, zs.length - 1, 26, m > 0), PAINT, 'paint');
-      // nose and tail panels close the ends
-      for (const e of [1.36, -1.36]) b.add(surface((u, v) => { const p = skin(e, v); return [p[0] * m * u, p[1], e + Math.sign(e) * 0.02 * (1 - u * u)]; }, 6, 26, m * e < 0), PAINT, 'paint');
-    }
-    b.add(box(0.8, 0.12, 0.98, 0.02), TRIM, 'matte', [0, -0.15, 0]); b.add(box(0.5, 0.18, 2.5, 0.02), TRIM, 'matte', [0, -0.11, 0]);
-    for (const e of [-1.24, 1.24]) b.add(box(0.8, 0.12, 0.16, 0.03), TRIM, 'matte', [0, -0.13, e]);
 
-    // --- glasshouse: a tapered box of glass strips and painted pillars ---
-    const floor = 0.235, roofY = 0.565, zRear = [-1.0, -0.66], zFront = [0.56, 0.1], wide = [0.452, 0.355];
-    const house = (x, zn, h, out = 0) => {
-      const e = h + 0.09 * Math.sin(h * PI), a = zRear[0] + (zRear[1] - zRear[0]) * e, c = zFront[0] + (zFront[1] - zFront[0]) * e, w = wide[0] + (wide[1] - wide[0]) * (h - 0.13 * Math.sin(h * PI)) + out;
-      const bow = 0.05 * (1 - x * x) * Math.sign(zn) * Math.max(0, Math.abs(zn) * 4 - 3); // screens curve in plan
-      return [x * w, floor + (roofY - floor) * h, (a + c) / 2 + ((c - a) / 2 + out) * zn + bow];
-    };
-    const round = (z0, k) => Array.from({ length: 7 }, (_, i) => { const a = (i / 6) * PI / 2; return [1 - k + k * Math.sin(a), Math.sign(z0) * (1 - k * 0.8 + k * 0.8 * Math.cos(a))]; });
-    const line = (a, c) => Array.from({ length: 7 }, (_, i) => [a[0] + ((c[0] - a[0]) * i) / 6, a[1] + ((c[1] - a[1]) * i) / 6]);
-    const strips = [ // path round the +x half, front to back
-      ['glass', line([0, 1], [0.88, 1]), 0.09, 0.94], ['paint', round(1, 0.12)], ['paint', line([1, 0.904], [1, 0.85])],
-      ['glass', line([1, 0.85], [1, 0.1]), 0.1, 0.9], ['trim', line([1, 0.1], [1, 0.03])], ['glass', line([1, 0.03], [1, -0.6]), 0.1, 0.9],
-      ['paint', line([1, -0.6], [1, -0.904])], ['paint', round(-1, 0.12).reverse()], ['glass', line([0.88, -1], [0, -1]), 0.12, 0.92],
-    ];
-    for (const m of [1, -1]) for (const [what, path, lo = 0, hi = 1] of strips) {
-      const strip = (h0, h1, out, color, fin) => b.add(surface((u, v) => { const p = path[Math.round(u * (path.length - 1))], q = house(p[0], p[1], h0 + (h1 - h0) * v, out); return [q[0] * m, q[1], q[2]]; }, path.length - 1, 8, m < 0), color, fin);
-      if (what === 'glass') { strip(lo, hi, -0.008, 0x31444c, 'clear'); strip(0, lo, 0, PAINT, 'paint'); strip(hi, 1, 0, PAINT, 'paint'); strip(lo - 0.02, lo + 0.015, 0.003, CHROME, 'metal'); strip(hi - 0.012, hi + 0.018, 0.003, CHROME, 'metal'); }
-      else strip(0, 1, what === 'trim' ? -0.002 : 0, what === 'trim' ? TRIM : PAINT, what === 'trim' ? 'matte' : 'paint');
-    }
-    const rim = strips.flatMap(q => q[1]);
-    for (const m of [1, -1]) b.add(surface((u, v) => { const p = rim[Math.round(u * (rim.length - 1))], q = house(p[0], p[1], 1), s = Math.cos(v * PI / 2), zc = (zRear[1] + zFront[1]) / 2; return [q[0] * m * s, roofY + 0.05 * Math.pow(Math.sin(v * PI / 2), 0.8), zc + (q[2] - zc) * s]; }, rim.length - 1, 10, m < 0), PAINT, 'paint');
+  // ------------------------------------------------------------------ the truck
+  // Origin is the middle of the frame, nose towards +z, driver's side is +x. One unit is two metres.
+  const PAINT = 0xa84a1c, DARK = 0x222527, RUBBER = 0x191a1c, STEEL = 0x8b9196, CHROME = 0xd5dadd, FRAME = 0x2b2d2f, WOOD = 0x8a6a45;
+  const CAB = { back: -0.4, front: 0.98, brow: 0.88, floor: 0.2, sill: 0.64, roof: 1.17, w: 0.55, eye: [0.25, 0.9, 0.36] };
+  const DECK = { y: 0.44, front: -0.52, back: -2.14 };
 
-    // --- inside ---
-    const hide = 0xb39a78;
-    b.add(box(0.82, 0.04, 1.4, 0.01), 0x25211f, 'matte', [0, 0.272, -0.22]); b.add(box(0.8, 0.07, 0.16, 0.03), 0x25211f, 'matte', [0, 0.29, 0.32]);
-    for (const x of [-0.19, 0.19]) { b.add(box(0.27, 0.22, 0.07, 0.03), hide, 'matte', [x, 0.35, -0.22], [-0.2, 0, 0]); b.add(box(0.13, 0.06, 0.04, 0.018), hide, 'matte', [x, 0.485, -0.255], [-0.2, 0, 0]); }
-    b.add(box(0.7, 0.18, 0.08, 0.03), hide, 'matte', [0, 0.33, -0.66], [-0.25, 0, 0]); b.add(ring(0.072, 0.009, 22), TRIM, 'matte', [0.19, 0.345, 0.14], [-0.5, 0, 0]);
+  function wheelModel(tyre, R, W) {
+    const b = new Batch(), r0 = R * 0.56, flat = [0, 0, PI / 2];
+    b.add(turned([[r0, -W * 0.42], [R * 0.84, -W / 2], [R * 0.95, -W * 0.4], [R * 0.965, 0], [R * 0.95, W * 0.4], [R * 0.84, W / 2], [r0, W * 0.42]], 32), RUBBER, 'matte', [0, 0, 0], flat);
+    const n = [26, 22, 18, 15][tyre], lug = [0.007, 0.012, 0.019, 0.024][tyre]; // chevron lugs, taller with every tyre
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
+      const a = ((i + (s > 0 ? 0.5 : 0)) / n) * PI * 2, g = new T.BoxGeometry(W * 0.52, lug * 2, (R * PI * (tyre > 1 ? 0.8 : 1.15)) / n); g.rotateY(s * (0.2 + tyre * 0.1));
+      b.add(g, 0x202224, 'matte', [s * W * 0.25, Math.cos(a) * R * 0.965, Math.sin(a) * R * 0.965], [a, 0, 0]);
+      if (tyre) b.add(new T.BoxGeometry(0.01, R * 0.13, (R * 2) / n), 0x202224, 'matte', [s * W * 0.485, Math.cos(a) * R * 0.86, Math.sin(a) * R * 0.86], [a, 0, 0]);
+    }
+    for (const s of [-1, 1]) {
+      const X = s * W * 0.3;
+      b.add(turned([[r0 * 0.99, 0.06], [r0 * 0.93, 0.05], [r0 * 0.86, 0], [r0 * 0.5, -0.015], [0.001, -0.015]], 26), 0x3f4447, 'matte', [X, 0, 0], [0, 0, -s * PI / 2]);
+      b.add(ring(r0 * 0.97, 0.01, 28), 0x9aa0a4, 'metal', [s * W * 0.43, 0, 0], [0, PI / 2, 0]);
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * PI * 2; b.add(cyl(r0 * 0.1, r0 * 0.1, 0.012, 9), 0x17181a, 'matte', [X, Math.cos(a) * r0 * 0.68, Math.sin(a) * r0 * 0.68], flat); b.add(cyl(0.009, 0.009, 0.03, 6), CHROME, 'metal', [X, Math.cos(a + 0.39) * r0 * 0.42, Math.sin(a + 0.39) * r0 * 0.42], flat); }
+      b.add(cyl(r0 * 0.24, r0 * 0.28, 0.09, 14), 0x54595d, 'metal', [X + s * 0.02, 0, 0], flat);
+    }
+    return b.build();
+  }
 
-    // --- shut lines, handles, brightwork: laid a hair above the skin ---
-    const onSkin = (pts, r, color, fin, out = 0.002) => { for (const m of [1, -1]) b.add(tube(pts.map(([z, v]) => { const p = skin(z, v, out); return [p[0] * m, p[1], p[2]]; }), r, pts.length * 2), color, fin); };
-    const span = (z0, z1, v, n = 14) => Array.from({ length: n + 1 }, (_, i) => [z0 + ((z1 - z0) * i) / n, v]), rise = (z, v0, v1) => Array.from({ length: 9 }, (_, i) => [z, v0 + ((v1 - v0) * i) / 8]);
-    for (const z of [0.42, -0.2]) onSkin(rise(z, 0.05, 0.71), 0.0035, 0x3b0a0a, 'matte', 0); onSkin([[-0.5, 0.36], [-0.52, 0.45], [-0.6, 0.55], [-0.66, 0.63], [-0.66, 0.71]], 0.0035, 0x3b0a0a, 'matte', 0); onSkin(span(-0.48, 0.42, 0.05), 0.0035, 0x3b0a0a, 'matte', 0);
-    onSkin(span(-0.46, 0.46, 0.2), 0.009, CHROME, 'metal'); onSkin(span(-1.3, -1.1, 0.42, 6), 0.007, CHROME, 'metal'); onSkin(span(1.1, 1.3, 0.42, 6), 0.007, CHROME, 'metal');
-    onSkin(span(0.46, 1.3, 0.79), 0.0035, 0x3b0a0a, 'matte', 0); onSkin(span(-1.3, -1.0, 0.79), 0.0035, 0x3b0a0a, 'matte', 0);
-    for (const c of [-WZ, WZ]) for (const m of [1, -1]) {
-      const lip = []; for (let i = 0; i <= 20; i++) { const a = 0.32 + (i / 20) * (PI - 0.64), z = c + Math.cos(a) * A; lip.push([(width(z) - 0.002) * m, ay + Math.sin(a) * A, z]); }
-      b.add(tube(lip, 0.009, 30), CHROME, 'metal'); const well = new T.Shape(); well.moveTo(-A, -0.08); well.lineTo(A, -0.08); well.lineTo(A, 0); well.absarc(0, 0, A, 0, PI); well.closePath();
-      b.add(side(well, 0.02, 0.003), 0x111214, 'matte', [m * 0.2, ay, c]);
-      b.add(surface((u, v) => { const a = -0.25 + v * (PI + 0.5); return [m * (0.2 + u * (width(c) - 0.215)), ay + Math.sin(a) * A, c + Math.cos(a) * A]; }, 1, 24, m < 0), 0x111214, 'matte');
-    }
-    for (const x of [1, -1]) {
-      for (const z of [-0.09, -0.56]) { b.add(box(0.016, 0.018, 0.12, 0.007), CHROME, 'metal', [x * 0.502, 0.165, z]); b.add(box(0.012, 0.03, 0.09, 0.004), 0x4a0d0c, 'matte', [x * 0.494, 0.163, z]); }
-      b.add(tube([[x * 0.44, 0.27, 0.4], [x * 0.5, 0.3, 0.42], [x * 0.53, 0.31, 0.42]], 0.009, 8), CHROME, 'metal'); b.add(ball(0.045, 14), PAINT, 'paint', [x * 0.555, 0.32, 0.42], [0, 0, 0], [1, 0.75, 0.6]); b.add(cyl(0.036, 0.036, 0.004, 16), 0xb9cbd3, 'metal', [x * 0.555, 0.32, 0.394], [PI / 2, 0, 0], [1, 1, 0.75]);
-      // twin lamps, indicators
-      for (const [q, R] of [[0.315, 0.062], [0.19, 0.052]]) { b.add(turned([[0, 0], [R * 0.7, 0.006], [R, 0.03], [R * 1.12, 0.03], [R * 1.12, -0.02]], 24), CHROME, 'metal', [x * q, 0.045, 1.352], [PI / 2, 0, 0]); b.add(ball(R * 0.36, 10), 0xfff2c8, 'glow', [x * q, 0.045, 1.362]); b.add(dome(R, 18), 0xeef6f8, 'clear', [x * q, 0.045, 1.374], [PI / 2, 0, 0], [1, 0.32, 1]); }
-      b.add(box(0.1, 0.028, 0.02, 0.008), 0xff9a2a, 'paint', [x * 0.3, -0.045, 1.37]);
-      b.add(tube([[x * 0.3, 0.262, 0.52], [x * 0.12, 0.268, 0.535]], 0.005, 6), TRIM); b.add(tube([[x * 0.3 - 0.06, 0.262, 0.545], [x * 0.3 - 0.19, 0.335, 0.47]], 0.0055, 6), TRIM); // wipers
-    }
-    // grille
-    b.add(box(0.27, 0.115, 0.03, 0.012), CHROME, 'metal', [0, 0.05, 1.376]); b.add(box(0.245, 0.092, 0.034, 0.006), 0x0e0f11, 'matte', [0, 0.05, 1.377]);
-    for (let i = -7; i <= 7; i++) b.add(box(0.005, 0.09, 0.01, 0.002), CHROME, 'metal', [i * 0.0155, 0.05, 1.393]); b.add(cyl(0.02, 0.02, 0.008, 16), CHROME, 'metal', [0, 0.05, 1.4], [PI / 2, 0, 0]);
-    b.add(tube([[0, 0.232, 0.6], [0, 0.21, 0.95], [0, 0.155, 1.3]].map(p => [p[0], p[1] + 0.03, p[2]]), 0.012, 14), PAINT, 'paint'); // bonnet crease
-    // wrap-round bumpers with rubber strips, and plates
-    for (const e of [1, -1]) {
-      const bar = off => Array.from({ length: 17 }, (_, i) => { const a = (i / 16) * 2 - 1, k = Math.pow(Math.abs(a), 5); return [a * (0.475 + off), -0.105, e * (1.43 + off - k * 0.3)]; });
-      b.add(tube(bar(0), 0.034, 40), CHROME, 'metal'); b.add(tube(bar(0.028), 0.013, 40), TRIM);
-      for (const x of [-0.24, 0.24]) b.add(box(0.04, 0.085, 0.05, 0.014), TRIM, 'matte', [x, -0.1, e * 1.455]);
-      b.add(box(0.25, 0.062, 0.01, 0.004), e > 0 ? 0xfbfaf4 : 0xf3cf45, 'paint', [0, e > 0 ? -0.1 : 0.015, e * (e > 0 ? 1.478 : 1.392)]); for (const [i, h] of [[-3, 1], [-2, 1], [-1, 0.7], [1, 1], [2, 0.7], [3, 1]]) b.add(box(0.017, 0.036 * h, 0.004, 0.001), 0x1c1e22, 'matte', [i * 0.031, e > 0 ? -0.1 : 0.015, e * (e > 0 ? 1.484 : 1.398)]);
-    }
-    b.add(tube([[-0.33, 0.13, -1.378], [0, 0.135, -1.398], [0.33, 0.13, -1.378]], 0.007, 14), CHROME, 'metal'); b.add(box(0.07, 0.02, 0.02, 0.007), CHROME, 'metal', [0, 0.165, -1.375]);
-    b.add(tube([[0.42, 0.25, 0.62], [0.44, 0.55, 0.5], [0.45, 0.78, 0.42]], 0.0035, 8), CHROME, 'metal'); // aerial
+  const hole = pts => { const p = new T.Path(); pts.forEach((q, i) => (i ? p.lineTo(...q) : p.moveTo(...q))); p.closePath(); return p; };
+  const WINDOWS = [[[0.17, CAB.sill + 0.02], [0.9, CAB.sill + 0.02], [0.82, 1.09], [0.17, 1.09]], [[-0.31, 0.8], [-0.02, 0.8], [-0.02, 1.05], [-0.31, 1.05]]];
+  const rubber = (pts, o) => { const cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4, s = poly(pts.map(([x, y]) => [x + Math.sign(x - cx) * o, y + Math.sign(y - cy) * o])); s.holes.push(hole(pts.map(([x, y]) => [x - Math.sign(x - cx) * 0.006, y - Math.sign(y - cy) * 0.006]))); return s; };
+  // a stuffed shape: a ball pressed towards a box
+  const cushion = (w, h, d, e = 0.42) => { const g = new T.SphereGeometry(1, 20, 14), p = g.attributes.position, q = v => Math.sign(v) * Math.pow(Math.abs(v), e); for (let i = 0; i < p.count; i++) p.setXYZ(i, q(p.getX(i)) * w / 2, q(p.getY(i)) * h / 2, q(p.getZ(i)) * d / 2); g.computeVertexNormals(); return g; };
+  // one wall of the cab, with its door window and the little window by the bunk
+  const cabWall = () => {
+    const s = poly([[CAB.back, 0.08], [CAB.front, 0.08], [CAB.front, CAB.sill], [CAB.brow, CAB.roof], [CAB.back, CAB.roof]]);
+    s.holes.push(...WINDOWS.map(hole)); return s;
+  };
 
-    // --- upgrades you can see ---
-    const eng = levels.engine, breath = levels.intake || 0, ex = levels.exhaust || 0, exits = [];
-    // exhausts: tailpipes, or for the diesel, chrome stacks up the back of the cabin
-    const pipes = [[-0.25], [-0.27, -0.2], [-0.27, -0.19, 0.19, 0.27], [-0.24, 0.24]][ex], bore = [0.022, 0.024, 0.026, 0.042][ex];
-    if (!levels.diesel) for (const x of pipes) { b.add(cyl(bore, bore, 0.17, 14), CHROME, 'metal', [x, -0.185, -1.4], [PI / 2, 0, 0]); b.add(ring(bore, 0.005, 16), CHROME, 'metal', [x, -0.185, -1.485]); b.add(cyl(bore * 0.8, bore * 0.8, 0.01, 12), 0x0d0e10, 'matte', [x, -0.185, -1.482], [PI / 2, 0, 0]); exits.push([x, -0.17, -1.52]); }
-    else for (const x of ex ? [-1, 1] : [-1]) {
-      const X = x * 0.43, r = [0.026, 0.028, 0.034, 0.042][ex], tall = [0.74, 0.8, 0.9, 1.02][ex];
-      b.add(tube([[X * 0.9, 0.17, -0.98], [X, 0.25, -0.99], [X, 0.36, -0.99], [X, tall, -0.99], [X, tall + 0.05, -1.03]], r, 26), CHROME, 'metal'); b.add(cyl(r * 1.45, r * 1.45, 0.24, 18), 0x9aa1a6, 'metal', [X, 0.47, -0.99]);
-      for (let i = 0; i < 5; i++) b.add(cyl(r * 1.5, r * 1.5, 0.012, 18), 0x2a2c2e, 'matte', [X, 0.39 + i * 0.04, -0.99]); // slotted heat shield
-      b.add(cyl(r * 0.75, r * 0.75, 0.01, 12), 0x0b0b0c, 'matte', [X, tall + 0.055, -1.034], [-0.65, 0, 0]); b.add(box(X * 2 * x * 0.12, 0.02, 0.03, 0.005), TRIM, 'matte', [X * 0.95, 0.27, -0.99]);
-      exits.push([X, tall + 0.09, -1.06]);
-    }
-    if (levels.diesel) for (let i = 0; i < 4; i++) for (const x of [-1, 1]) b.add(box(0.012, 0.012, 0.1, 0.004), TRIM, 'matte', [x * 0.462, 0.1 + i * 0.022, 0.62]); // louvres in the wings
-    // intakes on the bonnet
-    if (breath === 1 || breath === 2) { const w = breath === 1 ? 0.2 : 0.32, h = breath === 1 ? 0.268 : 0.3; b.add(side(poly([[0.66, 0.235], [1.04, 0.215], [1.02, h], [0.84, h - 0.006]]), w, 0.012), PAINT, 'paint'); b.add(box(w - 0.03, h - 0.24, 0.012, 0.004), 0x0d0e10, 'matte', [0, (h + 0.225) / 2, 1.032]); b.add(box(w, 0.008, 0.012, 0.003), CHROME, 'metal', [0, h - 0.002, 1.03]); }
-    if (breath > 2) {
-      b.add(box(0.27, 0.05, 0.4, 0.012), 0x1a1c1f, 'matte', [0, 0.248, 0.88]); b.add(box(0.2, 0.05, 0.34, 0.012), 0x9aa1a6, 'metal', [0, 0.285, 0.88]);
-      for (const x of [-0.06, 0.06]) for (let i = 0; i < 4; i++) { b.add(lathe([[0.022, 0], [0.022, 0.05], [0.026, 0.075], [0.04, 0.092]], 18), CHROME, 'metal', [x, 0.305, 0.755 + i * 0.083], [0, 0, -x * 2]); b.add(cyl(0.02, 0.02, 0.004, 12), 0x0b0b0c, 'matte', [x * 1.12, 0.37, 0.755 + i * 0.083]); }
-    }
-    if (eng > 2) { for (const x of [-0.27, 0.27]) b.add(surface((u, v) => { const z = 0.58 + u * 0.74; return [x + (v - 0.5) * 0.06, deckLine(z) + 0.0215 - x * x * 0.1, z]; }, 16, 1), CREAM, 'paint'); b.add(side(poly([[-1.36, 0.235], [-1.14, 0.25], [-1.2, 0.29], [-1.4, 0.315]]), 0.82, 0.01), PAINT, 'paint'); }
-    else if (eng > 0) b.add(box(0.1, 0.03, 0.006, 0.003), eng > 1 ? 0xd6a53a : CHROME, 'metal', [0.3, 0.12, -1.375]); // badge
-    if (levels.tyres > 1) for (const x of [-1, 1]) for (const z of [-WZ, WZ]) b.add(box(0.18, 0.13, 0.01, 0.003), 0xc33a22, 'matte', [x * 0.4, -0.235, z - A - 0.015], [0.1, 0, 0]);
-    if (levels.suspension > 1) b.add(box(0.5, 0.012, 0.42, 0.004), CHROME, 'metal', [0, -0.215, 1.18], [-0.28, 0, 0]);
-    if (levels.snorkel) { b.add(tube([[-0.49, 0.13, 0.62], [-0.525, 0.2, 0.55], [-0.48, 0.34, 0.41], [-0.42, 0.56, 0.17], [-0.42, 0.66, 0.13]], 0.022, 26), TRIM); b.add(box(0.065, 0.07, 0.07, 0.015), TRIM, 'matte', [-0.42, 0.69, 0.14]); }
-    // roof rack
-    const rk = levels.rack, zf = 0.1, zb = -0.68, y = 0.665, hx = 0.33;
-    for (const x of [-hx, hx]) { b.add(cyl(0.012, 0.012, zf - zb, 8), CHROME, 'metal', [x, y, (zf + zb) / 2], [PI / 2, 0, 0]); for (const z of [zf - 0.04, zb + 0.04]) b.add(cyl(0.011, 0.014, 0.09, 8), CHROME, 'metal', [x, y - 0.045, z]); }
-    for (let i = 0; i <= 5; i++) b.add(box(hx * 2, 0.012, 0.03, 0.005), 0xa87848, 'matte', [0, y, zb + 0.03 + ((zf - zb - 0.06) * i) / 5]);
-    if (rk > 1) { for (const x of [-hx, hx]) { b.add(cyl(0.01, 0.01, zf - zb, 8), CHROME, 'metal', [x, y + 0.08, (zf + zb) / 2], [PI / 2, 0, 0]); for (const z of [zf, (zf + zb) / 2, zb]) b.add(cyl(0.008, 0.008, 0.08, 6), CHROME, 'metal', [x, y + 0.04, z]); } for (const z of [zf, zb]) b.add(cyl(0.01, 0.01, hx * 2, 8), CHROME, 'metal', [0, y + 0.08, z], [0, 0, PI / 2]); }
-    if (rk > 2) for (const x of [-0.2, -0.07, 0.07, 0.2]) { b.add(cyl(0.044, 0.036, 0.035, 16), TRIM, 'matte', [x, y + 0.085, zf + 0.025], [PI / 2, 0, 0]); b.add(dome(0.038, 14), 0xffe9a8, 'glow', [x, y + 0.085, zf + 0.04], [PI / 2, 0, 0], [1, 0.4, 1]); }
-    car.add(b.build());
-
-    // brake lamps get their own material so they can light up
-    const lamp = new T.MeshStandardMaterial({ color: 0xa8120c, emissive: 0xff2010, emissiveIntensity: 0.1, roughness: 0.25 });
-    for (const x of [-0.29, 0.29]) { const m = new T.Mesh(box(0.17, 0.065, 0.03, 0.012), lamp); m.position.set(x, 0.045, -1.375); car.add(m); }
-    { const t = new Batch(); for (const x of [-1, 1]) { t.add(box(0.19, 0.085, 0.02, 0.014), CHROME, 'metal', [x * 0.29, 0.045, -1.37]); t.add(box(0.05, 0.06, 0.03, 0.01), 0xf39a2c, 'paint', [x * 0.365, 0.045, -1.379]); } car.add(t.build()); }
-
-    // wheels, half-shafts and coil springs
-    const W = HaulCar.UPGRADES.wheels, r = W.radius[levels.wheels], w = W.width[levels.wheels];
-    const coil = [], turns = 5; for (let i = 0; i <= 60; i++) coil.push([Math.cos((i / 60) * turns * PI * 2) * 0.05, i / 60, Math.sin((i / 60) * turns * PI * 2) * 0.05]);
-    const coilGeo = tube(coil, 0.012 + levels.suspension * 0.002, 70), coilMat = new T.MeshStandardMaterial({ color: [0x777b7e, 0x2f7fd0, 0xf2b21c, 0x35b36b][levels.suspension], roughness: 0.4 });
-    const wheels = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([x, z]) => {
-      const hub = new T.Group(), spin = wheelModel(levels.tyres, levels.wheels, r, w), spring = new T.Mesh(coilGeo, coilMat), axle = new Batch().add(cyl(0.022, 0.022, 0.4, 8), 0x4a4f53, 'metal', [-x * 0.2, 0, 0], [0, 0, PI / 2]).build();
-      hub.add(spin); car.add(hub, spring, axle);
-      return { hub, spin, spring, axle, x: x * (0.492 - w / 2), z: z * WZ, sx: x * 0.27 };
+  function truckModel(levels) {
+    const truck = new T.Group(), b = new Batch(), shell = new Batch(), { AXLES, WX } = HaulTruck, exits = [];
+    const both = f => { f(1); f(-1); };
+    // --- frame, axles, bumper ---
+    both(s => { b.add(box(0.06, 0.13, 4.05, 0.012), FRAME, 'matte', [s * 0.24, 0, -0.03]); });
+    for (const z of [1.95, 1, 0.3, -0.5, -1.16, -1.9]) b.add(box(0.5, 0.08, 0.07, 0.012), FRAME, 'matte', [0, 0, z]);
+    b.add(box(1.14, 0.17, 0.09, 0.025), 0x34383b, 'matte', [0, 0, 2.05]); b.add(box(1.0, 0.03, 0.2, 0.01), 0x44494c, 'matte', [0, 0.09, 1.98]);
+    both(s => { b.add(ring(0.032, 0.012, 14), 0xb3271a, 'paint', [s * 0.36, -0.05, 2.11], [0, PI / 2, 0]); b.add(cyl(0.035, 0.035, 0.03, 14), 0xd9d6c8, 'glass', [s * 0.47, 0.01, 2.1], [PI / 2, 0, 0]); });
+    b.add(box(0.44, 0.17, 0.62, 0.05), 0x2f3133, 'matte', [0, 0.02, 1.3]); b.add(cyl(0.03, 0.03, 2.1, 8), 0x3b3e41, 'matte', [0, -0.05, 0.1], [PI / 2, 0, 0]); // sump and prop shaft
+    // --- bonnet and grille ---
+    const nose = side(poly([[0.94, 0.1], [1.92, 0.08], [1.97, 0.12], [1.97, 0.44], [1.9, 0.535], [1.6, 0.575], [0.94, 0.625]]), 0.78, 0.045), P = nose.attributes.position;
+    for (let i = 0; i < P.count; i++) { const k = 1 - Math.max(0, P.getZ(i) - 0.94) * 0.09; P.setX(i, P.getX(i) * k); } nose.computeVertexNormals(); b.add(nose, PAINT, 'paint');
+    b.add(box(0.018, 0.012, 0.92, 0.004), shade(0x7d3413, 0x7d3413), 'paint', [0, 0.592, 1.42], [0.05, 0, 0]); both(s => { for (let i = 0; i < 6; i++) b.add(box(0.012, 0.13, 0.03, 0.004), 0x1b1c1e, 'matte', [s * (0.386 - i * 0.004), 0.42, 1.12 + i * 0.06], [0.25, 0, 0]); b.add(box(0.02, 0.035, 0.06, 0.006), CHROME, 'metal', [s * 0.375, 0.5, 1.7]); });
+    b.add(box(0.6, 0.35, 0.03, 0.02), 0x17191a, 'matte', [0, 0.28, 1.975]); for (let i = 0; i < 11; i++) b.add(box(0.018, 0.33, 0.03, 0.006), 0x9aa0a4, 'metal', [(i - 5) * 0.052, 0.28, 1.99]); b.add(box(0.64, 0.035, 0.045, 0.01), CHROME, 'metal', [0, 0.47, 1.985]);
+    // --- front wings, steps, lamps ---
+    const arch = (r1, r2, z, y, from, to) => { const s = new T.Shape(); s.absarc(z, y, r2, from, to, false); s.absarc(z, y, r1, to, from, true); s.closePath(); return s; };
+    both(s => {
+      b.add(side(arch(0.41, 0.445, 1.42, 0.0, 0.12, PI * 0.93), 0.3, 0.012), 0x25282a, 'matte', [s * 0.49, 0, 0]);
+      b.add(box(0.3, 0.05, 0.16, 0.015), 0x25282a, 'matte', [s * 0.49, 0.12, 1.93]); b.add(box(0.25, 0.16, 0.13, 0.03), PAINT, 'paint', [s * 0.47, 0.22, 1.93]);
+      b.add(cyl(0.072, 0.062, 0.05, 22), CHROME, 'metal', [s * 0.47, 0.235, 2.0], [PI / 2, 0, 0]); b.add(box(0.07, 0.04, 0.03, 0.01), 0xd8851c, 'glass', [s * 0.47, 0.33, 1.95]);
+      for (const y of [-0.16, 0.0]) b.add(box(0.17, 0.02, 0.36, 0.006), 0x3a3d40, 'metal', [s * 0.52, y, 0.62]); both(q => b.add(box(0.02, 0.26, 0.02, 0.004), 0x2c2f31, 'matte', [s * 0.45, -0.05, 0.62 + q * 0.16]));
+      // mirrors on their arms
+      b.add(tube([[s * 0.56, 0.7, 0.86], [s * 0.68, 0.72, 0.92], [s * 0.68, 0.98, 0.9], [s * 0.56, 1.02, 0.82]], 0.009, 14), 0x1c1e20); b.add(box(0.1, 0.22, 0.03, 0.012), 0x1c1e20, 'matte', [s * 0.7, 0.86, 0.91]); b.add(box(0.084, 0.2, 0.006, 0.002), 0xaebcc6, 'glass', [s * 0.7, 0.86, 0.892]);
     });
-    const cargo = new T.Group(); cargo.position.y = y + 0.01; car.add(cargo);
-    return { exits, stacks: !!levels.diesel, group: car, wheels, lamp, cargo };
+    b.add(new T.CircleGeometry(0.056, 22), 0xffffff, 'matte', [0, -9, 0]);
+    // --- cab shell: hidden while you sit in it ---
+    both(s => { shell.add(side(cabWall(), 0.045, 0.012), PAINT, 'paint', [s * (CAB.w - 0.02), 0, 0]); for (const p of WINDOWS) shell.add(side(rubber(p, 0.016), 0.014, 0.003), 0x17191a, 'matte', [s * (CAB.w - 0.0), 0, 0]);
+      shell.add(new T.PlaneGeometry(0.72, 0.44), 0x2b3a42, 'glass', [s * (CAB.w - 0.03), 0.87, 0.52], [0, s * PI / 2, 0]); shell.add(new T.PlaneGeometry(0.31, 0.27), 0x26333a, 'glass', [s * (CAB.w - 0.03), 0.925, -0.165], [0, s * PI / 2, 0]);
+      for (const z of [0.12, 0.95]) shell.add(box(0.008, 0.5, 0.01, 0.002), 0x5f290f, 'matte', [s * (CAB.w + 0.004), 0.38, z]); shell.add(box(0.03, 0.03, 0.1, 0.01), CHROME, 'metal', [s * (CAB.w + 0.012), 0.56, 0.24]); shell.add(cyl(0.008, 0.008, 0.36, 8), CHROME, 'metal', [s * (CAB.w + 0.03), 0.72, 0.11]); });
+    shell.add(box(CAB.w * 2, 0.56, 0.05, 0.015), PAINT, 'paint', [0, 0.36, CAB.front - 0.025]); shell.add(box(CAB.w * 2, CAB.roof - 0.08, 0.05, 0.015), PAINT, 'paint', [0, (CAB.roof + 0.08) / 2, CAB.back + 0.025]);
+    { const roof = side(poly([[CAB.back, CAB.roof - 0.01], [CAB.brow + 0.04, CAB.roof - 0.01], [CAB.brow + 0.01, CAB.roof + 0.045], [0.4, CAB.roof + 0.075], [CAB.back + 0.03, CAB.roof + 0.06]]), CAB.w * 2 + 0.02, 0.025); shell.add(roof, 0xd9cfb8, 'paint'); }
+    const rake = Math.atan2(CAB.front - CAB.brow, CAB.roof - CAB.sill), midZ = (CAB.front + CAB.brow) / 2, midY = (CAB.roof + CAB.sill) / 2;
+    shell.add(new T.PlaneGeometry(CAB.w * 2 - 0.09, 0.5), 0x2f424c, 'glass', [0, midY, midZ - 0.01], [-rake, 0, 0]); shell.add(box(0.03, 0.52, 0.03, 0.006), PAINT, 'paint', [0, midY, midZ], [-rake, 0, 0]); shell.add(box(CAB.w * 2, 0.06, 0.05, 0.012), PAINT, 'paint', [0, CAB.roof - 0.03, CAB.brow + 0.0]);
+    shell.add(box(CAB.w * 2 + 0.02, 0.02, 0.13, 0.006), 0x1e2123, 'matte', [0, CAB.roof - 0.005, CAB.brow + 0.08], [0.25, 0, 0]); for (let i = 0; i < 5; i++) shell.add(box(0.05, 0.025, 0.04, 0.008), 0xe09a2a, 'glass', [(i - 2) * 0.2, CAB.roof + 0.065, 0.74]);
+    // --- fuel tanks ---
+    const tl = levels.tank || 0, len = [0.36, 0.48, 0.44, 0.52][tl]; both(s => { if (s < 0 && tl < 2) { b.add(box(0.2, 0.2, 0.3, 0.02), 0x2c2f31, 'matte', [-0.42, -0.04, -0.12]); return; } b.add(cyl(0.125, 0.125, len, 22), 0xb9bfc3, 'metal', [s * 0.42, -0.03, -0.1], [PI / 2, 0, 0]); for (const k of [-0.3, 0.3]) b.add(ring(0.128, 0.008, 20), 0x2a2c2e, 'matte', [s * 0.42, -0.03, -0.1 + k * len]); });
+    // --- flatbed ---
+    const { y, front, back } = DECK, L = front - back, mid = (front + back) / 2; b.add(box(1.14, 0.04, L, 0.01), 0x3a3d3f, 'matte', [0, y - 0.045, mid]);
+    for (let i = 0; i < 9; i++) b.add(box(0.12, 0.03, L - 0.04, 0.005), shade([0x7a5c3b, 0x8a6a45, 0x6f5436][i % 3], [0x7a5c3b, 0x8a6a45, 0x6f5436][i % 3]), 'matte', [(i - 4) * 0.124, y - 0.012, mid]);
+    for (const z of [front - 0.1, mid, back + 0.12]) b.add(box(0.62, 0.3, 0.05, 0.01), FRAME, 'matte', [0, y - 0.2, z]); both(s => { b.add(box(0.03, 0.08, L, 0.008), 0x4a4e51, 'matte', [s * 0.575, y - 0.02, mid]); b.add(box(0.26, 0.02, 0.05, 0.006), 0x141516, 'matte', [s * 0.47, 0.12, back + 0.1]); b.add(box(0.24, 0.3, 0.012, 0.004), 0x18191a, 'matte', [s * 0.47, 0.18, back + 0.05]); });
+    b.add(box(1.14, 0.09, 0.05, 0.012), 0x34383b, 'matte', [0, 0.05, back + 0.02]); // rear beam
+    for (let i = 0; i < 5; i++) b.add(box(0.03, 0.6, 0.03, 0.006), 0x3f4346, 'matte', [(i - 2) * 0.27, y + 0.29, front - 0.02]); for (const h of [0.15, 0.38, 0.6]) b.add(box(1.14, 0.03, 0.03, 0.006), 0x3f4346, 'matte', [0, y + h, front - 0.02]); // headboard guards the cab
+    const bed = levels.bed || 0; if (bed) both(s => { const n = bed > 1 ? 5 : 3; for (let i = 0; i < n; i++) b.add(box(0.03, bed > 1 ? 0.78 : 0.24, 0.035, 0.006), 0x3f4346, 'matte', [s * 0.565, y + (bed > 1 ? 0.38 : 0.11), front - 0.06 - (i / (n - 1)) * (L - 0.12)]); for (let i = 0; i < (bed > 1 ? 3 : 2); i++) b.add(box(0.016, 0.085, L - 0.04, 0.004), WOOD, 'matte', [s * 0.552, y + 0.06 + i * (bed > 1 ? 0.22 : 0.105), mid]); });
+    // --- breathing ---
+    const ex = levels.exhaust || 0, twin = ex > 1, tall = [1.18, 1.52, 1.5, 1.62][ex], pr = [0.026, 0.032, 0.032, 0.045][ex];
+    for (const s of twin ? [1, -1] : [-1]) { const x = s * 0.47, z = -0.46; b.add(tube([[x * 0.4, 0, 0.1], [x, 0, -0.1], [x, 0.08, z], [x, 0.4, z]], pr, 14), 0x5b5550, 'metal'); b.add(cyl(pr * 1.9, pr * 1.9, 0.42, 16), ex ? CHROME : 0x4a4643, 'metal', [x, 0.66, z]); b.add(cyl(pr, pr, tall - 0.6, 14), ex ? CHROME : 0x5b5550, 'metal', [x, (tall + 0.6) / 2, z]); b.add(cyl(pr * 1.02, pr, 0.07, 14), 0x1a1a1a, 'matte', [x, tall + 0.03, z - 0.012], [-0.5, 0, 0]); exits.push([x, tall + 0.09, z - 0.03]); }
+    const inl = levels.intake || 0; if (inl === 1) { b.add(box(0.26, 0.07, 0.3, 0.03), PAINT, 'paint', [0, 0.625, 1.5]); b.add(box(0.2, 0.045, 0.02, 0.01), 0x101112, 'matte', [0, 0.63, 1.655]); }
+    if (inl > 1) for (const s of inl > 2 ? [1, -1] : [1]) { b.add(cyl(0.1, 0.1, 0.24, 24), CHROME, 'metal', [s * 0.49, 0.6, 1.12]); b.add(cyl(0.115, 0.115, 0.03, 24), CHROME, 'metal', [s * 0.49, 0.74, 1.12]); b.add(tube([[s * 0.49, 0.5, 1.12], [s * 0.4, 0.42, 1.2], [s * 0.3, 0.42, 1.25]], 0.035, 10), 0x2b2d2f); if (inl > 2) { b.add(cyl(0.03, 0.03, 0.36, 12), CHROME, 'metal', [s * 0.49, 0.92, 1.12]); b.add(cyl(0.05, 0.04, 0.06, 14), 0x1b1c1e, 'matte', [s * 0.49, 1.12, 1.12]); } }
+    const sn = levels.snorkel || 0; if (sn) { const top = sn > 1 ? 1.5 : 1.28; b.add(tube([[-0.38, 0.45, 1.25], [-0.54, 0.47, 1.2], [-0.6, 0.55, 1.03], [-0.6, 0.72, 0.96], [-0.59, top - 0.04, 0.86]], 0.034, 26), 0x1d1f21); b.add(box(0.085, 0.09, 0.09, 0.02), 0x1d1f21, 'matte', [-0.59, top, 0.87]); b.add(box(0.06, 0.06, 0.012, 0.004), 0x44494c, 'matte', [-0.59, top, 0.918]); }
+    // --- winch ---
+    const wl = levels.winch || 0; if (wl) { const w = 0.3 + wl * 0.06, r = 0.045 + wl * 0.008; b.add(box(w + 0.16, 0.05, 0.2, 0.012), 0x2a2d2f, 'matte', [0, 0.1, 2.06]); both(s => b.add(cyl(r * 1.45, r * 1.45, 0.05, 18), [0, 0xb09a3a, 0xa62a1c, 0x1f2224][wl], 'paint', [s * (w / 2 + 0.03), 0.175, 2.06], [0, 0, PI / 2])); b.add(cyl(r, r, w, 18), 0x7e8487, 'metal', [0, 0.175, 2.06], [0, 0, PI / 2]); for (let i = 0; i < 10; i++) b.add(ring(r + 0.004, 0.007, 14), 0x9ba1a5, 'metal', [(i - 4.5) * w / 10.5, 0.175, 2.06], [0, PI / 2, 0]); b.add(box(0.2, 0.07, 0.03, 0.01), CHROME, 'metal', [0, 0.05, 2.12]); }
+    // --- lamps that change ---
+    const lampMat = new T.MeshStandardMaterial({ color: 0x5c0f0a, emissive: 0xff2a14, emissiveIntensity: 0.1, roughness: 0.4 }), headMat = new T.MeshStandardMaterial({ color: 0xf2efe2, emissive: 0xffedc4, emissiveIntensity: 0, roughness: 0.15 });
+    both(s => { const m = new T.Mesh(new T.BoxGeometry(0.13, 0.05, 0.02), lampMat); m.position.set(s * 0.46, 0.05, back - 0.012); truck.add(m); const h = new T.Mesh(new T.CircleGeometry(0.06, 22), headMat); h.position.set(s * 0.47, 0.235, 2.028); truck.add(h); });
+    if (levels.lights > 1) { shell.add(box(0.94, 0.07, 0.06, 0.012), 0x1b1d1f, 'matte', [0, CAB.roof + 0.13, 0.66]); for (let i = 0; i < 6; i++) { const h = new T.Mesh(new T.PlaneGeometry(0.12, 0.05), headMat); h.position.set((i - 2.5) * 0.15, CAB.roof + 0.13, 0.692); h.userData.shell = true; truck.add(h); } }
+    const body = b.build(), cab = shell.build(); truck.add(body, cab);
+    // --- wheels and axles ---
+    const R = HaulTruck.UPGRADES.wheels.radius[levels.wheels || 0], W = HaulTruck.UPGRADES.tyres.width[levels.tyres || 0], proto = wheelModel(levels.tyres || 0, R, W), axleB = new Batch(); axleB.add(cyl(0.045, 0.045, WX * 2 - 0.1, 10), 0x35383a, 'matte', [0, 0, 0], [0, 0, PI / 2]); axleB.add(ball(0.12, 14), 0x35383a, 'matte', [0, 0, 0], [0, 0, 0], [1, 1, 0.9]);
+    const axle = axleB.build(), leafB = new Batch(); for (let i = 0; i < 4; i++) leafB.add(box(0.07, 0.014, 0.62 - i * 0.12, 0.004), 0x4a4d50, 'matte', [0, 0.06 - i * 0.016, 0]); const leaf = leafB.build();
+    const wheels = AXLES.flatMap(z => [WX, -WX].map(x => { const hub = new T.Group(), spin = proto.clone(); hub.add(spin); hub.position.set(x, 0, z); truck.add(hub); return { hub, spin, x, z }; })), axles = AXLES.map(z => { const a = axle.clone(); a.position.z = z; truck.add(a); const l = [0.24, -0.24].map(x => { const m = leaf.clone(); m.position.set(x, 0, z); truck.add(m); return m; }); return { a, l, z }; });
+    const cargo = new T.Group(); cargo.position.set(0, y + 0.004, mid); truck.add(cargo);
+    const outside = [cab, ...truck.children.filter(c => c.userData.shell)];
+    return { group: truck, wheels, axles, cargo, exits, lampMat, headMat, outside, stacks: true };
   }
-  const SLOTS = [[0.17, -0.06], [-0.17, -0.06], [0.17, -0.3], [-0.17, -0.3], [0.17, -0.54], [-0.17, -0.54]];
 
-  // ------------------------------------------------------------------ things to find
-  // Each stands on y = 0 and is about 0.8 across: household things, next to a matchbox-sized car.
-  const scallop = () => {
-    const g = new T.BufferGeometry(), p = [], idx = [], R = 16, S = 48;
-    for (let i = 0; i <= R; i++) for (let j = 0; j <= S; j++) {
-      const t = i / R, a = (j / S - 0.5) * 2.5, rr = t * 0.52 * (1 + 0.03 * Math.cos(j * PI / 3));
-      p.push(Math.sin(a) * rr, Math.sin(t * PI * 0.62) * 0.2 * Math.cos(a * 0.75) + Math.cos((j * PI) / 3) * 0.018 * t, Math.cos(a) * rr - 0.25);
-    }
-    for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) { const a = i * (S + 1) + j, b = a + S + 1; idx.push(a, b, a + 1, b, b + 1, a + 1, a + 1, b, a, a + 1, b + 1, b); }
-    g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(idx);
-    const flat = g.toNonIndexed(); flat.computeVertexNormals();
-    return flat;
-  };
-  const pip = (b, x, y, z) => b.add(ball(0.055, 10), 0x24262b, 'paint', [x, y, z]);
-  const THINGS = {
-    button: { name: 'Coat button', value: 40, make(b) {
-      const s = new T.Shape(); s.absarc(0, 0, 0.36, 0, PI * 2);
-      for (const [x, y] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { const h = new T.Path(); h.absarc(x * 0.09, y * 0.09, 0.05, 0, PI * 2, true); s.holes.push(h); }
-      b.add(new T.ExtrudeGeometry(s, bev(0.12, 0.03)), 0x2f8fc4, 'paint', [0, 0.42, 0], [-0.25, 0, 0]);
-      b.add(ring(0.33, 0.045), 0x46a9dd, 'paint', [0, 0.44, 0.08], [-0.25, 0, 0]);
-    } },
-    marble: { name: 'Glass marble', value: 45, make(b) {
-      b.add(ball(0.36, 28), 0xa8dcd6, 'clear', [0, 0.36, 0]);
-      [0xf0562f, 0xf6c02e, 0x2c68c9].forEach((c, i) => b.add(new T.SphereGeometry(0.27, 14, 12, (i * PI * 2) / 3, 0.8), c, 'paint', [0, 0.36, 0], [0.5, 0.3, 0.6], [0.6, 1, 0.6]));
-    } },
-    key: { name: 'Brass key', value: 60, make(b) {
-      const c = 0xd6a53a, t = [0, 0, 0.12];
-      b.add(ring(0.17, 0.05), c, 'metal', [-0.32, 0.3, 0], t); b.add(cyl(0.045, 0.045, 0.66, 12), c, 'metal', [0.16, 0.36, 0], [0, 0, PI / 2 + 0.12]);
-      b.add(box(0.07, 0.2, 0.06, 0.01), c, 'metal', [0.43, 0.29, 0], t); b.add(box(0.07, 0.15, 0.06, 0.01), c, 'metal', [0.3, 0.28, 0], t);
-      b.add(ring(0.055, 0.02), c, 'metal', [-0.12, 0.33, 0], [0, PI / 2, 0]);
-    } },
-    thimble: { name: 'Silver thimble', value: 50, make(b) {
-      b.add(lathe([[0.31, 0], [0.33, 0.03], [0.29, 0.07], [0.27, 0.3], [0.23, 0.52], [0.13, 0.62], [0, 0.64]]), CHROME, 'metal');
-      for (let r = 0; r < 5; r++) for (let i = 0; i < 16; i++) { const a = ((i + (r % 2) / 2) / 16) * PI * 2, R = 0.272 - r * 0.009; b.add(ball(0.016, 5), 0x7f878c, 'metal', [Math.cos(a) * R, 0.24 + r * 0.06, Math.sin(a) * R]); }
-    } },
-    cap: { name: 'Bottle cap', value: 30, make(b) {
-      const s = new T.Shape();
-      for (let i = 0; i <= 84; i++) { const a = (i / 84) * PI * 2, r = 0.36 + 0.022 * Math.cos(a * 21); i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(r, 0); }
-      b.add(new T.ExtrudeGeometry(s, { depth: 0.13, bevelEnabled: true, bevelSize: -0.04, bevelThickness: 0.05, bevelOffset: 0, bevelSegments: 3 }), 0x1f9a62, 'paint', [0, 0.38, 0], [-0.35, 0, 0]);
-      const st = new T.Shape(); for (let i = 0; i < 10; i++) { const a = (i / 10) * PI * 2 + PI / 2, r = i % 2 ? 0.09 : 0.2; i ? st.lineTo(Math.cos(a) * r, Math.sin(a) * r) : st.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-      b.add(new T.ExtrudeGeometry(st, { depth: 0.02, bevelEnabled: false }), CREAM, 'paint', [0, 0.445, 0.173], [-0.35, 0, 0]);
-    } },
-    penny: { name: 'Lost penny', value: 55, make(b) {
-      const t = [PI / 2 - 0.25, 0, 0];
-      b.add(cyl(0.35, 0.35, 0.05, 40), 0xc4703a, 'metal', [0, 0.36, 0], t); b.add(ring(0.33, 0.025, 40), 0xd98a50, 'metal', [0, 0.367, 0.026], [-0.25, 0, 0]);
-      b.add(ball(0.11, 14), 0xd98a50, 'metal', [0.01, 0.42, 0.02], [-0.25, 0, 0], [0.9, 1.1, 0.3]); b.add(dome(0.18, 16), 0xd98a50, 'metal', [0, 0.19, 0.075], [-0.25, 0, 0], [1, 0.75, 0.2]);
-    } },
-    shell: { name: 'Scallop shell', value: 45, make(b) {
-      b.add(scallop(), (c, x, y, z) => c.set(0xf9e3d0).lerp(new T.Color(0xe6795c), 0.5 + 0.5 * Math.sin(Math.hypot(x, z + 0.25) * 26)), 'paint', [0, 0.12, 0], [0.55, 0, 0]);
-      b.add(box(0.3, 0.05, 0.12, 0.02), 0xf0c4ac, 'paint', [0, 0.26, -0.22], [0.55, 0, 0]);
-    } },
-    matchbox: { name: 'Matchbox', value: 40, make(b) {
-      b.add(box(0.78, 0.24, 0.5, 0.01), 0xf0b429, 'matte', [0, 0.14, 0]); b.add(box(0.8, 0.17, 0.44, 0.01), 0xe8dcc4, 'matte', [0.12, 0.14, 0]);
-      b.add(box(0.74, 0.16, 0.51, 0.004), 0x6b3a2a, 'matte', [0, 0.14, 0]); b.add(box(0.42, 0.012, 0.32, 0.004), 0xd8331f, 'matte', [-0.05, 0.262, 0]);
-      b.add(cyl(0.1, 0.1, 0.012, 20), CREAM, 'matte', [-0.05, 0.27, 0]);
-      for (const z of [-0.12, 0, 0.13]) { b.add(box(0.4, 0.035, 0.035, 0.004), 0xe6c793, 'matte', [0.36, 0.24, z], [0, z, 0.08]); b.add(ball(0.04, 8), 0xc2251b, 'matte', [0.56, 0.255, z * 0.8]); }
-    } },
-    die: { name: 'Lucky die', value: 45, make(b) {
-      b.add(box(0.56, 0.56, 0.56, 0.07), 0xfbf8f0, 'paint', [0, 0.28, 0]); const f = 0.272;
-      pip(b, 0, 0.545, 0); for (const s of [-1, 1]) { pip(b, s * 0.14, 0.28 + s * 0.14, f - 0.01); for (const y of [-1, 1]) { pip(b, f - 0.01, 0.28 + y * 0.14, s * 0.14); pip(b, -f + 0.01, 0.28 + y * 0.14, s * 0.14); } } pip(b, 0, 0.28, f - 0.01);
-    } },
-    cup: { name: 'Dolls’ teacup', value: 65, make(b) {
-      b.add(lathe([[0, 0.03], [0.22, 0.03], [0.4, 0.09], [0.42, 0.11], [0.22, 0.06], [0, 0.055]]), 0xf7f4ee, 'paint');
-      const p = [[0, 0.09], [0.14, 0.08], [0.14, 0.13], [0.25, 0.22], [0.3, 0.45], [0.31, 0.5], [0.28, 0.49], [0.23, 0.25], [0.1, 0.17], [0, 0.16]];
-      b.add(turned(p, 32), 0xf7f4ee, 'paint'); b.add(ring(0.304, 0.014), 0x3560b8, 'paint', [0, 0.47, 0], [PI / 2, 0, 0]); b.add(ring(0.39, 0.012), 0x3560b8, 'paint', [0, 0.1, 0], [PI / 2, 0, 0]);
-      b.add(cyl(0.26, 0.25, 0.01, 24), 0x8a4b20, 'glass', [0, 0.4, 0]); b.add(ring(0.11, 0.025, 18, PI * 1.25), 0xf7f4ee, 'paint', [0.31, 0.33, 0], [0, 0, -1.95]);
-      for (let i = 0; i < 7; i++) { const a = (i / 7) * PI * 2; b.add(ball(0.035, 8), 0x3560b8, 'paint', [Math.cos(a) * 0.268, 0.33, Math.sin(a) * 0.268], [0, -a, 0], [0.3, 1, 1]); }
-    } },
-    pawn: { name: 'Chess pawn', value: 50, make(b) {
-      b.add(lathe([[0.27, 0], [0.28, 0.08], [0.2, 0.14], [0.13, 0.22], [0.09, 0.42], [0.1, 0.5]]), 0x7a4424, 'paint'); b.add(cyl(0.17, 0.15, 0.05, 24), 0x7a4424, 'paint', [0, 0.51, 0]); b.add(ball(0.15, 20), 0x7a4424, 'paint', [0, 0.65, 0]);
-    } },
-    ring: { name: 'Garnet ring', value: 110, make(b) {
-      b.add(ring(0.27, 0.042, 36), 0xe3b341, 'metal', [0, 0.31, 0]); b.add(new T.OctahedronGeometry(0.15, 1), 0xc0123c, 'glass', [0, 0.69, 0], [0, 0.4, 0], [1, 0.85, 1]);
-      for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; b.add(cyl(0.012, 0.012, 0.14, 6), 0xe3b341, 'metal', [Math.cos(a) * 0.12, 0.65, Math.sin(a) * 0.12], [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35]); }
-    } },
-    battery: { name: 'Flat battery', value: 35, make(b) {
-      const t = [0, 0, PI / 2]; b.add(cyl(0.19, 0.19, 0.6, 26), 0x2b2d33, 'paint', [-0.08, 0.2, 0], t); b.add(cyl(0.192, 0.192, 0.2, 26), 0xd98436, 'metal', [0.24, 0.2, 0], t); b.add(cyl(0.07, 0.07, 0.06, 14), CHROME, 'metal', [0.37, 0.2, 0], t);
-      b.add(box(0.12, 0.03, 0.01, 0.002), CREAM, 'paint', [0.24, 0.2, 0.193]); b.add(box(0.03, 0.12, 0.01, 0.002), CREAM, 'paint', [0.24, 0.2, 0.193]);
-    } },
-    spool: { name: 'Cotton reel', value: 50, make(b) {
-      for (const y of [0.05, 0.59]) b.add(cyl(0.28, 0.28, 0.09, 28), 0xdcb27a, 'matte', [0, y, 0]); b.add(cyl(0.07, 0.07, 0.66, 14), 0x5d4024, 'matte', [0, 0.32, 0]);
-      for (let i = 0; i < 9; i++) b.add(ring(0.19, 0.032, 24), i % 2 ? 0xe04f86 : 0xcf3f76, 'matte', [0, 0.12 + i * 0.05, 0], [PI / 2, 0, 0.0]); b.add(cyl(0.2, 0.2, 0.44, 20), 0xcf3f76, 'matte', [0, 0.32, 0]);
-    } },
-    pencil: { name: 'Pencil stub', value: 35, make(b) {
-      const t = [0, 0, PI / 2]; b.add(cyl(0.12, 0.12, 0.46, 6), 0xf1b51c, 'paint', [0, 0.13, 0], t); b.add(cyl(0.12, 0.035, 0.2, 12), 0xe8c79a, 'matte', [0.33, 0.13, 0], t); b.add(cyl(0.036, 0.005, 0.07, 8), 0x2c2d31, 'matte', [0.46, 0.13, 0], t);
-      b.add(cyl(0.125, 0.125, 0.1, 16), CHROME, 'metal', [-0.27, 0.13, 0], t); b.add(cyl(0.115, 0.1, 0.12, 16), 0xe8788a, 'matte', [-0.37, 0.13, 0], [0, 0, -PI / 2]);
-    } },
-    brick: { name: 'Toy brick', value: 40, make(b) {
-      b.add(box(0.8, 0.3, 0.42, 0.015), 0x2660c8, 'paint', [0, 0.15, 0]); for (let i = 0; i < 4; i++) for (const z of [-0.1, 0.1]) b.add(cyl(0.065, 0.065, 0.08, 16), 0x2660c8, 'paint', [-0.3 + i * 0.2, 0.34, z]);
-    } },
-    // --- everyday finds that keep turning up ---
-    fuel: { name: 'Fuel can', value: 0, common: true, fuel: true, make(b) {
-      b.add(box(0.44, 0.52, 0.2, 0.05), 0xc9301f, 'paint', [0, 0.27, 0]); for (const s of [1, -1]) for (const t of [0.7, -0.7]) b.add(box(0.44, 0.035, 0.02, 0.008), 0xa3230f, 'paint', [0, 0.27, s * 0.103], [0, 0, t]);
-      b.add(tube([[-0.13, 0.52, 0], [-0.12, 0.61, 0], [0.06, 0.61, 0], [0.07, 0.52, 0]], 0.022, 14), TRIM); b.add(cyl(0.045, 0.045, 0.09, 14), 0xf2c230, 'paint', [0.15, 0.56, 0], [0, 0, -0.5]);
-    } },
-    acorn: { name: 'Acorn', value: 8, common: true, make(b) {
-      b.add(lathe([[0, 0.02], [0.05, 0.05], [0.19, 0.2], [0.21, 0.36], [0.19, 0.42]], 20), 0xb7772f, 'paint'); b.add(lathe([[0.235, 0.38], [0.25, 0.44], [0.17, 0.55], [0.03, 0.6], [0.03, 0.68], [0, 0.69]], 20), 0x6d4a28);
-    } },
-    berry: { name: 'Wild strawberry', value: 12, common: true, make(b) {
-      b.add(lathe([[0, 0.02], [0.11, 0.1], [0.24, 0.34], [0.2, 0.48], [0, 0.52]], 20), 0xd9202c, 'paint');
-      for (let i = 0; i < 26; i++) { const a = i * 2.4, y = 0.12 + (i / 26) * 0.34, r = y < 0.34 ? 0.12 + (y - 0.1) * 0.53 : 0.25 - (y - 0.34) * 0.3; b.add(ball(0.016, 5), 0xf6d36a, 'matte', [Math.cos(a) * r, y, Math.sin(a) * r]); }
-      for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; b.add(new T.ConeGeometry(0.05, 0.2, 5), 0x3f8f35, 'matte', [Math.cos(a) * 0.11, 0.53, Math.sin(a) * 0.11], [Math.sin(a) * 1.4, 0, -Math.cos(a) * 1.4]); } b.add(cyl(0.015, 0.02, 0.14, 6), 0x3f8f35, 'matte', [0, 0.6, 0]);
-    } },
-    glass: { name: 'Sea glass', value: 28, common: true, storm: true, make(b) {
-      b.add(new T.DodecahedronGeometry(0.32, 1), 0x4fc7ae, 'clear', [0, 0.16, 0], [0, 0.6, 0], [1.1, 0.5, 0.85]); b.add(new T.DodecahedronGeometry(0.2, 1), 0x7fe0ca, 'glass', [0, 0.16, 0], [0, 0.2, 0], [1.1, 0.4, 0.8]);
-    } },
-  };
-  function thing(id) { const b = new Batch(); THINGS[id].make(b); return b.build(); }
+  // ------------------------------------------------------------------ inside the cab
+  // Drawn on its own, after the world, so rain and river water never get in. Same coordinates as the truck.
+  const inside = Object.fromEntries(Object.entries(finishes).map(([k, m]) => [k, m.clone()]));
+  function cabModel(levels) {
+    const g = new T.Group(), b = new Batch(), W = CAB.w - 0.035, { floor, sill, roof, front, brow, back } = CAB, VINYL = 0x5b554c, TAN = 0x9a8463, LINER = 0xc2b79f, BLACK = 0x2b2c2d, both = f => { f(1); f(-1); };
+    const bk = levels.bunk || 0;
+    // shell: door cards below, painted metal above, pale headlining
+    both(s => {
+      b.add(side(cabWall(), 0.03, 0.01), PAINT, 'paint', [s * W, 0, 0]); for (const p of WINDOWS) b.add(side(rubber(p, 0.014), 0.036, 0.004), 0x2a2a29, 'matte', [s * W, 0, 0]); b.add(box(0.02, 0.05, 1.2, 0.006), LINER, 'matte', [s * (W - 0.02), 1.125, 0.26]);
+      b.add(box(0.03, 0.36, 0.78, 0.012), VINYL, 'matte', [s * (W - 0.025), 0.4, 0.53]); b.add(box(0.032, 0.1, 0.7, 0.012), TAN, 'matte', [s * (W - 0.03), 0.47, 0.53]); b.add(box(0.05, 0.03, 0.24, 0.012), BLACK, 'matte', [s * (W - 0.05), 0.55, 0.44]); b.add(box(0.012, 0.02, 0.08, 0.004), CHROME, 'metal', [s * (W - 0.045), 0.59, 0.66]);
+      b.add(cyl(0.02, 0.02, 0.014, 12), CHROME, 'metal', [s * (W - 0.045), 0.38, 0.6], [0, 0, PI / 2]); b.add(box(0.012, 0.07, 0.014, 0.004), BLACK, 'matte', [s * (W - 0.058), 0.35, 0.6]);
+      b.add(tube([[s * (W - 0.02), 0.72, 0.965], [s * (W - 0.02), 1.13, 0.885]], 0.024, 6), 0x47443d); // trimmed A-pillar
+      b.add(box(0.3, 0.012, 0.13, 0.005), 0x2c2a27, 'matte', [s * 0.27, roof - 0.065, brow - 0.03], [0.65, 0, 0]); // sun visor
+    });
+    b.add(box(W * 2, 0.02, front - back, 0.004), 0x262523, 'matte', [0, floor - 0.01, (front + back) / 2]); b.add(box(W * 2, 0.02, brow - back, 0.004), LINER, 'matte', [0, roof - 0.005, (brow + back) / 2]);
+    for (let i = 0; i < 6; i++) b.add(box(W * 2, 0.008, 0.012, 0.002), 0x8f846f, 'matte', [0, roof - 0.018, back + 0.14 + i * 0.2]);
+    b.add(box(W * 2, 0.07, 0.04, 0.012), 0x2b2926, 'matte', [0, roof - 0.03, brow + 0.005]);
+    const rake = Math.atan2(front - brow, roof - sill), midZ = (front + brow) / 2, midY = (roof + sill) / 2; b.add(box(0.022, 0.52, 0.022, 0.006), 0x47443d, 'matte', [0, midY, midZ - 0.012], [-rake, 0, 0]);
+    // back wall with a window onto the load
+    { const s = poly([[-W, floor], [W, floor], [W, roof], [-W, roof]]); s.holes.push(hole([[-0.3, 0.76], [0.3, 0.76], [0.3, 1.04], [-0.3, 1.04]])); const w = new T.ExtrudeGeometry(s, { depth: 0.025, bevelEnabled: false }); b.add(w, 0x8d8270, 'matte', [0, 0, back + 0.02]); for (const x of [-0.1, 0.1]) b.add(box(0.008, 0.3, 0.008, 0.002), 0x34383a, 'metal', [x, 0.9, back + 0.03]); }
+    // dashboard: a long shelf with a hooded binnacle ahead of the driver
+    b.add(side(poly([[0.80, 0.3], [0.97, 0.3], [0.975, sill + 0.005], [0.86, sill + 0.012], [0.775, 0.60], [0.765, 0.5]]), W * 2 - 0.01, 0.014), 0x4b4943, 'matte');
+    b.add(side(poly([[0.79, 0.722], [0.89, 0.728], [0.94, 0.64], [0.82, 0.58], [0.802, 0.58], [0.815, 0.712]]), 0.35, 0.012), 0x363531, 'matte', [0.25, 0, 0]);
+    b.add(box(W * 2 - 0.02, 0.012, 0.012, 0.003), 0x8b8272, 'metal', [0, 0.515, 0.763]);
+    for (const x of [-0.07, -0.42, 0.47]) { b.add(box(0.1, 0.045, 0.02, 0.008), 0x111212, 'matte', [x, 0.575, 0.772], [-0.2, 0, 0]); for (let i = 0; i < 4; i++) b.add(box(0.09, 0.003, 0.012, 0.001), 0x54534f, 'matte', [x, 0.56 + i * 0.01, 0.763]); }
+    b.add(box(0.16, 0.05, 0.02, 0.006), 0x131414, 'matte', [-0.07, 0.48, 0.762]); b.add(box(0.09, 0.022, 0.006, 0.002), 0xc98f35, 'matte', [-0.07, 0.484, 0.75]); both(s => b.add(cyl(0.011, 0.011, 0.02, 14), 0xa8a294, 'metal', [-0.07 + s * 0.063, 0.48, 0.748], [PI / 2, 0, 0])); // radio
+    b.add(box(0.24, 0.1, 0.01, 0.004), 0x333230, 'matte', [-0.3, 0.45, 0.762]); for (let i = 0; i < 5; i++) { b.add(cyl(0.006, 0.006, 0.022, 8), CHROME, 'metal', [0.04 + i * 0.022 - 0.14, 0.425, 0.756], [PI / 2, 0, 0]); } // glovebox, switches
+    b.add(box(0.19, 0.003, 0.12, 0.001), 0xe6e0cf, 'matte', [-0.24, sill + 0.02, 0.87], [0.06, 0.3, 0]); b.add(box(0.17, 0.006, 0.1, 0.002), 0x7a2f22, 'matte', [-0.31, sill + 0.022, 0.88], [0.05, -0.25, 0]); // papers and a road atlas
+    b.add(cyl(0.028, 0.026, 0.13, 16), 0x46604a, 'paint', [-0.44, sill + 0.06, 0.85]); b.add(cyl(0.022, 0.026, 0.03, 14), 0xb9bfc3, 'metal', [-0.44, sill + 0.14, 0.85]); // flask
+    // seats
+    both(s => { const x = s * 0.25, L = 0x6f5340; b.add(cushion(0.33, 0.12, 0.34), L, 'matte', [x, 0.42, 0.33]); b.add(cushion(0.32, 0.44, 0.1), L, 'matte', [x, 0.66, 0.13], [-0.14, 0, 0]); b.add(cushion(0.2, 0.11, 0.07, 0.5), L, 'matte', [x, 0.93, 0.085], [-0.14, 0, 0]); for (const k of [-1, 1]) { b.add(cushion(0.07, 0.36, 0.13), 0x5b4231, 'matte', [x + k * 0.145, 0.65, 0.145], [-0.14, 0, 0]); b.add(cushion(0.07, 0.12, 0.31), 0x5b4231, 'matte', [x + k * 0.145, 0.435, 0.335]); } for (const k of [-0.05, 0.05]) b.add(box(0.004, 0.36, 0.1, 0.001), 0x4a3527, 'matte', [x + k, 0.66, 0.131], [-0.14, 0, 0]); b.add(cyl(0.09, 0.13, 0.18, 14), BLACK, 'matte', [x, 0.29, 0.33]); });
+    // levers on the floor, transfer box and handbrake
+    for (const [x, z, h, a, c] of [[0.0, 0.52, 0.34, 0.14, 0x111111], [-0.06, 0.47, 0.22, -0.1, 0xa62a1c], [0.045, 0.4, 0.18, -0.3, 0x111111]]) { b.add(cyl(0.007, 0.009, h, 8), 0xb1b5b8, 'metal', [x, floor + h / 2 + 0.02, z + Math.sin(a) * h * 0.5], [a, 0, 0]); b.add(ball(0.022, 12), c, 'paint', [x, floor + h + 0.02, z + Math.sin(a) * h]); b.add(new T.ConeGeometry(0.045, 0.06, 12), BLACK, 'matte', [x, floor + 0.03, z]); }
+    for (const [x, w] of [[0.36, 0.05], [0.27, 0.06], [0.17, 0.04]]) b.add(box(w, 0.08, 0.012, 0.005), 0x101010, 'matte', [x, 0.29, 0.77], [-0.6, 0, 0]);
+    b.add(cyl(0.022, 0.03, 0.26, 12), BLACK, 'matte', [0.25, 0.56, 0.75], [0.98, 0, 0]); // steering column
+    // sleeping place: a bunk across the back
+    const top = 0.46 + [0.05, 0.08, 0.1][bk], cloth = [0x6a6d5c, 0x39536b, 0x7a2f2a][bk];
+    b.add(box(W * 2 - 0.02, 0.24, 0.36, 0.01), 0x5a4632, 'matte', [0, 0.33, back + 0.22]); b.add(box(W * 2 - 0.03, top - 0.44, 0.36, 0.025), 0xcfc7b3, 'matte', [0, (top + 0.45) / 2, back + 0.225]);
+    b.add(surface((u, v) => { const x = lerp3(-W + 0.03, 0.2, u), z = back + 0.05 + v * 0.36; return [x, top + 0.02 + Math.sin(u * 9 + v * 3) * 0.008 + Math.sin(v * PI) * (0.025 + bk * 0.012) - (v > 0.93 ? 0.07 : 0), z]; }, 30, 10, true), (c, x, y, z) => { c.set(cloth); if (bk < 2 && Math.abs(((x * 14) % 1 + 1) % 1 - 0.5) < 0.1) c.multiplyScalar(1.45); if (bk > 1 && (Math.floor(x * 11 + 50) + Math.floor(z * 11 + 50)) % 2) c.multiplyScalar(0.7); }, 'matte');
+    b.add(cushion(0.2, 0.09 + bk * 0.015, 0.28, 0.55), 0xe9e4d6, 'matte', [W - 0.13, top + 0.045, back + 0.21], [0, 0, 0.12]);
+    b.add(box(W * 2 - 0.02, 0.02, 0.12, 0.005), 0x5a4632, 'matte', [0, 1.08, back + 0.1]); b.add(box(0.16, 0.05, 0.09, 0.012), 0x49505a, 'matte', [-0.3, 1.115, back + 0.1]); b.add(cyl(0.05, 0.05, 0.2, 14), 0x7b7a4e, 'matte', [0.1, 1.135, back + 0.1], [0, 0, PI / 2]); // shelf, tin, rolled coat
+    if (bk > 0) { b.add(box(0.05, 0.12, 0.16, 0.012), 0x34383a, 'metal', [-W + 0.05, 0.66, -0.02]); for (let i = 0; i < 5; i++) b.add(box(0.054, 0.006, 0.12, 0.002), 0xb06a35, 'metal', [-W + 0.052, 0.62 + i * 0.02, -0.02]); } // heater
+    if (bk > 1) { both(s => b.add(surface((u, v) => [s * (W - 0.05 + Math.sin(v * 26) * 0.012), 0.5 + u * 0.63, 0.0 + v * 0.12], 4, 26), 0x5d2320)); b.add(cyl(0.02, 0.035, 0.05, 14), 0xd2b36a, 'metal', [W - 0.08, 0.98, back + 0.12]); }
+    b.add(cyl(0.035, 0.035, 0.015, 18), 0xe9e4d2, 'matte', [0, roof - 0.02, 0.25]);
+    g.add(b.build(false, inside));
 
-  // ------------------------------------------------------------------ houses
-  function windowAt(b, x, y, z, ry, w = 0.7, h = 0.75, frame = CREAM) {
-    const at = (dx, dy, dz) => [x + Math.cos(ry) * dx + Math.sin(ry) * dz, y + dy, z - Math.sin(ry) * dx + Math.cos(ry) * dz], t = [0, ry, 0];
-    b.add(box(w + 0.14, h + 0.14, 0.1, 0.02), frame, 'matte', at(0, 0, 0), t); b.add(box(w, h, 0.04, 0.005), 0xffdf94, 'glow', at(0, 0, 0.045), t);
-    for (const d of [-1, 1]) b.add(box(w * 0.2, h * 0.94, 0.03, 0.01), 0xfff6e0, 'matte', at(d * w * 0.38, 0, 0.05), t); b.add(box(0.05, h, 0.06, 0.005), frame, 'matte', at(0, 0, 0.055), t); b.add(box(w, 0.05, 0.06, 0.005), frame, 'matte', at(0, 0, 0.055), t); b.add(box(w + 0.26, 0.07, 0.2, 0.02), frame, 'matte', at(0, -h / 2 - 0.09, 0.07), t);
+    // steering wheel: thin rim, three spokes
+    const w = new Batch(); w.add(ring(0.128, 0.0095, 40), 0x2a2927); for (let i = 0; i < 3; i++) { const a = PI / 2 + (i - 1) * 1.9; w.add(box(0.12, 0.014, 0.008, 0.003), 0x8e9396, 'metal', [Math.cos(a) * 0.066, Math.sin(a) * 0.066, 0], [0, 0, a]); } w.add(cyl(0.03, 0.034, 0.022, 18), 0x1b1b1b, 'matte', [0, 0, 0], [PI / 2, 0, 0]);
+    const wheel = w.build(false, inside), tilt = new T.Group(); tilt.position.set(0.25, 0.625, 0.675); tilt.rotation.x = PI + 0.98; tilt.add(wheel); g.add(tilt);
+    // live instruments
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 176; const tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
+    const face = new T.Mesh(new T.PlaneGeometry(0.31, 0.107), new T.MeshBasicMaterial({ map: tex })); face.position.set(0.25, 0.648, 0.776); face.rotation.set(0.42, PI, 0); g.add(face);
+    // windscreen glass, with whatever the weather puts on it, and the wipers outside it
+    const glass = new T.Mesh(new T.PlaneGeometry(W * 2, 0.54), null); glass.position.set(0, midY, midZ + 0.004); glass.rotation.order = 'YXZ'; glass.rotation.set(rake, PI, 0); const pane = new T.Group(); pane.add(glass);
+    const wipers = [0.4, -0.1].map(x => { const p = new T.Group(), k = new Batch(); k.add(box(0.012, 0.4, 0.006, 0.002), 0x101112, 'matte', [0, 0.2, 0.014]); k.add(box(0.007, 0.33, 0.012, 0.002), 0x0c0c0d, 'matte', [0.012, 0.235, 0.006]); p.add(k.build(false, inside)); p.position.set(x, sill + 0.01, front - 0.004); const h = new T.Group(); h.position.copy(p.position); h.rotation.set(-rake, 0, 0); p.position.set(0, 0, 0); h.add(p); g.add(h); return p; });
+    return { group: g, pane, wheel, face: cv, tex, glass, wipers, inside };
   }
-  function doorAt(b, x, y, z, ry, color, w = 0.9, h = 1.5) {
-    const s = new T.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, h - w / 2); s.absarc(0, h - w / 2, w / 2, 0, PI); s.closePath();
-    const f = new T.ExtrudeGeometry(s, bev(0.1, 0.02)), at = (dx, dy, dz) => [x + Math.cos(ry) * dx + Math.sin(ry) * dz, y + dy, z - Math.sin(ry) * dx + Math.cos(ry) * dz], t = [0, ry, 0];
-    b.add(f, 0x7a5636, 'matte', at(0, 0, -0.02), t, [1.18, 1.08, 1]); b.add(f, color, 'paint', at(0, 0, 0.05), t);
-    for (const dx of [-0.22, 0, 0.22]) b.add(box(0.02, h * 0.78, 0.02, 0.004), 0x33241a, 'matte', at(dx * w, h * 0.42, 0.15), t);
-    b.add(ball(0.05, 10), 0xe3b341, 'metal', at(w * 0.33, h * 0.42, 0.17), t); b.add(box(w + 0.4, 0.12, 0.45, 0.04), 0x9a958a, 'matte', at(0, 0.02, 0.28), t);
-  }
-  function shingles(b, w, len, colorA, colorB, place, tilt, dir) {
-    const r = rng(9), rows = 9;
-    for (let i = 0; i < rows; i++) for (let x = -w / 2 + (i % 2 ? 0.16 : 0); x < w / 2; x += 0.34) {
-      const t = (i + 0.5) / rows, cw = Math.min(0.32, w / 2 - x);
-      if (cw < 0.08) continue;
-      const c = new T.Color(colorA).lerp(new T.Color(colorB), r());
-      b.add(box(cw, 0.06, len / rows + 0.09, 0.015), c.getHex(), 'matte', [place[0] + x + cw / 2, place[1] - Math.sin(tilt) * t * len + 0.05, place[2] + dir * Math.cos(tilt) * t * len], [dir * (tilt - 0.08), 0, 0]);
-    }
-  }
+  const lerp3 = (a, b, t) => a + (b - a) * t;
+
+  // ------------------------------------------------------------------ freight
+  // Every load is one layer on the flatbed, about 1.0 wide and 1.5 long, so loads stack.
+  const strap = (b, h) => { for (const z of [-0.45, 0.45]) { b.add(box(1.04, 0.012, 0.035, 0.003), 0xc7741f, 'matte', [0, h + 0.008, z]); for (const s of [-1, 1]) b.add(box(0.012, h, 0.035, 0.003), 0xc7741f, 'matte', [s * 0.518, h / 2, z]); } };
+  const FREIGHT = {
+    planks: { name: 'Sawn planks', mass: 0.5, h: 0.26, rate: 1, fragile: 0.5, make(b) { const r = rng(3); for (let y = 0; y < 4; y++) for (let i = 0; i < 7; i++) b.add(box(0.135, 0.05, 1.5 + r() * 0.06, 0.004), [0xd0a66e, 0xc4975c, 0xdab584][Math.floor(r() * 3)], 'matte', [(i - 3) * 0.142, 0.04 + y * 0.062, (r() - 0.5) * 0.03]); strap(b, 0.26); } },
+    logs: { name: 'Spruce logs', mass: 0.7, h: 0.42, rate: 1.05, fragile: 0.2, make(b) { const r = rng(8); for (const [y, n] of [[0.105, 5], [0.27, 4], [0.36, 0]]) for (let i = 0; i < n; i++) { const q = 0.095 + r() * 0.012, x = (i - (n - 1) / 2) * 0.2, L = 1.45 + r() * 0.12; b.add(cyl(q, q * 0.94, L, 14), 0x5d4632, 'matte', [x, y, 0], [PI / 2, r() * 3, 0]); for (const s of [-1, 1]) { b.add(cyl(q * 0.93, q * 0.93, 0.004, 14), 0xc99f68, 'matte', [x, y, s * L / 2], [PI / 2, 0, 0]); b.add(ring(q * 0.5, 0.004, 14), 0xa67c49, 'matte', [x, y, s * (L / 2 + 0.002)]); } } strap(b, 0.38); } },
+    pipes: { name: 'Steel pipes', mass: 0.65, h: 0.3, rate: 1.15, fragile: 0.35, make(b) { for (const [y, n] of [[0.085, 6], [0.225, 5]]) for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * 0.165; b.add(turned([[0.066, -0.76], [0.078, -0.76], [0.078, 0.76], [0.066, 0.76], [0.066, -0.76]], 16), 0x7f868b, 'metal', [x, y, 0], [PI / 2, 0, 0]); } strap(b, 0.3); } },
+    blocks: { name: 'Granite blocks', mass: 0.95, h: 0.34, rate: 1.3, fragile: 0.15, make(b) { const r = rng(5); for (const x of [-0.25, 0.25]) for (const z of [-0.5, 0, 0.5]) b.add(box(0.44 + r() * 0.03, 0.31, 0.44 + r() * 0.03, 0.02), [0x8d8c88, 0x9b9891, 0x7e7d7b][Math.floor(r() * 3)], 'matte', [x, 0.165, z], [0, (r() - 0.5) * 0.06, 0]); strap(b, 0.33); } },
+    drums: { name: 'Fuel drums', mass: 0.6, h: 0.43, rate: 1.25, fragile: 0.8, make(b) { for (let i = 0; i < 4; i++) for (let j = 0; j < 5; j++) { const c = [0x2c5a7a, 0x8a2d20, 0x3d5c3a][(i * 3 + j * 2) % 3], x = (i - 1.5) * 0.252, z = (j - 2) * 0.29; b.add(cyl(0.12, 0.12, 0.4, 16), c, 'paint', [x, 0.2, z]); for (const y of [0.01, 0.14, 0.27, 0.4]) b.add(new T.CylinderGeometry(0.127, 0.127, 0.012, 12, 1), c, 'paint', [x, y, z]); b.add(cyl(0.02, 0.02, 0.012, 8), 0x9a9fa3, 'metal', [x + 0.07, 0.405, z]); } strap(b, 0.41); } },
+    hay: { name: 'Hay bales', mass: 0.28, h: 0.44, rate: 0.85, fragile: 0.25, make(b) { const r = rng(2); for (const y of [0, 1]) for (const x of [-0.25, 0.25]) for (const z of [-0.5, 0, 0.5]) { b.add(box(0.47, 0.205, 0.47, 0.03), [0xc2a24e, 0xb59443, 0xcdb061][Math.floor(r() * 3)], 'matte', [x, 0.11 + y * 0.215, z], [0, (r() - 0.5) * 0.05, 0]); for (const k of [-0.1, 0.1]) b.add(box(0.478, 0.212, 0.008, 0.002), 0x5d5330, 'matte', [x, 0.11 + y * 0.215, z + k]); } strap(b, 0.43); } },
+    crates: { name: 'Supply crates', mass: 0.45, h: 0.42, rate: 1.3, fragile: 1, make(b) { const r = rng(6); for (const x of [-0.25, 0.25]) for (const z of [-0.5, 0, 0.5]) { b.add(box(0.44, 0.38, 0.44, 0.008), 0x9a7648, 'matte', [x, 0.2, z]); for (const y of [0.04, 0.36]) b.add(box(0.46, 0.05, 0.46, 0.006), 0x7e5e38, 'matte', [x, y, z]); for (const s of [-1, 1]) for (const q of [-1, 1]) b.add(box(0.045, 0.38, 0.045, 0.006), 0x7e5e38, 'matte', [x + s * 0.21, 0.2, z + q * 0.21]); if (r() > 0.4) b.add(new T.PlaneGeometry(0.16, 0.1), 0xd8d2c0, 'matte', [x + Math.sign(x) * 0.232, 0.22, z], [0, Math.sign(x) * PI / 2, 0]); } strap(b, 0.4); } },
+    machine: { name: 'Drill generator', mass: 0.85, h: 0.6, rate: 1.7, fragile: 1.3, last: true, make(b) { b.add(box(0.92, 0.07, 1.5, 0.012), 0x2b2d2f, 'matte', [0, 0.04, 0]); b.add(box(0.72, 0.42, 1.0, 0.03), 0xc08a1e, 'paint', [0, 0.3, -0.16]); for (let i = 0; i < 9; i++) for (const s of [-1, 1]) b.add(box(0.01, 0.028, 0.46, 0.003), 0x2a2b2c, 'matte', [s * 0.363, 0.16 + i * 0.034, -0.26]); b.add(cyl(0.17, 0.17, 0.34, 22), 0x3d4a52, 'paint', [0, 0.27, 0.5], [PI / 2, 0, 0]); for (let i = 0; i < 9; i++) b.add(ring(0.172, 0.006, 22), 0x2e383e, 'matte', [0, 0.27, 0.37 + i * 0.033]); b.add(cyl(0.03, 0.03, 0.18, 12), 0x5b5550, 'metal', [0.2, 0.58, -0.4]); b.add(box(0.2, 0.16, 0.03, 0.006), 0x1d1f21, 'matte', [0.2, 0.36, 0.355]); strap(b, 0.1); } },
+  };
+  const freight = id => { const b = new Batch(); FREIGHT[id].make(b); return b.build(); };
+
+  // ------------------------------------------------------------------ places. Front faces +z, one unit is two metres.
+  const boards = (b, w, h, at, turn, tones, r, gap = 0.12, vert = true) => { const n = Math.max(1, Math.round((vert ? w : h) / gap)), m = new T.Matrix4().makeRotationFromEuler(new T.Euler(...turn)), v = new T.Vector3(); for (let i = 0; i < n; i++) { const u = ((i + 0.5) / n - 0.5) * (vert ? w : h), c = tones[Math.floor(r() * tones.length)]; v.set(vert ? u : 0, vert ? 0 : u, 0).applyMatrix4(m); b.add(vert ? box((w / n) * 0.97, h, 0.035, 0.004) : box(w, (h / n) * 0.97, 0.035, 0.004), c, 'matte', [at[0] + v.x, at[1] + v.y, at[2] + v.z], turn); } };
+  // a pitched roof of ribbed sheet: ridge along x
+  const roofing = (b, w, d, y, rise, color, over = 0.18) => { const run = d / 2 + over, len = Math.hypot(run, rise * (run / (d / 2))), a = Math.atan2(rise, d / 2); for (const s of [-1, 1]) { b.add(box(w + over * 2, 0.03, len, 0.006), color, 'matte', [0, y + rise - Math.sin(a) * len / 2, s * Math.cos(a) * len / 2], [s * a, 0, 0]); const n = Math.round((w + over * 2) / 0.2); for (let i = 0; i <= n; i++) b.add(box(0.025, 0.02, len, 0.004), color, 'matte', [(i / n - 0.5) * (w + over * 2), y + rise - Math.sin(a) * len / 2 + 0.022, s * Math.cos(a) * len / 2], [s * a, 0, 0]); } b.add(box(w + over * 2, 0.04, 0.16, 0.01), color, 'matte', [0, y + rise + 0.02, 0]); };
+  const gable = (b, w, d, y, rise, color) => { const g = new T.ExtrudeGeometry(poly([[-d / 2, 0], [d / 2, 0], [0, rise]]), { depth: w - 0.02, bevelEnabled: false }); g.translate(0, 0, -(w - 0.02) / 2); g.rotateY(-PI / 2); b.add(g, color, 'matte', [0, y, 0]); };
+  const pane = (b, w, h, at, turn = [0, 0, 0], lit = false) => { const m = new T.Matrix4().makeRotationFromEuler(new T.Euler(...turn)), p = (x, y, z) => { const v = new T.Vector3(x, y, z).applyMatrix4(m); return [at[0] + v.x, at[1] + v.y, at[2] + v.z]; }; b.add(box(w + 0.08, h + 0.08, 0.05, 0.008), 0xd8d2c4, 'matte', p(0, 0, 0), turn); b.add(new T.PlaneGeometry(w, h), lit ? 0xffce7a : 0x39505c, lit ? 'glow' : 'glass', p(0, 0, 0.03), turn); b.add(box(0.02, h, 0.02, 0.003), 0xd8d2c4, 'matte', p(0, 0, 0.034), turn); b.add(box(w, 0.02, 0.02, 0.003), 0xd8d2c4, 'matte', p(0, 0, 0.034), turn); };
+  const lampPost = (b, x, z, h = 2.3) => { b.add(cyl(0.03, 0.045, h, 8), 0x4a4d4f, 'matte', [x, h / 2, z]); b.add(cyl(0.02, 0.02, 0.5, 8), 0x4a4d4f, 'matte', [x, h, z + 0.22], [PI / 2, 0, 0]); b.add(new T.ConeGeometry(0.14, 0.1, 14, 1, true), 0x33383a, 'matte', [x, h - 0.02, z + 0.44]); b.add(ball(0.05, 10), 0xffd68a, 'glow', [x, h - 0.06, z + 0.44]); };
+  const heapOf = (b, r, h, at, color, seed) => { const g = new T.ConeGeometry(r, h, 26, 5), p = g.attributes.position, n = PuddleWorld.noise; for (let i = 0; i < p.count; i++) { const k = 1 + (n(p.getX(i) * 3 + seed, p.getZ(i) * 3 + seed) - 0.5) * 0.35; p.setXYZ(i, p.getX(i) * k, p.getY(i) * (0.9 + (k - 1)), p.getZ(i) * k); } g.computeVertexNormals(); b.add(g, color, 'matte', [at[0], at[1] + h / 2 - 0.03, at[2]]); };
+  const cabin = (b, w, d, h, at, r, lit) => { // squared logs, laid in courses
+    const n = Math.round(h / 0.17), q = new Batch(); for (let i = 0; i < n; i++) { const y = 0.1 + i * 0.17, c = [0x6d4f35, 0x7c5c3f, 0x614630][Math.floor(r() * 3)]; for (const s of [-1, 1]) { q.add(cyl(0.09, 0.09, w + 0.3, 8), c, 'matte', [0, y, s * d / 2], [0, 0, PI / 2]); q.add(cyl(0.09, 0.09, d + 0.3, 8), c, 'matte', [s * w / 2, y + 0.085, 0], [PI / 2, 0, 0]); } }
+    q.add(box(w - 0.1, h, d - 0.1, 0.01), 0x3d2c1e, 'matte', [0, h / 2, 0]); gable(q, w, d, h, d * 0.36, 0x6d4f35); roofing(q, w, d, h, d * 0.36, 0x4b5550); q.add(box(0.46, 0.95, 0.06, 0.01), 0x44552f, 'matte', [-w * 0.2, 0.5, d / 2 + 0.09]); q.add(ball(0.02, 8), CHROME, 'metal', [-w * 0.2 + 0.17, 0.5, d / 2 + 0.13]); pane(q, 0.5, 0.42, [w * 0.22, h * 0.6, d / 2 + 0.09], [0, 0, 0], lit); q.add(cyl(0.06, 0.06, 0.8, 10), 0x3c3f41, 'matte', [w * 0.3, h + d * 0.36, -d * 0.2]);
+    for (const f in q.parts) for (const [g, c] of q.parts[f]) { g.translate(...at); (b.parts[f] ||= []).push([g, c]); }
+  };
+  const logPile = (b, x, z, turn, r, n = 5) => { for (let l = 0; l < n; l++) for (let i = 0; i < n - l; i++) { const q = 0.13 + r() * 0.02, u = (i - (n - l - 1) / 2) * 0.28, y = 0.13 + l * 0.235, at = [x + Math.cos(turn) * u, y, z - Math.sin(turn) * u]; b.add(cyl(q, q * 0.92, 2.6, 9), [0x5d4632, 0x6b523b, 0x544030][Math.floor(r() * 3)], 'matte', at, [PI / 2, 0, -turn]); for (const s of [-1, 1]) b.add(cyl(q * 0.9, q * 0.9, 0.01, 9), 0xc99f68, 'matte', [at[0] + Math.sin(turn) * 1.305 * s, y, at[2] + Math.cos(turn) * 1.305 * s], [PI / 2, 0, -turn]); } };
+
+  const PLACES = { home: 'your yard', sawmill: 'the sawmill', quarry: 'the quarry', farm: 'the farm', camp: 'the logging camp', drill: 'the drill site' };
   const houses = {
-    // Home: a cottage with a lean-to garage. Front faces +z.
-    home() {
-      const b = new Batch(), r = rng(4);
-      const W = 4.2, D = 3.2, H = 2.1;
-      b.add(box(W, H, D, 0.05), 0xf2ead8, 'matte', [0, 0.25 + H / 2, 0]);
-      for (let i = 0; i < 44; i++) { const f = i % 2 ? 1 : -1, u = (i / 44) * W - W / 2 + 0.06; b.add(box(0.24 + r() * 0.1, 0.2 + r() * 0.12, 0.16, 0.06), [0x8f8b82, 0xa39d92, 0x7d7a74][i % 3], 'matte', [u, 0.28 + r() * 0.12, f * D / 2]); }
-      for (let i = 0; i < 26; i++) { const f = i % 2 ? 1 : -1; b.add(box(0.16, 0.2 + r() * 0.12, 0.26, 0.06), [0x8f8b82, 0xa39d92, 0x7d7a74][i % 3], 'matte', [f * W / 2, 0.28 + r() * 0.12, (i / 26) * D - D / 2 + 0.06]); }
-      for (const x of [-W / 2, W / 2]) for (const z of [-D / 2, D / 2]) b.add(box(0.18, H, 0.18, 0.03), 0x6d4a2d, 'matte', [x, 0.25 + H / 2, z]);
-      for (const z of [-D / 2, D / 2]) b.add(box(W + 0.1, 0.16, 0.16, 0.03), 0x6d4a2d, 'matte', [0, 0.2 + H, z]);
-      const gable = new T.ExtrudeGeometry(poly([[-D / 2, 0], [D / 2, 0], [0, 1.65]]), { depth: W - 0.05, bevelEnabled: false }); gable.translate(0, 0, -(W - 0.05) / 2); gable.rotateY(-PI / 2);
-      b.add(gable, 0xf2ead8, 'matte', [0, 0.25 + H, 0]);
-      const tilt = Math.atan2(1.65, D / 2), len = Math.hypot(1.65, D / 2) + 0.42;
-      for (const d of [-1, 1]) { b.add(box(W + 0.5, 0.08, len, 0.02), 0x5a3a26, 'matte', [0, 2.4 + 1.65 - Math.sin(tilt) * len / 2, d * Math.cos(tilt) * len / 2], [d * tilt, 0, 0]); shingles(b, W + 0.6, len, 0xb9442c, 0xd9694a, [0, 2.44 + 1.65, 0], tilt, d); }
-      b.add(cyl(0.11, 0.11, W + 0.64, 10), 0x9c3522, 'matte', [0, 4.14, 0], [0, 0, PI / 2]);
-      b.add(box(0.6, 1.5, 0.6, 0.04), 0xa5573f, 'matte', [-1.15, 3.95, -0.6]); b.add(box(0.76, 0.16, 0.76, 0.04), 0x7f4231, 'matte', [-1.15, 4.7, -0.6]); b.add(cyl(0.16, 0.2, 0.32, 14), 0xc97a54, 'matte', [-1.15, 4.9, -0.6]);
-      doorAt(b, -0.1, 0.24, D / 2, 0, 0x2f7f86); windowAt(b, -1.4, 1.35, D / 2 + 0.02, 0); windowAt(b, 1.3, 1.35, D / 2 + 0.02, 0); windowAt(b, -W / 2 - 0.02, 1.35, 0, -PI / 2, 0.9);
-      const attic = [ring(0.3, 0.06, 24), cyl(0.28, 0.28, 0.05, 24)]; for (const s of [-1, 1]) { b.add(attic[0], CREAM, 'matte', [s * (W / 2 + 0.01), 2.95, 0], [0, PI / 2, 0]); b.add(attic[1], 0xffdf94, 'glow', [s * W / 2, 2.95, 0], [0, 0, PI / 2]); }
-      for (const x of [-1.4, 1.3]) { b.add(box(0.95, 0.2, 0.26, 0.03), 0x8a5a34, 'matte', [x, 0.78, D / 2 + 0.2]); for (let i = 0; i < 9; i++) { const fx = x - 0.4 + i * 0.1, fy = 0.98 + r() * 0.12, fz = D / 2 + 0.16 + r() * 0.12; for (let k = 0; k < 4; k++) b.add(petal(0.16, 0.08), 0x4f9a3d, 'matte', [fx, 0.88, fz], [0, k * 1.6 + i, 0.9]); for (let k = 0; k < 5; k++) b.add(ball(0.036, 7), [0xe8486a, 0xf7c531, 0xffffff][i % 3], 'matte', [fx + Math.cos(k * 1.257) * 0.045, fy + Math.sin(k * 1.257) * 0.045, fz + 0.03]); b.add(ball(0.026, 7), 0xf0a21c, 'matte', [fx, fy, fz + 0.055]); } }
-      // garage lean-to on the +x side
-      const gx = W / 2 + 1.15;
-      b.add(box(0.12, 1.75, 2.9, 0.02), 0xb98955, 'matte', [gx + 1.05, 1.05, -0.05]); b.add(box(2.2, 1.9, 0.12, 0.02), 0xa87a49, 'matte', [gx, 1.1, -1.45]);
-      for (let i = 0; i < 8; i++) b.add(box(0.03, 1.7, 0.03, 0.005), 0x7d5630, 'matte', [gx + 1.115, 1.05, -1.4 + i * 0.36]);
-      for (const x of [-0.98, 1.02]) b.add(box(0.16, 1.85, 0.16, 0.03), 0x6d4a2d, 'matte', [gx + x, 1.08, 1.4]); b.add(box(2.25, 0.18, 0.18, 0.03), 0x6d4a2d, 'matte', [gx, 2.02, 1.4]);
-      b.add(box(2.6, 0.1, 3.4, 0.03), 0x4f7d8a, 'matte', [gx + 0.05, 2.16, 0], [0, 0, -0.1]); for (let i = 0; i < 9; i++) b.add(cyl(0.035, 0.035, 3.4, 6), 0x6698a5, 'matte', [gx - 1.1 + i * 0.29, 2.27 - i * 0.029, 0], [PI / 2, 0, 0]);
-      b.add(box(2, 0.05, 2.7, 0.01), 0x8d8a84, 'matte', [gx, 0.16, 0]); b.add(box(1.5, 0.08, 0.5, 0.02), 0x8a5a34, 'matte', [gx, 0.95, -1.15]); for (const x of [-0.65, 0.65]) b.add(box(0.09, 0.8, 0.4, 0.02), 0x6d4a2d, 'matte', [gx + x, 0.55, -1.15]);
-      b.add(box(0.4, 0.26, 0.24, 0.03), RED, 'paint', [gx - 0.35, 1.12, -1.15]); b.add(cyl(0.09, 0.09, 0.24, 14), 0x2f7fd0, 'paint', [gx + 0.3, 1.11, -1.1]);
-      const old = [cyl(0.36, 0.36, 0.2, 20)]; for (let i = 0; i < 3; i++) b.add(old[0], RUBBER, 'matte', [gx + 0.7, 0.28 + i * 0.21, -0.7]);
-      b.add(ball(0.13, 12), 0xffe9a8, 'glow', [gx, 1.88, 1.42]); b.add(cyl(0.05, 0.16, 0.12, 12), DARK, 'matte', [gx, 1.98, 1.42]);
-      // shutters, timber framing, ivy, lamp, barrel, mailbox and a wood pile
-      for (const x of [-1.4, 1.3]) for (const d of [-1, 1]) { b.add(box(0.26, 0.86, 0.06, 0.02), 0x2f7f86, 'matte', [x + d * 0.6, 1.35, D / 2 + 0.05]); for (let i = 0; i < 6; i++) b.add(box(0.19, 0.03, 0.03, 0.006), 0x24656b, 'matte', [x + d * 0.6, 1.05 + i * 0.12, D / 2 + 0.085], [0.5, 0, 0]); }
-      for (const s of [-1, 1]) { b.add(box(0.08, 0.14, 3.2, 0.02), 0x6d4a2d, 'matte', [s * W / 2, 2.38, 0]); for (const d of [-1, 1]) b.add(box(0.08, 0.12, 0.95, 0.02), 0x6d4a2d, 'matte', [s * W / 2, 2.75, d * 0.95], [d * 0.8, 0, 0]); }
-      for (let i = 0; i < 46; i++) { const t = i / 46, w = Math.sin(i * 2.4) * (0.42 - t * 0.2); b.add(petal(0.2, 0.17, 0.1, 0.5), [0x3f7d33, 0x4f9440, 0x357030][i % 3], 'matte', [-W / 2 + 0.12 + Math.abs(w) * 0.9, 0.35 + t * 2.0, D / 2 + 0.1 + (i % 3) * 0.03], [0.9, i * 1.7, 0.5]); }
-      for (let i = 0; i < 12; i++) b.add(box(0.29, 0.13, 0.03, 0.01), i % 3 ? 0x99503a : 0xb8664b, 'matte', [-1.15 + ((i % 2) - 0.5) * 0.3, 3.75 + Math.floor(i / 2) * 0.15, -0.29]);
-      b.add(tube([[0.62, 1.95, D / 2], [0.62, 2.05, D / 2 + 0.2], [0.62, 1.95, D / 2 + 0.3]], 0.018, 8), DARK); b.add(cyl(0.09, 0.07, 0.17, 6), 0xffdf94, 'glow', [0.62, 1.82, D / 2 + 0.3]); b.add(new T.ConeGeometry(0.13, 0.1, 6), DARK, 'matte', [0.62, 1.95, D / 2 + 0.3]);
-      b.add(lathe([[0.27, 0.12], [0.35, 0.4], [0.35, 0.65], [0.28, 0.95]], 20), 0x8a5a34, 'matte', [1.95, 0, D / 2 + 0.55]); for (const y of [0.3, 0.76]) b.add(ring(0.335, 0.025, 24), 0x55595c, 'metal', [1.95, y, D / 2 + 0.55], [PI / 2, 0, 0]); b.add(cyl(0.27, 0.27, 0.02, 20), 0x3f7f98, 'glass', [1.95, 0.9, D / 2 + 0.55]);
-      b.add(box(0.1, 0.95, 0.1, 0.02), 0x6d4a2d, 'matte', [-2.7, 0.5, D / 2 + 1.2]); b.add(side((() => { const m = new T.Shape(); m.moveTo(-0.27, 0); m.lineTo(0.27, 0); m.lineTo(0.27, 0.2); m.absarc(0, 0.2, 0.27, 0, PI); m.closePath(); return m; })(), 0.36, 0.02), RED, 'paint', [-2.7, 0.95, D / 2 + 1.2]); b.add(box(0.02, 0.26, 0.05, 0.006), 0xffc928, 'paint', [-2.51, 1.32, D / 2 + 1.2]);
-      for (let k = 0; k < 9; k++) { const row = k < 4 ? 0 : k < 7 ? 1 : 2, n = k - [0, 4, 7][row]; b.add(cyl(0.14, 0.14, 0.7, 12), 0x7b5533, 'matte', [-W / 2 - 0.5, 0.25 + row * 0.24, -1.0 + n * 0.29 + row * 0.145], [0, 0, PI / 2]); b.add(cyl(0.115, 0.115, 0.71, 12), 0xd9b27c, 'matte', [-W / 2 - 0.5, 0.25 + row * 0.24, -1.0 + n * 0.29 + row * 0.145], [0, 0, PI / 2]); }
-      return b.build();
+    home() { // haulage yard: a two-bay workshop of ribbed steel with an office on the end
+      const b = new Batch(), r = rng(4), tin = [0x6f7f84, 0x74858a, 0x68777c]; b.add(box(9.4, 0.12, 4.0, 0.02), 0x8b8a84, 'matte', [0, 0.02, -0.35]);
+      boards(b, 6.2, 2.4, [-1.4, 1.25, -2], [0, 0, 0], tin, r, 0.16); for (const x of [-4.5, 1.7]) boards(b, 3.3, 2.4, [x, 1.25, -0.35], [0, PI / 2, 0], tin, r, 0.16); boards(b, 6.2, 0.55, [-1.4, 2.18, 1.3], [0, 0, 0], tin, r, 0.16); for (const x of [-4.4, -1.4, 1.6]) b.add(box(0.24, 1.9, 0.12, 0.01), 0x5c6a6e, 'matte', [x, 1, 1.3]);
+      gableAt(b, 6.2, 3.3, 2.45, 0.75, 0x6f7f84, -1.4, -0.35); roofAt(b, 6.2, 3.3, 2.45, 0.75, 0x7d3a26, -1.4, -0.35);
+      for (let i = 0; i < 9; i++) b.add(box(2.7, 0.19, 0.03, 0.006), i % 2 ? 0xb9b3a4 : 0xaaa495, 'matte', [-2.9, 0.18 + i * 0.2, 1.24]); // one bay shut, one open
+      b.add(box(2.7, 0.3, 0.05, 0.02), 0xb9b3a4, 'matte', [0.1, 1.8, 1.2]); b.add(box(2.6, 0.7, 0.5, 0.02), 0x4d3b2a, 'matte', [0.1, 0.45, -1.6]); b.add(box(0.5, 0.75, 0.4, 0.02), 0x9b2a1c, 'paint', [-0.8, 0.5, -0.9]); for (let i = 0; i < 3; i++) b.add(ring(0.24, 0.09, 18), RUBBER, 'matte', [1.1, 0.17 + i * 0.18, -0.6], [PI / 2, 0, 0]); b.add(box(1.4, 0.03, 0.08, 0.01), 0xfff0cc, 'glow', [0.1, 2.3, -0.4]);
+      b.add(box(2.6, 1.55, 2.6, 0.02), 0xcfc5ae, 'matte', [3.15, 0.85, -0.6]); b.add(box(2.9, 0.1, 2.95, 0.02), 0x4a4d4f, 'matte', [3.15, 1.68, -0.55]); b.add(box(0.5, 1.05, 0.05, 0.01), 0x7d3a26, 'matte', [2.4, 0.6, 0.71]); pane(b, 0.95, 0.55, [3.6, 0.95, 0.71], [0, 0, 0], true); b.add(box(1.1, 0.04, 0.4, 0.01), 0x7d3a26, 'matte', [2.4, 1.28, 0.9], [0.2, 0, 0]);
+      for (let i = 0; i < 4; i++) b.add(cyl(0.12, 0.12, 0.4, 14), [0x2c5a7a, 0x8a2d20][i % 2], 'paint', [4.3 - (i % 2) * 0.27, 0.27, 0.95 + (i >> 1) * 0.27]); lampPost(b, -4.85, 1.7); lampPost(b, 4.75, 1.6); return b.build();
     },
-    teapot() {
-      const b = new Batch(), c = 0x3f86a8;
-      b.add(lathe([[0, 0], [1.0, 0.02], [1.15, 0.15], [1.75, 0.9], [1.7, 1.75], [1.15, 2.4], [0.85, 2.5]], 40), c, 'paint'); b.add(lathe([[0.95, 2.48], [0.9, 2.6], [0.5, 2.85], [0.12, 2.95], [0.1, 3.05]], 32), c, 'paint'); b.add(ball(0.2), CREAM, 'paint', [0, 3.18, 0]);
-      b.add(tube([[-1.5, 0.95, 0], [-2.1, 1.15, 0], [-2.35, 1.8, 0], [-2.75, 2.25, 0]], 0.26, 24), c, 'paint'); b.add(ring(0.26, 0.05), CREAM, 'paint', [-2.77, 2.27, 0], [0.8, PI / 2, 0]); b.add(ring(0.62, 0.14, 26, PI * 1.2), c, 'paint', [1.72, 1.4, 0], [0, 0, -1.85]);
-      b.add(ring(1.72, 0.05, 40), CREAM, 'paint', [0, 1.72, 0], [PI / 2, 0, 0]); b.add(ring(1.2, 0.05, 40), CREAM, 'paint', [0, 2.36, 0], [PI / 2, 0, 0]);
-      for (let i = 0; i < 9; i++) { const a = 0.75 + (i / 8) * (PI * 2 - 1.5); for (let k = 0; k < 6; k++) { const q = (k / 6) * PI * 2; b.add(ball(0.09, 8), CREAM, 'paint', [Math.sin(a) * 1.745 + Math.cos(a) * Math.cos(q) * 0.13, 1.2 + Math.sin(q) * 0.13, Math.cos(a) * 1.745 - Math.sin(a) * Math.cos(q) * 0.13]); } }
-      doorAt(b, 0, 0.05, 1.62, 0, 0xd8932a, 0.9, 1.45); windowAt(b, 1.2, 1.35, 1.27, 0.76, 0.5, 0.5); windowAt(b, -1.2, 1.35, 1.27, -0.76, 0.5, 0.5);
-      return b.build();
+    sawmill() {
+      const b = new Batch(), r = rng(7), old = [0x7b5d40, 0x8a6b4b, 0x6d5138, 0x917353]; for (const x of [-2.2, 0, 2.2]) for (const z of [-1.5, 0.9]) b.add(box(0.16, 2, 0.16, 0.01), 0x5f4630, 'matte', [x, 1, z]); boards(b, 4.5, 1.9, [0, 1, -1.55], [0, 0, 0], old, r, 0.2); boards(b, 2.4, 1.0, [-2.25, 1.5, -0.3], [0, PI / 2, 0], old, r, 0.2);
+      gable(b, 4.5, 2.4, 2, 0.7, 0x7b5d40); for (const p of ['matte']) for (const e of b.parts[p].slice(-1)) e[0].translate(0, 0, -0.3); roofAt(b, 4.6, 2.5, 2, 0.72, 0x5b6668, 0, -0.3);
+      b.add(box(3.6, 0.12, 0.7, 0.01), 0x4c5154, 'matte', [0, 0.55, -0.2]); for (const x of [-1.6, 0, 1.6]) b.add(box(0.1, 0.5, 0.6, 0.01), 0x3d4143, 'matte', [x, 0.26, -0.2]); b.add(cyl(0.42, 0.42, 0.015, 32), 0xb9bfc3, 'metal', [0.5, 0.68, -0.2], [PI / 2, 0, 0]); b.add(cyl(0.15, 0.14, 1.9, 12), 0x5d4632, 'matte', [-0.9, 0.76, -0.2], [0, 0, PI / 2]);
+      logPile(b, -3.4, -0.4, 0, r, 5); for (let k = 0; k < 2; k++) for (let y = 0; y < 6; y++) for (let i = 0; i < 5; i++) b.add(box(0.15, 0.05, 1.7, 0.004), [0xd0a66e, 0xc4975c, 0xdab584][Math.floor(r() * 3)], 'matte', [2.9 + k * 0.9 + (i - 2) * 0.16, 0.12 + y * 0.075, -0.5]); heapOf(b, 0.8, 0.6, [1.4, 0, 1.2], 0xc9a469, 3); lampPost(b, 2.6, 1.4); return b.build();
     },
-    can() {
-      const b = new Batch();
-      b.add(turned([[1.5, 0], [1.56, 0.04], [1.56, 0.12], [1.48, 0.16], [1.48, 2.9], [1.56, 2.94], [1.56, 3.02], [1.46, 3.02], [1.46, 2.86], [0, 2.86]], 44), 0xc9cfd2, 'metal'); b.add(new T.CylinderGeometry(1.5, 1.5, 2.1, 44, 1, true), 0xd8402c, 'paint', [0, 1.5, 0]); b.add(new T.CylinderGeometry(1.51, 1.51, 0.9, 44, 1, true), CREAM, 'paint', [0, 1.75, 0]);
-      for (const y of [0.52, 2.48]) b.add(ring(1.5, 0.035, 44), 0xe3b341, 'metal', [0, y, 0], [PI / 2, 0, 0]);
-      for (const a of [PI * 0.62, PI * 1.38]) { b.add(ball(0.32, 20), 0xd8202c, 'paint', [Math.sin(a) * 1.46, 1.74, Math.cos(a) * 1.46], [0, a, 0], [1, 0.95, 0.35]); b.add(new T.ConeGeometry(0.13, 0.16, 6), 0x3f8f35, 'matte', [Math.sin(a) * 1.55, 2.07, Math.cos(a) * 1.55]); }
-      b.add(cyl(1.42, 1.42, 0.05, 40), 0xb9c0c4, 'metal', [0, 3.6, -1.0], [-1.0, 0, 0]); for (const r of [0.6, 1.0]) b.add(ring(r, 0.03, 36), 0xdfe4e6, 'metal', [0, 3.62, -0.96], [PI / 2 - 1, 0, 0]);
-      b.add(cyl(0.12, 0.12, 0.9, 12), 0x5c6266, 'metal', [0.8, 3.2, 0.3]); b.add(new T.ConeGeometry(0.25, 0.22, 12), 0x5c6266, 'metal', [0.8, 3.74, 0.3]);
-      doorAt(b, 0, 0.05, 1.42, 0, 0x2f6f9f, 0.9, 1.45); windowAt(b, 1.02, 1.5, 1.14, 0.73, 0.45, 0.5); windowAt(b, -1.02, 1.5, 1.14, -0.73, 0.45, 0.5);
-      return b.build();
+    quarry() {
+      const b = new Batch(), r = rng(9); b.add(box(2.4, 0.9, 1.8, 0.03), 0x8b8a84, 'matte', [-1, 0.45, -0.7]); const hop = new T.CylinderGeometry(1.25, 0.5, 1, 4, 1, true); hop.rotateY(PI / 4); b.add(hop, 0xb0872b, 'matte', [-1, 1.9, -0.7]); for (const x of [-1.6, -0.4]) for (const z of [-1.3, -0.1]) b.add(box(0.11, 1.7, 0.11, 0.01), 0x4c5154, 'matte', [x, 1.2, z]); b.add(box(1.0, 0.6, 0.9, 0.04), 0x9c7624, 'paint', [-1, 1.2, -0.7]); b.add(cyl(0.34, 0.34, 0.12, 22), 0x3a3d3f, 'matte', [-1, 1.2, -0.18], [PI / 2, 0, 0]);
+      { const a = 0.42, L = 3.6; b.add(box(L, 0.08, 0.5, 0.01), 0x2b2d2f, 'matte', [1.1, 1.35, -0.7], [0, 0, a]); for (const s of [-1, 1]) b.add(box(L, 0.13, 0.05, 0.01), 0xb0872b, 'matte', [1.1, 1.36, -0.7 + s * 0.28], [0, 0, a]); for (const [x, h] of [[1.4, 1.35], [2.4, 1.8]]) for (const s of [-1, 1]) b.add(box(0.07, h, 0.07, 0.01), 0x4c5154, 'matte', [x, h / 2, -0.7 + s * 0.3]); }
+      heapOf(b, 1.3, 1.5, [3.1, 0, -0.7], 0x8f8c84, 5); heapOf(b, 0.9, 0.8, [-3.0, 0, 0.3], 0x7d7a72, 9); for (let i = 0; i < 5; i++) b.add(box(0.5, 0.42, 0.5, 0.03), [0x8d8c88, 0x9b9891, 0x7e7d7b][i % 3], 'matte', [0.4 + (i % 3) * 0.56, 0.21 + (i > 2 ? 0.43 : 0), 0.85], [0, r() * 0.1, 0]); b.add(box(1.2, 1.15, 0.9, 0.02), 0xc4bca8, 'matte', [-2.6, 0.6, -1.4]); pane(b, 0.5, 0.4, [-2.6, 0.75, -0.94], [0, 0, 0], true); lampPost(b, 1.4, 1.5); return b.build();
     },
-    pot() {
-      const b = new Batch(), c = 0xc8683f;
-      b.add(turned([[1.75, 0], [1.8, 0.05], [1.8, 0.62], [1.72, 0.68], [1.6, 0.7], [1.12, 2.85], [1.02, 2.95], [0.35, 2.95], [0.32, 2.9]], 44), shade(0xb85a35, 0xd97c50), 'matte'); b.add(ring(1.45, 0.05, 40), 0xf2e2cd, 'matte', [0, 1.5, 0], [PI / 2, 0, 0]);
-      for (let i = 0; i < 22; i++) { const a = (i / 22) * PI * 2; b.add(new T.ConeGeometry(0.13, 0.24, 3), 0xf2e2cd, 'matte', [Math.sin(a) * 1.35, 1.8, Math.cos(a) * 1.35], [0, a, 0], [1, 1, 0.4]); }
-      b.add(cyl(0.3, 0.34, 0.2, 16), 0x4a3020, 'matte', [0, 2.96, 0]); b.add(tube([[0, 3, 0], [0.05, 3.5, 0.05], [-0.05, 4, 0]], 0.05), 0x5fa33c); for (const [a, y, s] of [[0, 3.95, 0.5], [PI, 4.0, 0.46], [1.5, 3.55, 0.3]]) b.add(ball(s, 14), 0x74bd48, 'matte', [Math.cos(a) * s * 0.9, y + 0.12, Math.sin(a) * s * 0.9], [0, -a, 0.35], [1, 0.12, 0.55]);
-      doorAt(b, 0, 0.05, 1.66, 0, 0x4d8b4a, 0.95, 1.5); windowAt(b, 1.0, 1.35, 1.1, 0.74, 0.5, 0.5); windowAt(b, -1.0, 1.35, 1.1, -0.74, 0.5, 0.5);
-      return b.build();
+    farm() {
+      const b = new Batch(), r = rng(12), red = [0x7e2f22, 0x86352a, 0x752a1f]; const W = 3.8, D = 2.9; boards(b, W, 1.9, [-0.5, 1, D / 2 - 0.3], [0, 0, 0], red, r, 0.17); boards(b, W, 1.9, [-0.5, 1, -D / 2 - 0.3], [0, 0, 0], red, r, 0.17); for (const s of [-1, 1]) boards(b, D, 1.9, [-0.5 + s * W / 2, 1, -0.3], [0, PI / 2, 0], red, r, 0.17); gableAt(b, W, D, 1.95, 1.15, 0x7e2f22, -0.5, -0.3); roofAt(b, W, D, 1.95, 1.15, 0x55595b, -0.5, -0.3);
+      const z = D / 2 - 0.27; b.add(box(1.5, 1.5, 0.05, 0.01), 0x5f2219, 'matte', [-0.5, 0.8, z]); for (const [x, y, w, h, a] of [[-0.5, 1.56, 1.6, 0.08, 0], [-0.5, 0.06, 1.6, 0.08, 0], [-1.28, 0.8, 0.08, 1.5, 0], [0.28, 0.8, 0.08, 1.5, 0], [-0.5, 0.8, 0.07, 1.5, 0], [-0.89, 0.8, 0.07, 1.62, 0.47], [-0.11, 0.8, 0.07, 1.62, -0.47]]) b.add(box(w, h, 0.03, 0.005), 0xd9d3c4, 'matte', [x, y, z + 0.04], [0, 0, a]);
+      b.add(cyl(0.72, 0.72, 3.2, 26), 0xa9aeb0, 'metal', [2.4, 1.6, -0.6]); for (let i = 0; i < 11; i++) b.add(ring(0.725, 0.014, 26), 0x8b9194, 'metal', [2.4, 0.15 + i * 0.3, -0.6], [PI / 2, 0, 0]); b.add(dome(0.74, 26), 0x8d9396, 'metal', [2.4, 3.2, -0.6], [0, 0, 0], [1, 0.6, 1]);
+      for (let i = 0; i < 6; i++) b.add(cyl(0.32, 0.32, 0.55, 20), [0xb59443, 0xc2a24e][i % 2], 'matte', [-3.1 + (i % 3) * 0.02, 0.32 + (i > 3 ? 0.55 : 0), 0.9 - (i % 4) * 0.68 - (i > 3 ? 0.34 : 0)], [0, 0, PI / 2]); lampPost(b, 1.6, 1.4); return b.build();
     },
-    mushroom() {
-      const b = new Batch();
-      b.add(lathe([[1.45, 0], [1.5, 0.12], [1.15, 1.1], [1.05, 2.1], [1.2, 2.5]], 36), shade(0xe6d8bd, 0xfaf4e6), 'matte'); b.add(turned([[1.1, 2.35], [2.5, 2.15], [2.62, 2.2]], 40), 0xeedfc4, 'matte');
-      b.add(lathe([[2.62, 2.18], [2.66, 2.35], [2.3, 3.2], [1.4, 3.95], [0.5, 4.2], [0, 4.22]], 44), 0xcf2b26, 'paint'); const r = rng(5);
-      for (let i = 0; i < 17; i++) { const t = 0.12 + ((i * 0.618) % 1) * 0.75, a = i * 2.4, R = 2.62 * Math.sin((t * PI) / 2), y = 2.2 + 2.02 * Math.cos((t * PI) / 2) * 1.0; b.add(ball(0.2 + r() * 0.17, 12), 0xfdf6e8, 'matte', [Math.cos(a) * R * 1.0, y + 0.02, Math.sin(a) * R], [Math.sin(a) * t * 1.45, 0, -Math.cos(a) * t * 1.45], [1, 0.32, 1]); }
-      b.add(ring(1.18, 0.1, 36), 0xf2e8d2, 'matte', [0, 1.95, 0], [PI / 2, 0, 0]); doorAt(b, 0, 0.05, 1.2, 0, 0x8a4a2a, 0.9, 1.4); windowAt(b, 1.0, 1.35, 0.72, 0.95, 0.42, 0.45); windowAt(b, -1.0, 1.35, 0.72, -0.95, 0.42, 0.45);
-      b.add(cyl(0.14, 0.16, 0.8, 12), 0x8d8a84, 'matte', [1.1, 4.0, -0.6]);
-      return b.build();
+    camp() {
+      const b = new Batch(), r = rng(15); cabin(b, 2.3, 1.7, 1.2, [-1.2, 0, -0.7], r, true); cabin(b, 1.5, 1.4, 1.1, [1.6, 0, -0.9], r, false); logPile(b, 3.5, -0.2, 0, r, 5);
+      for (let i = 0; i < 9; i++) { const a = i * 0.7; b.add(ball(0.08, 8), 0x7a776f, 'matte', [0.5 + Math.cos(a) * 0.32, 0.05, 1.1 + Math.sin(a) * 0.32]); } for (let i = 0; i < 4; i++) b.add(cyl(0.035, 0.04, 0.5, 7), 0x2a211b, 'matte', [0.5, 0.12, 1.1], [1.1, i * 1.57, 0]); b.add(ball(0.09, 8), 0xff8a2a, 'glow', [0.5, 0.08, 1.1], [0, 0, 0], [1.4, 0.5, 1.4]);
+      for (const x of [-0.4, 1.4]) b.add(cyl(0.12, 0.12, 0.7, 9), 0x5d4632, 'matte', [x, 0.12, 1.15], [PI / 2, 0, 0]); b.add(cyl(0.22, 0.25, 0.4, 14), 0x6b523b, 'matte', [-2.9, 0.2, 0.9]); b.add(box(0.05, 0.34, 0.03, 0.005), 0x8a6a45, 'matte', [-2.86, 0.56, 0.9], [0, 0, -0.5]); b.add(box(0.12, 0.08, 0.02, 0.005), 0xa9aeb0, 'metal', [-2.93, 0.43, 0.9], [0, 0, -0.5]); lampPost(b, 2.7, 1.3, 2); return b.build();
     },
-    birdhouse() {
-      const b = new Batch();
-      b.add(box(2.7, 2.6, 2.6, 0.04), 0xe9c04a, 'matte', [0, 1.4, 0]); for (let i = 0; i < 7; i++) for (const z of [-1, 1]) b.add(box(2.72, 0.03, 0.02, 0.005), 0xb98d25, 'matte', [0, 0.45 + i * 0.36, z * 1.3]);
-      const g = new T.ExtrudeGeometry(poly([[-1.35, 0], [1.35, 0], [0, 1.35]]), { depth: 2.55, bevelEnabled: false }); b.add(g, 0xe9c04a, 'matte', [0, 2.7, -1.28]);
-      for (const d of [-1, 1]) for (let i = 0; i < 6; i++) b.add(box(0.44, 0.11, 3.2, 0.03), i % 2 ? 0x4f7d57 : 0x5b8c63, 'matte', [d * (0.18 + i * 0.3), 4.06 - i * 0.3, 0], [0, 0, -d * 0.72]);
-      b.add(ring(0.48, 0.08, 30), 0x7a5636, 'matte', [0, 2.75, 1.32]); b.add(cyl(0.47, 0.47, 0.06, 30), 0x2a1d14, 'matte', [0, 2.75, 1.28], [PI / 2, 0, 0]); b.add(cyl(0.07, 0.07, 0.7, 10), 0x7a5636, 'matte', [0, 2.05, 1.6], [PI / 2, 0, 0]);
-      b.add(ball(0.27, 16), 0x3f8fc9, 'matte', [0, 2.62, 1.38]); b.add(ball(0.2, 14), 0xf0a05a, 'matte', [0, 2.52, 1.5]); b.add(new T.ConeGeometry(0.06, 0.2, 8), 0xf2b21c, 'matte', [0, 2.68, 1.72], [PI / 2, 0, 0]); for (const x of [-0.1, 0.1]) b.add(ball(0.035, 8), 0x15161a, 'glass', [x, 2.73, 1.6]);
-      doorAt(b, 0, 0.1, 1.3, 0, 0xb0452f, 0.85, 1.35); for (const x of [-1, 1]) windowAt(b, x * 1.36, 1.6, 0, (x * PI) / 2, 0.7, 0.6);
-      return b.build();
+    drill() { // a lattice derrick on a steel floor
+      const b = new Batch(), H = 7, at = (k, sx, sz) => { const w = 0.95 * (1 - k * 0.75); return [-0.7 + sx * w, 0.9 + k * H, -0.5 + sz * w]; }, beam = (p, q, t, c) => { const A = new T.Vector3(...p), B = new T.Vector3(...q), L = A.distanceTo(B), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), B.clone().sub(A).normalize())); b.add(new T.BoxGeometry(t, L, t), c, 'matte', A.add(B).multiplyScalar(0.5).toArray(), [e.x, e.y, e.z]); }, C = 0xa3341f;
+      const ks = [0, 0.16, 0.31, 0.45, 0.58, 0.7, 0.81, 0.91, 1], corner = [[1, 1], [-1, 1], [-1, -1], [1, -1]]; for (const c of corner) beam(at(0, ...c), at(1, ...c), 0.075, C); for (let i = 0; i < ks.length; i++) for (let j = 0; j < 4; j++) { const c = corner[j], d = corner[(j + 1) % 4]; beam(at(ks[i], ...c), at(ks[i], ...d), 0.045, 0xd9d3c4); if (i < ks.length - 1) beam(at(ks[i], ...(i % 2 ? c : d)), at(ks[i + 1], ...(i % 2 ? d : c)), 0.035, C); }
+      b.add(box(2.6, 0.12, 2.4, 0.02), 0x4c5154, 'matte', [-0.7, 0.86, -0.5]); for (const c of corner) b.add(box(0.14, 0.85, 0.14, 0.01), 0x4c5154, 'matte', [-0.7 + c[0] * 1.1, 0.42, -0.5 + c[1] * 1]); b.add(cyl(0.05, 0.05, 5.2, 10), 0x9aa0a4, 'metal', [-0.7, 3.2, -0.5]); b.add(box(0.3, 0.5, 0.3, 0.04), 0xc08a1e, 'paint', [-0.7, 4.2, -0.5]); b.add(ball(0.08, 10), 0xff4a2a, 'glow', [-0.7, 8.0, -0.5]);
+      b.add(box(1.25, 1.2, 2.6, 0.02), 0x2f6076, 'matte', [1.9, 0.65, -0.6]); for (let i = 0; i < 13; i++) for (const s of [-1, 1]) b.add(box(0.03, 1.1, 0.08, 0.008), 0x2a566a, 'matte', [1.9 + s * 0.63, 0.65, -1.75 + i * 0.19]); pane(b, 0.5, 0.4, [1.9, 0.8, 0.71], [0, 0, 0], true); for (const x of [-2.6, -3.3]) { b.add(cyl(0.3, 0.3, 1.3, 20), 0xb9bdbe, 'paint', [x, 0.75, -0.7]); b.add(dome(0.3, 20), 0xb9bdbe, 'paint', [x, 1.4, -0.7], [0, 0, 0], [1, 0.4, 1]); }
+      for (let i = 0; i < 9; i++) b.add(cyl(0.06, 0.06, 2.2, 10), 0x7f868b, 'metal', [2.95 + (i % 4 + (i > 3 ? 0.5 : 0)) * 0.13 - (i > 6 ? 0.3 : 0), 0.1 + (i > 3 ? 0.11 : 0) + (i > 6 ? 0.11 : 0), -0.5], [PI / 2, 0, 0]); lampPost(b, 1.1, 1.4); return b.build();
     },
   };
-
-  // Three wooden steps beside the house where finds go on show.
-  function shelfModel() {
-    const b = new Batch();
-    for (let i = 0; i < 3; i++) { b.add(box(6.2, 0.12, 0.95, 0.03), 0xc79a62, 'matte', [0, 0.4 + i * 0.5, -i * 0.95]); for (const x of [-2.9, 0, 2.9]) b.add(box(0.14, 0.4 + i * 0.5, 0.8, 0.02), 0x8a5f38, 'matte', [x, 0.2 + i * 0.25, -i * 0.95]); }
-    return b.build();
+  function gableAt(b, w, d, y, rise, c, x, z) { gable(b, w, d, y, rise, c); const l = b.parts.matte; l[l.length - 1][0].translate(x, 0, z); }
+  function roofAt(b, w, d, y, rise, c, x, z) { const n = b.parts.matte.length; roofing(b, w, d, y, rise, c); for (const e of b.parts.matte.slice(n)) e[0].translate(x, 0, z); }
+  function pumpModel() { // front faces the truck
+    const b = new Batch(); b.add(box(0.95, 0.1, 0.6, 0.02), 0x8b8a84, 'matte', [0, 0.05, 0]); b.add(box(0.36, 0.78, 0.26, 0.02), 0xa62a1c, 'paint', [0, 0.49, 0]); b.add(box(0.37, 0.1, 0.27, 0.02), 0xd9d3c4, 'paint', [0, 0.93, 0]); b.add(box(0.26, 0.17, 0.02, 0.005), 0xe9e4d6, 'matte', [0, 0.72, 0.135]); b.add(box(0.2, 0.05, 0.006, 0.002), 0x1d1f21, 'matte', [0, 0.74, 0.148]);
+    b.add(tube([[0.19, 0.62, 0], [0.3, 0.5, 0.05], [0.31, 0.2, 0.08], [0.24, 0.16, 0.1], [0.21, 0.45, 0.06]], 0.016, 22), RUBBER); b.add(box(0.03, 0.12, 0.05, 0.008), 0x34383a, 'metal', [0.2, 0.52, 0.05]); b.add(cyl(0.025, 0.03, 1.9, 8), 0x4a4d4f, 'matte', [-0.36, 0.95, -0.15]); b.add(box(0.5, 0.32, 0.05, 0.015), 0xd9d3c4, 'paint', [-0.36, 1.85, -0.15]); b.add(box(0.44, 0.1, 0.056, 0.01), 0xa62a1c, 'paint', [-0.36, 1.85, -0.15]); b.add(ball(0.04, 8), 0xffd68a, 'glow', [-0.36, 2.06, -0.1]);
+    b.add(cyl(0.34, 0.34, 1.1, 22), 0xb9bdbe, 'paint', [0, 0.45, -0.75], [0, 0, PI / 2]); return b.build();
   }
-  // A fuel pump: glass globe, dial, hose.
-  function pumpModel() {
-    const b = new Batch(), RED = 0xc9301f;
-    b.add(box(0.9, 0.12, 0.7, 0.04), 0x9d978b, 'matte', [0, 0.06, 0]); b.add(box(0.56, 1.35, 0.4, 0.05), RED, 'paint', [0, 0.8, 0]); b.add(box(0.6, 0.1, 0.44, 0.03), CREAM, 'paint', [0, 1.5, 0]); b.add(box(0.6, 0.1, 0.44, 0.03), CREAM, 'paint', [0, 0.2, 0]);
-    b.add(cyl(0.17, 0.17, 0.03, 26), CREAM, 'paint', [0, 1.18, 0.2], [PI / 2, 0, 0]); b.add(ring(0.17, 0.018, 26), CHROME, 'metal', [0, 1.18, 0.215]); b.add(box(0.012, 0.13, 0.01, 0.003), 0x1c1e22, 'matte', [0.03, 1.22, 0.222], [0, 0, -0.5]);
-    b.add(box(0.34, 0.26, 0.02, 0.02), CREAM, 'paint', [0, 0.72, 0.2]); b.add(turned([[0, 0.36], [0.16, 0.24], [0.18, 0.12], [0.1, 0], [0, 0]], 16), RED, 'paint', [0, 0.6, 0.212], [0, 0, 0], [0.36, 0.6, 0.1]);
-    b.add(cyl(0.1, 0.13, 0.12, 18), CHROME, 'metal', [0, 1.6, 0]); b.add(ball(0.24, 22), 0xfff0c4, 'glow', [0, 1.84, 0]); b.add(cyl(0.05, 0.1, 0.06, 14), CHROME, 'metal', [0, 2.08, 0]);
-    b.add(tube([[0.28, 1.28, 0], [0.44, 1.22, 0.05], [0.5, 0.7, 0.12], [0.42, 0.36, 0.1], [0.36, 0.7, 0.08], [0.34, 1.0, 0.05]], 0.028, 30), TRIM); b.add(box(0.06, 0.22, 0.07, 0.02), CHROME, 'metal', [0.34, 1.04, 0.05]);
-    return b.build();
-  }
-  const shelfSlot = i => [-2.6 + (i % 6) * 1.04, 0.47 + Math.floor(i / 6) * 0.5, -Math.floor(i / 6) * 0.95];
 
-  // ------------------------------------------------------------------ plants and garden bits
+  // ------------------------------------------------------------------ wild plants and stones
   // a leaf or petal: folded along the middle, curling towards the tip, solid enough to see from both sides
   const petal = (len, w, curl = 0.18, tip = 0.5) => {
     const pos = [], idx = [], S = 5; // one thin sheet, drawn from both sides
@@ -513,72 +345,52 @@
     for (let i = 0; i < S; i++) for (const k of [0, 1]) { const a = i * 3 + k, b = a + 3; idx.push(a, a + 1, b, b, a + 1, b + 1); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
   };
-  const plants = {
-    daisy() {
-      const b = new Batch(); b.add(tube([[0, 0, 0], [0.1, 0.8, 0.04], [0.06, 1.6, 0], [0, 2.3, 0]], 0.05, 14), shade(0x3d7a2c, 0x74b04a));
-      for (let i = 0; i < 24; i++) b.add(petal(0.7 - (i % 2) * 0.08, 0.2, 0.1 + (i % 3) * 0.05), shade(i % 2 ? 0xf1f0ea : 0xffffff, 0xffffff), 'matte', [Math.cos(i * 0.262) * 0.16, 2.32 + (i % 2) * 0.03, -Math.sin(i * 0.262) * 0.16], [0, i * 0.262, 0.12 + (i % 2) * 0.12]);
-      b.add(ball(0.24, 9), 0xf3b01a, 'matte', [0, 2.38, 0], [0, 0, 0], [1, 0.55, 1]); for (let i = 0; i < 18; i++) { const a = i * 2.4, q = Math.sqrt(i / 18) * 0.21; b.add(new T.OctahedronGeometry(0.036), i > 11 ? 0xe39a12 : 0xffd447, 'matte', [Math.cos(a) * q, 2.38 + Math.sqrt(0.0605 - q * q) * 0.55, Math.sin(a) * q]); }
-      b.add(new T.ConeGeometry(0.17, 0.16, 10), 0x5b9440, 'matte', [0, 2.25, 0], [PI, 0, 0]);
-      for (const [a, l] of [[0.4, 1], [1.7, 0.75], [2.9, 0.95], [4.1, 0.8], [5.2, 0.9]]) b.add(petal(l, 0.34, 0.35, 0.8), shade(0x3a7a2a, 0x62a23f), 'matte', [0, 0.06, 0], [0, a, 0.55]); return b;
+  // One drooping spray of needles: a folded blade, cheap enough to use by the hundred.
+  const spray = (len, w, droop, lift = 0) => { const P = [[0, 0, 0], [len * 0.45, lift, w / 2], [len * 0.45, lift, -w / 2], [len * 0.55, lift + w * 0.16 - droop * 0.35, 0], [len, -droop, 0]], g = new T.BufferGeometry(), t = []; for (const k of [0, 1, 3, 0, 3, 2, 1, 4, 3, 3, 4, 2]) t.push(...P[k]); g.setAttribute('position', new T.Float32BufferAttribute(t, 3)); g.computeVertexNormals(); return g; };
+  // Leaves are lit as one soft crown, not as hundreds of flat bits.
+  const crown = (geo, y0, H, R) => { const p = geo.attributes.position, n = geo.attributes.normal, v = new T.Vector3(), q = new T.Vector3(); for (let i = 0; i < p.count; i++) { v.set(p.getX(i) / R, 0.35 + Math.max(0, (p.getY(i) - y0) / H - 0.5) * 0.8, p.getZ(i) / R); q.fromBufferAttribute(n, i); if (q.y < 0) q.negate(); if (p.getY(i) > y0) v.addScaledVector(q, 0.45).normalize(), n.setXYZ(i, v.x, v.y, v.z); } return geo; };
+  const bark = (a, b) => (c, x, y, z) => c.set(a).lerp(new T.Color(b), PuddleWorld.noise(x * 14 + 30, y * 5 + z * 14 + 30));
+  const tint = (a, b, R) => (c, x, y, z) => c.set(a).lerp(new T.Color(b), Math.min(1, Math.hypot(x, z) / R));
+  const stick = (pts, r, n = 4) => new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p))), n, r, 3);
+  const trees = {
+    spruce(far) {
+      const b = new Batch(), r = rng(21), H = 7.2; b.add(cyl(0.03, 0.17, H * 0.97, far ? 4 : 7), bark(0x4a382b, 0x6c5644), 'matte', [0, H * 0.485, 0]);
+      if (far) { for (let i = 0; i < 6; i++) { const k = i / 6, R = 1.62 * (1 - k) ** 0.85 + 0.12; b.add(new T.ConeGeometry(R, 1.75 - k * 0.5, 7, 1, true), shade(0x18301f, 0x2f4f30), 'matte', [0, 1.35 + k * H * 0.78, 0], [0, i * 1.3, 0]); } return crown(b.geometry('matte'), 0.7, H, 1.6); }
+      for (let i = 0; i < 15; i++) { const k = i / 15, R = 1.75 * (1 - k) ** 0.85 + 0.16, y = 0.85 + k * (H - 1.05), n = i < 10 ? 8 : 6; for (let j = 0; j < n; j++) { const a = (j / n) * PI * 2 + i * 0.7 + r() * 0.3, L = R * (0.82 + r() * 0.32); b.add(spray(L, 0.34 + L * 0.34, L * (0.42 + r() * 0.16), 0.03), tint(0x142619, [0x31532f, 0x3a5c35, 0x2b4b2e][Math.floor(r() * 3)], R), 'matte', [0, y + r() * 0.12, 0], [0, a, 0]); } }
+      b.add(new T.ConeGeometry(0.09, 0.6, 5), 0x3a5c35, 'matte', [0, H - 0.05, 0]); return crown(b.geometry('matte'), 0.8, H, 1.7);
     },
-    poppy() {
-      const b = new Batch(); b.add(tube([[0, 0, 0], [-0.12, 0.7, 0], [-0.05, 1.3, 0.04], [0.03, 1.85, 0]], 0.036, 12), shade(0x3d7a2c, 0x74b04a));
-      for (let i = 0; i < 6; i++) { const a = i * 1.047, o = i % 2; b.add(petal(0.62, 0.72, -0.35, 0.6), shade(o ? 0xb81f18 : 0xc92a1c, o ? 0xe8452c : 0xf25a36), 'matte', [0.03, 1.86 + o * 0.02, 0], [0, a, o ? 0.42 : 0.25]); }
-      b.add(ball(0.12, 12), 0x33402a, 'matte', [0.03, 1.97, 0]); for (let i = 0; i < 12; i++) { const a = i * 0.524; b.add(new T.OctahedronGeometry(0.03), 0x1f1a1c, 'matte', [0.03 + Math.cos(a) * 0.19, 2.0, Math.sin(a) * 0.19]); }
-      b.add(tube([[0, 0.3, 0], [0.25, 0.9, 0.1], [0.42, 1.2, 0.16], [0.52, 1.08, 0.2]], 0.024, 12), 0x6aa344); b.add(ball(0.1, 10), 0x5e9a3f, 'matte', [0.54, 1.0, 0.21], [0, 0, 0], [0.8, 1.35, 0.8]);
-      for (let k = 0; k < 4; k++) for (let i = 1; i < 5; i++) for (const d of [-1, 1]) { const a = k * 1.6 + 0.5; b.add(petal(0.26, 0.09, 0.2, 0.8), 0x4d8f36, 'matte', [Math.cos(a) * i * 0.13, 0.08 + i * 0.075, -Math.sin(a) * i * 0.13], [0, a + d * 0.8, 0.3]); } return b;
+    pine(far) { // bare warm trunk, flat clumps of needles up top
+      const b = new Batch(), r = rng(33), H = 8.2; b.add(tube([[0, 0, 0], [0.08, H * 0.35, 0.05], [-0.05, H * 0.7, 0], [0.05, H * 0.97, 0.04]], 0.13, far ? 4 : 8), (c, x, y) => c.set(0x5a4334).lerp(new T.Color(0xa8693d), Math.min(1, Math.max(0, y / H - 0.25) * 2)));
+      const clumps = 13; for (let i = 0; i < clumps; i++) { const k = i / (clumps - 1), a = i * 2.4, y = H * (0.56 + k * 0.42), d = 1.35 * Math.sin((0.25 + k * 0.72) * PI) * (0.6 + r() * 0.4), x = Math.cos(a) * d, z = Math.sin(a) * d, s = 0.75 + r() * 0.3 - k * 0.15; if (!far) b.add(stick([[0, y - 0.35, 0], [x * 0.5, y - 0.12, z * 0.5], [x, y, z]], 0.03, 3), 0x8a5a38);
+        for (let j = 0; j < 9; j += far ? 2 : 1) b.add(spray(s * (0.85 + r() * 0.3), 0.5, -0.08 - r() * 0.3 + (j % 2) * 0.28, 0.05), [0x34552f, 0x466a38, 0x2c4a2b][j % 3], 'matte', [x, y, z], [0, j * 0.7 + r(), 0]); }
+      return crown(b.geometry('matte'), H * 0.5, H * 0.6, 1.5);
     },
-    bluebell() {
-      const b = new Batch(); b.add(tube([[0, 0, 0], [0.02, 0.9, 0], [0.16, 1.6, 0], [0.55, 1.86, 0], [0.8, 1.72, 0]], 0.034, 18), shade(0x3f7a35, 0x6d8f5a));
-      for (const [x, y, d, k] of [[0.8, 1.68, 0, 0.8], [0.62, 1.8, 0.1, 0.95], [0.42, 1.76, -0.12, 1.05], [0.26, 1.62, 0.12, 1.1], [0.14, 1.42, -0.12, 1.15]]) { b.add(tube([[x, y, 0], [x + 0.03, y + 0.02, d * 0.8], [x + 0.04, y - 0.08, d]], 0.014, 6), 0x5a7a5c); b.add(turned([[0.02, 0], [0.07, -0.03], [0.09, -0.12], [0.1, -0.2], [0.15, -0.25], [0.13, -0.245], [0.08, -0.18]], 12), shade(0x7f8ff0, 0x4452c4), 'matte', [x + 0.04, y - 0.06, d], [d, 0, 0.15], k); }
-      for (const a of [0.3, 1.5, 2.7, 3.9, 5.1]) b.add(petal(1.25, 0.14, 0.5, 0.7), shade(0x3a7630, 0x68a549), 'matte', [0, 0.03, 0], [0, a, 0.95]); return b;
+    birch(far) {
+      const b = new Batch(), r = rng(41), H = 5.8; for (const [ox, lean, h] of far ? [[0, 0.1, H]] : [[0, 0.12, H], [0.25, -0.35, H * 0.8]]) { b.add(tube([[ox, 0, 0], [ox + lean * 0.4, h * 0.4, 0.05], [ox + lean, h * 0.95, 0]], 0.075, far ? 3 : 10), (c, x, y, z) => c.set(PuddleWorld.noise(y * 7 + 5, x * 6 + z * 6 + 9) > 0.66 ? 0x35312d : 0xcfcabc));
+        const n = far ? 12 : 17; for (let i = 0; i < n; i++) { const k = i / n, a = i * 2.4, y = h * (0.42 + k * 0.6), d = (0.95 * Math.sin((0.2 + k * 0.76) * PI)) * (0.5 + r() * 0.6), x = ox + lean * k + Math.cos(a) * d, z = Math.sin(a) * d; for (let j = 0; j < (far ? 5 : 8); j++) b.add(spray((0.4 + r() * 0.22) * (far ? 1.35 : 1.12), far ? 0.42 : 0.32, 0.2 + r() * 0.25, 0.03), [0x7d8634, 0x99963a, 0x6b7a30, 0xb09a3a][Math.floor(r() * 4)], 'matte', [x + (r() - 0.5) * 0.4, y + (r() - 0.5) * 0.35, z + (r() - 0.5) * 0.4], [0, r() * 6.3, (r() - 0.5) * 0.8]); } }
+      return crown(b.geometry('matte'), H * 0.38, H * 0.6, 1.1);
     },
-    fern() {
-      const b = new Batch();
-      for (let f = 0; f < 7; f++) { const a = f * 0.9 + (f % 2) * 0.2, L = 1.35 + (f % 3) * 0.25, H = 1.15 - (f % 3) * 0.2, at = t => [Math.cos(a) * L * t, H * Math.sin(t * 2.3) * 0.95 + 0.02, -Math.sin(a) * L * t]; b.add(tube([0, 0.25, 0.5, 0.75, 1].map(at), 0.022, 12), 0x5f8f3a);
-        for (let i = 2; i < 11; i++) { const t = i / 11; for (const d of [-1, 1]) b.add(petal(0.4 * Math.sin((t * 0.9 + 0.12) * PI) + 0.05, 0.11, 0.25, 0.7), i % 2 ? 0x4c9135 : 0x5aa23e, 'matte', at(t), [0, a + d * 1.15, 0.12 - t * 0.35]); } } return b;
-    },
-    clock() { // dandelion clock
-      const b = new Batch(); b.add(tube([[0, 0, 0], [0.06, 1.4, 0], [0, 2.7, 0]], 0.045, 10), shade(0x5e8f45, 0xb0c98a)); b.add(ball(0.1, 8), 0x9a8a5c, 'matte', [0, 2.75, 0]);
-      const dir = new T.Vector3(), up = new T.Vector3(0, 1, 0), q = new T.Quaternion(), e = new T.Euler();
-      for (let i = 0; i < 64; i++) { // each seed: a hair with a little star of fluff
-        const y = 1 - (i / 63) * 2, r = Math.sqrt(1 - y * y), a = i * 2.4; dir.set(Math.cos(a) * r, y, Math.sin(a) * r); e.setFromQuaternion(q.setFromUnitVectors(up, dir)); const t = [e.x, e.y, e.z], P = k => [dir.x * k, 2.75 + dir.y * k, dir.z * k];
-        b.add(new T.CylinderGeometry(0.004, 0.004, 0.4, 3), 0xe9eadf, 'matte', P(0.3), t); b.add(new T.ConeGeometry(0.105, 0.05, 7, 1, true), 0xffffff, 'matte', P(0.51), [t[0], t[1], t[2]]);  }
-      for (let i = 0; i < 7; i++) for (let k = 0; k < 4; k++) b.add(new T.ConeGeometry(0.13 + k * 0.03, 0.34, 3), 0x4a8a34, 'matte', [Math.cos(i * 0.9) * (0.2 + k * 0.23), 0.08 + k * 0.05, -Math.sin(i * 0.9) * (0.2 + k * 0.23)], [0, i * 0.9, -PI / 2 + 0.2], [1, 1, 0.2]); return b;
-    },
-    toadstool() {
-      const b = new Batch(); b.add(lathe([[0.2, 0], [0.15, 0.3], [0.12, 0.9], [0.16, 1.05]], 8), 0xf5ecd8); b.add(lathe([[0.66, 0.95], [0.72, 1.0], [0.62, 1.25], [0.34, 1.46], [0, 1.52]], 16), shade(0xe04a30, 0xb81e1c), 'matte'); b.add(turned([[0.12, 0.84], [0.45, 0.93], [0.67, 0.96]], 16), 0xf3e6cd); for (let i = 0; i < 26; i++) { const a = i * 0.2417; b.add(new T.PlaneGeometry(0.5, 0.05), 0xd9c6a4, 'matte', [Math.cos(a) * 0.4, 0.895, -Math.sin(a) * 0.4], [0, a, 0.2]); } b.add(lathe([[0.13, 0.74], [0.24, 0.66], [0.26, 0.62], [0.14, 0.7]], 18), 0xfaf2df);
-      for (let i = 0; i < 9; i++) { const t = 0.2 + (i % 3) * 0.27, a = i * 2.4; b.add(ball(0.075, 6), 0xfff8ea, 'matte', [Math.cos(a) * 0.7 * Math.sin(t * 1.57), 0.97 + 0.51 * Math.cos(t * 1.57), Math.sin(a) * 0.7 * Math.sin(t * 1.57)], [0, 0, 0], [1, 0.6, 1]); }
-      b.add(lathe([[0.09, 0], [0.06, 0.4]], 10), 0xf5ecd8, 'matte', [0.45, 0, 0.2]); b.add(dome(0.25, 10), 0xdb4436, 'matte', [0.45, 0.36, 0.2]); return b;
-    },
-    clover() {
-      const b = new Batch(), heart = new T.Shape(); heart.moveTo(0, 0); heart.bezierCurveTo(0.06, 0.1, 0.17, 0.14, 0.17, 0.25); heart.bezierCurveTo(0.17, 0.35, 0.05, 0.36, 0, 0.29); heart.bezierCurveTo(-0.05, 0.36, -0.17, 0.35, -0.17, 0.25); heart.bezierCurveTo(-0.17, 0.14, -0.06, 0.1, 0, 0);
-      const leaf = new T.ExtrudeGeometry(heart, { depth: 0.012, bevelEnabled: false, curveSegments: 3 }); leaf.rotateX(-PI / 2); leaf.rotateY(-PI / 2); const mark = petal(0.3, 0.3, 0, 0.5).translate(0.03, 0.0, 0);
-      for (const [x, z, h] of [[0, 0, 0.8], [0.42, 0.2, 0.55], [-0.3, 0.38, 0.62], [0.1, -0.44, 0.5], [-0.42, -0.2, 0.44]]) { b.add(tube([[x * 0.3, 0, z * 0.3], [x * 0.8, h * 0.6, z * 0.8], [x, h, z]], 0.018, 6), 0x5a9440); for (let i = 0; i < 3; i++) { const t = [0, (i / 3) * PI * 2 + x * 5, 0.16]; b.add(leaf, i ? 0x4f9b3e : 0x458b35, 'matte', [x, h, z], t); b.add(mark, 0x9cc886, 'matte', [x, h, z], t); } }
-      b.add(tube([[0, 0, 0.1], [0.1, 0.6, 0.2], [0.14, 1.0, 0.24]], 0.02, 6), 0x5a9440); for (let i = 0; i < 34; i++) { const y = 1 - (i / 33) * 1.6, q = Math.sqrt(Math.max(0, 1 - y * y)), a = i * 2.4; b.add(new T.ConeGeometry(0.035, 0.14, 4), i > 24 ? 0xd9a0b8 : 0xf7eef2, 'matte', [0.14 + Math.cos(a) * q * 0.12, 1.08 + y * 0.12, 0.24 + Math.sin(a) * q * 0.12], [Math.sin(a) * q * 1.4, 0, -Math.cos(a) * q * 1.4]); } return b;
-    },
-    reed() {
-      const b = new Batch(); for (let i = 0; i < 6; i++) { const a = i * 1.9, r = 0.12 + (i % 3) * 0.13, h = 1.6 + (i % 4) * 0.4, x = Math.cos(a) * r, z = Math.sin(a) * r; b.add(new T.ConeGeometry(0.05, h, 4), shade(0x4b7d33, 0xa3bd5c), 'matte', [x, h / 2, z], [Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12]); if (i % 3 === 0) b.add(new T.CapsuleGeometry(0.08, 0.4, 4, 10), 0x6b4326, 'matte', [x * 1.4, h + 0.1, z * 1.4]); } return b;
-    },
-    pebble() { const g = new T.SphereGeometry(0.55, 16, 10), p = g.attributes.position, r = PuddleWorld.noise; for (let i = 0; i < p.count; i++) { const s = 0.8 + r(p.getX(i) * 2.4 + 9, p.getY(i) * 2.4 + p.getZ(i) * 2 + 9) * 0.42; p.setXYZ(i, p.getX(i) * s, p.getY(i) * s * 0.66, p.getZ(i) * s * 0.85); } g.computeVertexNormals(); const n = PuddleWorld.noise; return new Batch().add(g, (c, x, y, z, t) => { c.set(0x6d685f).lerp(new T.Color(0xbdb7ab), t * 0.75 + n(x * 9 + 20, z * 9 + y * 7 + 20) * 0.35); if (Math.abs(x * 0.8 + y * 1.3 - 0.2) < 0.045) c.lerp(new T.Color(0xe9e4d8), 0.8); if (t < 0.35 && n(x * 4 + 50, z * 4 + 50) > 0.5) c.lerp(new T.Color(0x5e8f35), 0.6); }, 'matte', [0, 0.18, 0]); },
-    twig() { const b = new Batch(); b.add(tube([[-1.5, 0.12, 0], [-0.4, 0.17, 0.12], [0.5, 0.15, -0.05], [1.6, 0.2, 0.1]], 0.12, 16), 0x6b4c33); b.add(tube([[0.2, 0.15, 0], [0.6, 0.35, 0.4], [0.9, 0.65, 0.6]], 0.06, 8), 0x7a583c); b.add(ball(0.3, 8), 0x6fae45, 'matte', [0.95, 0.72, 0.7], [0.4, 0.6, 0.4], [1, 0.1, 0.5]); return b; },
-    pinecone() {
-      const b = new Batch(); b.add(ball(0.4, 14), 0x4a2f1c, 'matte', [0, 0.68, 0], [0, 0, 0], [0.8, 1.6, 0.8]);
-      for (let i = 0; i < 84; i++) { const t = i / 84, a = i * 2.4, r = 0.1 + 0.31 * Math.sin((0.16 + t * 0.8) * PI); b.add(petal(0.25 * (1 - t * 0.35), 0.3 * (1 - t * 0.4), -0.25, 0.8), shade(0x64401f, i % 3 ? 0xa5763f : 0xb98a50), 'matte', [Math.cos(a) * r * 0.75, 0.12 + t * 1.18, -Math.sin(a) * r * 0.75], [0, a, 0.25 + t * 0.95]); } return b;
-    },
+    snag(far) { const b = new Batch(), r = rng(52), H = 4.6, c = bark(0x7a7368, 0x9d968a); b.add(tube([[0, 0, 0], [0.1, H * 0.4, 0], [0.02, H, 0.1]], 0.1, far ? 3 : 10), c); b.add(new T.ConeGeometry(0.22, 0.5, 7), c, 'matte', [0, 0.2, 0]); if (!far) for (let i = 0; i < 13; i++) { const a = i * 2.4, y = 1.2 + (i / 13) * (H - 1.4), L = 0.9 - (i / 13) * 0.55 + r() * 0.25; b.add(stick([[0.04, y, 0], [Math.cos(a) * L * 0.6, y + 0.1, Math.sin(a) * L * 0.6], [Math.cos(a + 0.2) * L, y - 0.08 + r() * 0.2, Math.sin(a + 0.2) * L]], 0.024, 4), c); } return b.geometry('matte'); },
   };
-
-  function ladybird() {
-    const b = new Batch(); b.add(dome(0.3, 18), 0xd8261c, 'paint', [0, 0.06, 0], [0, 0, 0], [0.9, 0.8, 1.1]); b.add(dome(0.16, 12), 0x1a1a1d, 'paint', [0, 0.06, 0.32]); b.add(box(0.015, 0.02, 0.5, 0.004), 0x1a1a1d, 'matte', [0, 0.297, 0]);
-    for (const [x, z] of [[0.13, 0.12], [-0.13, 0.12], [0.16, -0.1], [-0.16, -0.1]]) b.add(ball(0.055, 8), 0x1a1a1d, 'paint', [x, 0.25, z], [0, 0, 0], [1, 0.4, 1]); for (const x of [-1, 1]) for (const z of [-0.15, 0.03, 0.2]) b.add(box(0.2, 0.025, 0.03, 0.005), 0x1a1a1d, 'matte', [x * 0.3, 0.05, z], [0, 0, x * -0.3]);
-    return b.build();
-  }
+  const plants = {
+    stump() { const b = new Batch(), c = bark(0x4c392b, 0x6e5642); b.add(turned([[0.42, -0.1], [0.3, 0.08], [0.25, 0.3], [0.24, 0.52]], 13), c); b.add(cyl(0.235, 0.235, 0.01, 13), 0xb5905e, 'matte', [0, 0.52, 0], [0.06, 0, 0]); for (const q of [0.08, 0.15]) b.add(ring(q, 0.006, 13), 0x8d6c43, 'matte', [0, 0.527, 0], [PI / 2 + 0.06, 0, 0]); for (let i = 0; i < 5; i++) b.add(new T.ConeGeometry(0.1, 0.55, 5), c, 'matte', [Math.cos(i * 1.26) * 0.33, 0.03, Math.sin(i * 1.26) * 0.33], [0, -i * 1.26, 1.9]); b.add(ball(0.16, 8), 0x55702f, 'matte', [0.18, 0.3, 0.1], [0, 0, 0], [0.8, 1, 0.8]); return b; },
+    log() { const b = new Batch(), c = bark(0x4c392b, 0x705a45); b.add(cyl(0.2, 0.25, 3.4, 11), c, 'matte', [0, 0.2, 0], [0, 0.0, PI / 2 + 0.03]); b.add(cyl(0.19, 0.19, 0.01, 11), 0xa98455, 'matte', [-1.7, 0.25, 0], [0, 0, PI / 2]); for (const [x, a] of [[0.6, 0.7], [-0.4, -0.9], [1.2, 0.2]]) b.add(cyl(0.03, 0.05, 0.6, 6), c, 'matte', [x, 0.48, a * 0.25], [a, 0, 0.2]); for (const x of [-0.9, 0.1, 0.9]) b.add(ball(0.3, 9), 0x5d7a34, 'matte', [x, 0.32, 0.02], [0, 0, 0], [1.4, 0.42, 0.7]); return b; },
+    boulder() { const g = new T.IcosahedronGeometry(0.9, 4), p = g.attributes.position, n = PuddleWorld.noise, v = new T.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const u = v.clone().normalize(), big = n(u.x * 1.6 + 7, u.y * 1.6 + u.z * 1.6 + 7), f = Math.min(1, 0.72 + big * 0.5), s = Math.min(f, 0.86 + n(u.x * 3 + 19, u.z * 3 + u.y * 2 + 19) * 0.16) + (n(u.x * 9 + 40, u.z * 9 + u.y * 9 + 40) - 0.5) * 0.05; p.setXYZ(i, u.x * s, u.y * s * 0.78, u.z * s * 0.88); } g.computeVertexNormals(); smoothNormals(g); return new Batch().add(g, (c, x, y, z) => { const k = n(x * 5 + 60, z * 5 + y * 4 + 60); c.set(0x66635d).lerp(new T.Color(0x9c978c), k); if (y > 0.35 && n(x * 2.4 + 90, z * 2.4 + 90) > 0.5) c.lerp(new T.Color(0x5c6b38), 0.7); if (y < 0.1) c.multiplyScalar(0.75); }, 'matte', [0, 0.35, 0]); },
+    bush() { const b = new Batch(), r = rng(61); for (let i = 0; i < 26; i++) { const a = i * 2.4, k = i / 26, d = 0.5 * Math.sqrt(k); for (let j = 0; j < 3; j++) b.add(spray(0.34 + r() * 0.2, 0.2, -0.12 + r() * 0.3, 0.05), [0x4b5f2b, 0x5d6f31, 0x3f5228, 0x74743a][Math.floor(r() * 4)], 'matte', [Math.cos(a) * d, 0.18 + (1 - k) * 0.5 + r() * 0.16, Math.sin(a) * d], [0, a + (r() - 0.5) * 2.4, 0.25 + r() * 0.5]); } for (let i = 0; i < 6; i++) b.add(cyl(0.01, 0.015, 0.6, 4), 0x4a3a2a, 'matte', [Math.cos(i) * 0.12, 0.25, Math.sin(i) * 0.12], [Math.sin(i) * 0.5, 0, -Math.cos(i) * 0.5]); return b; },
+    straw() { const b = new Batch(), r = rng(71); for (let i = 0; i < 13; i++) { const a = i * 2.4, h = 0.32 + r() * 0.3, d = r() * 0.08, l = 0.12 + r() * 0.2, w = 0.012; const P = [[Math.cos(a) * d, 0, Math.sin(a) * d], [Math.cos(a) * (d + l * 0.35), h * 0.65, Math.sin(a) * (d + l * 0.35)], [Math.cos(a) * (d + l), h, Math.sin(a) * (d + l)]], sx = -Math.sin(a) * w, sz = Math.cos(a) * w, g = new T.BufferGeometry(), t = []; for (const [p, s] of [[0, -1], [0, 1], [1, 0.8], [0, -1], [1, 0.8], [1, -0.8], [1, -0.8], [1, 0.8], [2, 0]]) t.push(P[p][0] + sx * s, P[p][1], P[p][2] + sz * s); g.setAttribute('position', new T.Float32BufferAttribute(t, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(t.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); b.add(g, shade(0x6d6a35, [0xb7a45c, 0xa59a55, 0xc7b46e][i % 3])); } return b; },
+    fern() { const b = new Batch(), r = rng(81); for (let f = 0; f < 8; f++) { const a = f * 0.8 + r() * 0.3, L = 1.15 + r() * 0.35; let y = 0.05, d = 0.05; for (let i = 0; i < 4; i++) { const len = L * 0.42 * (1 - i * 0.12), rise = 0.42 - i * 0.24; b.add(spray(len, 0.5 * (1 - i * 0.2), 0.03, 0.02), [0x3f5a2a, 0x4d6a30, 0x5a7437][(f + i) % 3], 'matte', [Math.cos(a) * d, y, -Math.sin(a) * d], [0, a, rise]); d += len * Math.cos(rise) * 0.72; y += len * Math.sin(rise) * 0.72; } } return b; },
+    reed() {
+      const b = new Batch(); for (let i = 0; i < 6; i++) { const a = i * 1.9, r = 0.12 + (i % 3) * 0.13, h = 1.6 + (i % 4) * 0.4, x = Math.cos(a) * r, z = Math.sin(a) * r; b.add(new T.ConeGeometry(0.05, h, 4), shade(0x4b7d33, 0xa3bd5c), 'matte', [x, h / 2, z], [Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12]); if (i % 3 === 0) b.add(new T.CapsuleGeometry(0.08, 0.4, 2, 5), 0x6b4326, 'matte', [x * 1.4, h + 0.1, z * 1.4]); } return b;
+    },
+pebble() { const g = new T.IcosahedronGeometry(0.55, 1), p = g.attributes.position, n = PuddleWorld.noise; for (let i = 0; i < p.count; i++) { const k = 0.8 + n(p.getX(i) * 2.4 + 9, p.getY(i) * 2.4 + p.getZ(i) * 2 + 9) * 0.42; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.66, p.getZ(i) * k * 0.85); } g.computeVertexNormals(); smoothNormals(g); return new Batch().add(g, (c, x, y, z, t) => { c.set(0x5d5a53).lerp(new T.Color(0x98938a), t * 0.6 + n(x * 9 + 20, z * 9 + y * 7 + 20) * 0.4); }, 'matte', [0, 0.18, 0]); },
+  };
+  function smoothNormals(g) { const p = g.attributes.position, n = g.attributes.normal, m = new Map(), key = i => p.getX(i).toFixed(3) + p.getY(i).toFixed(3) + p.getZ(i).toFixed(3); for (let i = 0; i < p.count; i++) { const k = key(i), v = m.get(k) || [0, 0, 0]; v[0] += n.getX(i); v[1] += n.getY(i); v[2] += n.getZ(i); m.set(k, v); } for (let i = 0; i < p.count; i++) { const v = m.get(key(i)), L = Math.hypot(...v) || 1; n.setXYZ(i, v[0] / L, v[1] / L, v[2] / L); } }
 
   // A tuft of short lawn: a few bent blades, dark at the root.
   function tuftGeometry() {
-    const pos = [], col = [], nor = [], r = rng(12), A = new T.Color(0x3a6b22), B = new T.Color(0x9ccb4e);
+    const pos = [], col = [], nor = [], r = rng(12), A = new T.Color(0x39491f), B = new T.Color(0x7f8a45);
     for (let i = 0; i < 6; i++) {
-      const a = r() * 6.28, d = r() * 0.24, h = 0.2 + r() * 0.26, w = 0.045 + r() * 0.02, bx = Math.cos(a) * d, bz = Math.sin(a) * d, lx = Math.cos(a) * h * 0.45, lz = Math.sin(a) * h * 0.45, px = -Math.sin(a) * w, pz = Math.cos(a) * w;
+      const a = r() * 6.28, d = r() * 0.24, h = 0.14 + r() * 0.2, w = 0.02 + r() * 0.012, bx = Math.cos(a) * d, bz = Math.sin(a) * d, lx = Math.cos(a) * h * 0.45, lz = Math.sin(a) * h * 0.45, px = -Math.sin(a) * w, pz = Math.cos(a) * w;
       const L = [bx - px, 0, bz - pz], R = [bx + px, 0, bz + pz], ML = [bx - px * 0.8 + lx * 0.3, h * 0.55, bz - pz * 0.8 + lz * 0.3], MR = [bx + px * 0.8 + lx * 0.3, h * 0.55, bz + pz * 0.8 + lz * 0.3], t = [bx + lx, h, bz + lz];
       for (const [v, k] of [[L, 0], [R, 0], [MR, 0.55], [L, 0], [MR, 0.55], [ML, 0.55], [ML, 0.55], [MR, 0.55], [t, 1]]) { pos.push(...v); const c = A.clone().lerp(B, k); col.push(c.r, c.g, c.b); nor.push(0, 1, 0); }
     }
@@ -586,5 +398,5 @@
     return g;
   }
 
-  globalThis.HaulModels = { finishes, Batch, carModel, wheelModel, SLOTS, THINGS, thing, houses, shelfModel, pumpModel, shelfSlot, plants, ladybird, tuftGeometry };
+  globalThis.HaulModels = { finishes, Batch, truckModel, cabModel, CAB, DECK, FREIGHT, freight, PLACES, houses, pumpModel, trees, plants, tuftGeometry };
 }
