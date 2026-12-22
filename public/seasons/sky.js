@@ -21,6 +21,7 @@ vec2 nz(vec3 p){return texture(uN,p).rg;}
 // How near the end of a squall line: 0 along its middle, 1 at the tip.
 float tip(float z){float L=uLine*30.;return uLine*smoothstep(L*.42,L+1.5,abs(z+uLine*3.*sin(uSeed)));}
 // The front swept into a bow, its ends hooked back like bookends, with outflow surges along it.
+float deep(float E){return uLine*7.*(1.-.65*E);}
 float front(float z,float E){return uLine*((1.-z*z*.0032)*1.5-E*E*(z<0.?4.2:2.6)+.75*sin(z*.41+uSeed)+.4*sin(z*.97+uSeed*2.3));}
 // Signed depth (km) inside the storm. Structure first (towers, plates, anvil), noise second.
 float gB; // billow value at the last sample: creases sit in shade
@@ -33,7 +34,9 @@ float storm(vec3 p,float det){
   float H=uH-uLine*(uH-BASE)*(.24*(.5+.5*sin(q.z*.62+uSeed)*sin(q.z*.23+1.))+E*(.3+.42*(1.-cell)+.22*E));
   float y=q.y-BASE,h=clamp(y/max(H-BASE,.1),0.,1.);
   float ax=uTilt*y*.42+uLine*sin(q.z*.3+uSeed)*1.1+bow;
-  vec2 v=vec2(q.x-ax,zc);
+  float dx=q.x-ax,D=deep(E),bk=clamp(-dx/max(D+2.,.1),0.,1.);
+  H-=uLine*(H-BASE)*(.3*bk+.12*bk*sin(q.x*.9+q.z*.5+uSeed));
+  vec2 v=vec2(dx<0.?min(0.,dx+D):dx,zc);
   float ang=atan(q.z,q.x-ax);
   float lam=uTwist*smoothstep(8.2,4.6,q.y);               // laminar, rotating lower storm
   // Profile: a cauliflower column, or a flared bell with stacked plates once it rotates.
@@ -65,7 +68,7 @@ float storm(vec3 p,float det){
     float c=cos(uSpin),s=sin(uSpin);vec2 u=mix(q.xz,mat2(c,-s,s,c)*vec2(q.x-ax,q.z),uTwist);
     vec3 np=vec3(u.x,q.y-uRise,u.y)*.088+uSeed*.137;
     float b=nz(np).r;gB=b;b-=.5;
-    if(det>.5){float n1=nz(np*2.9+.3).r;b+=(n1-.5)*.46;gB=gB*.6+n1*.4;if(det>1.5&&abs(f)<1.6){float n2=nz(np*7.7+.6).r;b+=(n2-.5)*.2;gB+=(n2-.5)*.3;}}
+    if(det>.5){float n1=nz(np*2.9+.3).r;b+=(n1-.5)*.46;gB=gB*.6+n1*.4;if(det>1.5&&abs(f)<1.6){float n2=nz(np*7.7+.6).r;b+=(n2-.5)*.3*(1.-.7*E);gB+=(n2-.5)*.45;}}
     float up=smoothstep(-.1,1.5,y);
     if(uTwist>.05){float rr=length(vec2(q.x-uWallX,q.z-.8)),sp=sin(atan(q.z-.8,q.x-uWallX)*2.+rr*1.25+uSpin*1.2+b*2.5),un=uTwist*uBody*(1.-up)*exp(-rr*rr*.02);f+=sp*.2*un;gB=mix(gB,.5+.5*sp,un*.75);}
     f+=b*mix(mix(2.5,3.1,smoothstep(4.,9.,q.y)),.5,lam)*up*uBody;
@@ -79,7 +82,7 @@ float storm(vec3 p,float det){
     float wob=nz(vec3(q.x*.012,.2,q.z*.012)+uSeed*.21).g-.5;
     float e=length(vec2(u/(u>0.?uFwd*mix(1.12,1.45,uTwist):uBack*mix(1.1,1.5,uTwist)),zc/(rz*mix(1.,1.25,uTwist))))+wob*.5;
     if(e<1.5){
-      float th=mix(1.15,2.,uTwist)*(1.-min(e*e,1.)*.72)+uLine*uTrail*.07*smoothstep(.5,-4.,u);
+      float th=mix(1.15,2.,uTwist)*(1.-min(e*e,1.)*.72)+uLine*uTrail*.2*smoothstep(1.,-5.,u);
       float yy=q.y-ya-.35*e*e;                            // the edge lifts and thins
       float g=smin(yy>0.?(th*.62-yy)*1.3:th+yy,(1.-e)*3.5,.45)-(1.-uAv)*mix(1.8,1.2,uTwist);
       vec2 n=nz(vec3(q.x*.03-uT*.0006,q.y*.1,q.z*.045)+uSeed*.21);
@@ -137,7 +140,7 @@ float rainD(vec3 p){
   float topy=BASE+.8+uErode*(uH-BASE)*.6;
   if(uRain<.004||p.y>topy)return 0.;
   vec3 q=p-uS;q.z+=uTwist*2.6;float L=uLine*30.,zc=q.z-clamp(q.z,-L,L),E=tip(q.z);if(E>.85)return 0.;
-  float x=q.x+(BASE-p.y)*uWind*.012,k=x-uRainX-front(q.z,E);
+  float x=q.x+(BASE-p.y)*uWind*.012,k=x-uRainX-front(q.z,E);if(k<0.)k=min(0.,k+deep(E)*1.1);
   float ft=1.+.45*uRain*smoothstep(.9,0.,p.y);float g=exp(-(k*k+zc*zc)/(uRainW*uRainW*ft));
   float tr=uTrail>.1?smoothstep(-uTrail-2.,-uTrail+4.,x)*smoothstep(uRainX+1.,uRainX-3.,x)*exp(-zc*zc/9.)*.4:0.;
   float v=nz(vec3(x*.16,uT*.004,q.z*.16)).g;
@@ -178,13 +181,13 @@ void main(){
   if(uFair>.01&&rd.y>.02){
     float t=(2.6-uRo.y)/rd.y;vec3 p=uRo+rd*t;
     vec3 c=vec3(p.x*.045+uT*.0012,.4,p.z*.045);
-    float d=nz(c).g*.75+nz(c*3.1).r*.35,d2=nz(c+uSun*.03).g*.75+nz(c*3.1+uSun*.06).r*.35;
-    float a=smoothstep(.72-uFair*.42,.92-uFair*.36,d)*smoothstep(.02,.16,rd.y);
+    float f1=nz(c*3.1).r*.35+nz(c*8.3).r*.17+nz(c*21.).r*.08-.1,d=nz(c).g*.75+f1,d2=nz(c+uSun*.03).g*.75+nz(c*3.1+uSun*.06).r*.35+nz(c*8.3+uSun*.1).r*.17-.06;
+    float a=smoothstep(.75-uFair*.42,.86-uFair*.38,d)*smoothstep(.02,.16,rd.y);
     col=mix(col,mix(uAmb*.82,uSunC+uAmb*.18,clamp(.7-(d2-d)*4.-uFair*.35*(d-.4),0.,1.)),a*.9);
   }
   if(uBody+uAv+uRain>.006){
     // Clip the ray to the storm's box
-    float ex=max(max(uFwd,uBack)*mix(1.45,1.95,uTwist)+uTilt*6.,uTrail+3.)+5.,ez=(uFwd+uBack)*mix(.62,.86,uTwist)+uLine*30.+4.+uTwist*4.;
+    float ex=max(max(uFwd,uBack)*mix(1.45,1.95,uTwist)+uTilt*6.,uTrail+3.)+5.+uLine*5.,ez=(uFwd+uBack)*mix(.62,.86,uTwist)+uLine*30.+4.+uTwist*4.;
     vec3 b0=vec3(uS.x-ex,0.,uS.z-ez),b1=vec3(uS.x+ex,uH+1.8,uS.z+ez);
     vec3 ir=1./(rd+vec3(1e-5)),a0=(b0-uRo)*ir,a1=(b1-uRo)*ir,mn=min(a0,a1),mx=max(a0,a1);
     float t0=max(max(mn.x,mn.y),max(mn.z,0.)),t1=min(min(mx.x,mx.y),min(mx.z,tg));
@@ -214,7 +217,7 @@ void main(){
         if(t>t1||tr<.04)break;
         vec3 p=uRo+rd*t;
         if(t>tf){ac+=tr*fa*fc;tr*=1.-fa;tf=1e5;}
-        float f=storm(p,t<26.?2.:1.),ds=max(-f*.7,.2+t*.0065);
+        float f=storm(p,t<48.?2.:1.),ds=max(-f*.7,.2+t*.0065);
         float g=p.y<BASE+1.+uShelf*1.8?low(p,true):-3.;vec4 lw=gL;
         // Just crossed into cloud: step back to the surface, so its edge is crisp and free of grain
         float m=max(f,g);
@@ -299,21 +302,29 @@ export class Sky {
     const quad = m => { const s = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; s.add(q); return s; };
     const o = { vertexShader: VS, depthTest: false, depthWrite: false, toneMapped: false };
     this.s1 = quad(new THREE.ShaderMaterial({ ...o, uniforms: u, fragmentShader: FS }));
-    // Frames are rendered small with shifting samples, then gathered into a sharper history that
+    // Frames are rendered small with shifting samples, then gathered into a history three times as fine that
     // is turned with the camera, so the cloud detail builds up over a few frames.
     this.a = { t: { value: null }, h: { value: null }, uk: { value: 1 }, uD: { value: 20 }, uPx: { value: new THREE.Vector2() }, uTan: u.uTan, uRo: u.uRo, uF: u.uF, uR: u.uR, uU: u.uU, pRo: { value: V3() }, pF: { value: V3() }, pR: { value: V3() }, pU: { value: V3() }, uSub: u.uSub };
     this.s3 = quad(new THREE.ShaderMaterial({ ...o, uniforms: this.a, fragmentShader: `precision highp float;varying vec2 vUv;uniform sampler2D t,h;uniform float uk,uD;uniform vec2 uTan,uPx,uSub;uniform vec3 uRo,uF,uR,uU,pRo,pF,pR,pU;
+vec3 past(vec2 q){ // Catmull-Rom: turning the camera must not soften the history
+ vec2 N=vec2(textureSize(h,0)),x=q*N,c=floor(x-.5)+.5,f=x-c;if(max(abs(f.x-step(.5,f.x)),abs(f.y-step(.5,f.y)))<.004)return texture2D(h,q).rgb;
+ vec2 a=f*(-.5+f*(1.-.5*f)),b=1.+f*f*(-2.5+1.5*f),d=f*(.5+f*(2.-1.5*f)),e=f*f*(-.5+.5*f),m=b+d,o=(c+d/m)/N,l=(c-1.)/N,r=(c+2.)/N;
+ vec4 k=vec4(texture2D(h,vec2(o.x,l.y)).rgb,1.)*m.x*a.y+vec4(texture2D(h,vec2(l.x,o.y)).rgb,1.)*a.x*m.y+vec4(texture2D(h,o).rgb,1.)*m.x*m.y+vec4(texture2D(h,vec2(r.x,o.y)).rgb,1.)*e.x*m.y+vec4(texture2D(h,vec2(o.x,r.y)).rgb,1.)*m.x*e.y;return k.rgb/k.a;}
 void main(){vec2 s=vUv*2.-1.;vec3 rd=normalize(uF+uR*s.x*uTan.x+uU*s.y*uTan.y),d=uRo+rd*uD-pRo;float z=dot(d,pF);vec2 q=vec2(dot(d,pR)/uTan.x,dot(d,pU)/uTan.y)/z*.5+.5;
-vec2 c=vUv-uSub*.5;vec3 n=texture2D(t,c).rgb,lo=n,hi=n;for(int i=0;i<4;i++){vec2 o=i==0?vec2(1.,0.):i==1?vec2(-1.,0.):i==2?vec2(0.,1.):vec2(0.,-1.);vec3 v=texture2D(t,c+o*uPx*1.3).rgb;lo=min(lo,v);hi=max(hi,v);}
-bool off=z<0.||q.x<0.||q.y<0.||q.x>1.||q.y>1.;vec3 p=clamp(texture2D(h,q).rgb,lo-.035,hi+.035);gl_FragColor=vec4(off?n:mix(p,n,uk),1.);}` }));
+// Each low-resolution sample lands on one spot of the fine grid; only the pixels near that spot take it.
+ivec2 L=textureSize(t,0);vec2 g=(vUv-uSub*.5)*vec2(L),o=fract(g)-.5;ivec2 i=ivec2(floor(g));vec3 n=texelFetch(t,clamp(i,ivec2(0),L-1),0).rgb,lo=n,hi=n;
+for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec3 v=texelFetch(t,clamp(i+ivec2(x,y),ivec2(0),L-1),0).rgb;lo=min(lo,v);hi=max(hi,v);}
+vec3 soft=texture2D(t,vUv-uSub*.5).rgb;bool off=z<0.||q.x<0.||q.y<0.||q.x>1.||q.y>1.;
+if(off||uk>=1.){gl_FragColor=vec4(soft,1.);return;}
+float w=exp(-dot(o,o)*9.);gl_FragColor=vec4(mix(clamp(past(q),lo-.03,hi+.03),mix(soft,n,w),max(uk,.3*w+.012)),1.);}` }));
     this.out = { t: { value: null } };
-    this.s2 = quad(new THREE.ShaderMaterial({ ...o, uniforms: this.out, fragmentShader: 'varying vec2 vUv;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,vUv);}' }));
+    this.s2 = quad(new THREE.ShaderMaterial({ ...o, uniforms: this.out, fragmentShader: 'varying vec2 vUv;uniform sampler2D t;void main(){vec2 p=1./vec2(textureSize(t,0));vec3 c=texture2D(t,vUv).rgb,b=(texture2D(t,vUv+vec2(p.x,0.)).rgb+texture2D(t,vUv-vec2(p.x,0.)).rgb+texture2D(t,vUv+vec2(0.,p.y)).rgb+texture2D(t,vUv-vec2(0.,p.y)).rgb)*.25;gl_FragColor=vec4(c+clamp((c-b)*.6,-.06,.06),1.);}' }));
     this.c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   }
   /** cam: a three camera whose position is overridden by ro (km). st: storm state or null. */
   draw(w, h, cam, ro, L, st, o) {
     const u = this.u, W = Math.max(8, Math.round(w * this.scale)), H = Math.max(8, Math.round(h * this.scale));
-    if (this.rt.width !== W || this.rt.height !== H) { this.rt.setSize(W, H); for (const t of this.h) t.setSize(Math.round(W * 1.7), Math.round(H * 1.7)); this.fresh = true; }
+    if (this.rt.width !== W || this.rt.height !== H) { this.rt.setSize(W, H); for (const t of this.h) t.setSize(Math.round(w * 1.5), Math.round(h * 1.5)); this.fresh = true; }
     const A = this.a, n = ++this.n; A.pRo.value.copy(u.uRo.value); A.pF.value.copy(u.uF.value); A.pR.value.copy(u.uR.value); A.pU.value.copy(u.uU.value);
     const halton = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = i / b | 0; } return r; };
     const p = st ? shape(st) : null, set = v => { for (const k in v) { const x = v[k], t = u[k].value; if (Array.isArray(x)) t.fromArray(x); else u[k].value = x; } };
@@ -327,7 +338,7 @@ bool off=z<0.||q.x<0.||q.y<0.||q.x>1.||q.y>1.;vec3 p=clamp(texture2D(h,q).rgb,lo
     });
     const r = this.r; r.setRenderTarget(this.rt); r.render(this.s1, this.c);
     const [src, dst] = n % 2 ? this.h : [this.h[1], this.h[0]], jump = Math.abs((o.flash || 0) - (this.fl || 0)); this.fl = o.flash || 0;
-    A.t.value = this.rt.texture; A.h.value = src.texture; A.uPx.value.set(1 / W, 1 / H); A.uk.value = this.fresh || o.cut ? 1 : clamp(.1 + jump * 4, 0, .8); A.uD.value = Math.max(4, Math.hypot(ro[0] - (o.x || 0), ro[2] - (o.z || 0))); this.fresh = false;
+    A.t.value = this.rt.texture; A.h.value = src.texture; A.uPx.value.set(1 / W, 1 / H); A.uk.value = this.fresh || o.cut ? 1 : clamp(jump * 4, 0, .8); A.uD.value = Math.max(4, Math.hypot(ro[0] - (o.x || 0), ro[2] - (o.z || 0))); this.fresh = false;
     r.setRenderTarget(dst); r.render(this.s3, this.c); this.out.t.value = dst.texture; r.setRenderTarget(null); r.render(this.s2, this.c);
   }
 }

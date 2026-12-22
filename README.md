@@ -160,8 +160,8 @@ and outlast the brightening Sun.
 
 ## Also here: Weather the year
 
-`public/seasons/` is a separate 3D landscape mobile game: survive the seasons by foraging, hunting,
-planting and mining while storms damage your buildings and power line piece by piece. It is plain JavaScript
+`public/seasons/` is a separate 3D landscape mobile game: start with nothing and survive the seasons
+by foraging, building, hunting, planting and mining while storms damage your buildings and power line piece by piece. It is plain JavaScript
 with no build step, served at `/seasons/index.html` (under the site's base path once deployed).
 
 - `storms.js`: each storm (summer pulse, squall, strong squall, supercell) is a set of

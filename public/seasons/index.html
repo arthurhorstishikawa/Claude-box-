@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Weather the year</title>
-<meta name="claude:search" content="A 3D landscape mobile survival game with a free camera. Forage, hunt, plant, mine and repair a homestead through four seasons while modelled storms (summer pulse, squall line, strong squall, supercell) are born, mature and die overhead and break buildings and power lines piece by piece. Walk a 3D block mine, run a generator, wind turbine and farm grid. Includes a storm lab to scrub each storm's life cycle. Low-poly homestead under a volumetric, animated sky.">
+<meta name="claude:search" content="A 3D landscape mobile survival game with a free camera. Start with nothing, then forage, build a homestead, hunt, plant and mine through four seasons while modelled storms (summer pulse, squall line, strong squall, supercell) are born, mature and die overhead and break buildings and power lines piece by piece. Walk a 3D block mine, run a generator, wind turbine and farm grid. Includes a storm lab to scrub each storm's life cycle. Low-poly homestead under a volumetric, animated sky.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@500;700;800&display=swap">
 <style>
@@ -36,6 +36,7 @@ b{font-weight:800}
 #life u{position:absolute;top:-.22em;width:.32em;height:.95em;margin-left:-.16em;background:#fff;border-radius:1em}
 #inv{position:absolute;left:.8em;top:6.1em;display:flex;flex-wrap:wrap;gap:.25em;max-width:19em;font-size:.84em}
 #inv span{background:var(--glass);border-radius:.6em;padding:.12em .5em;white-space:nowrap}
+#build{position:absolute;right:4.1em;top:6.4em;height:2.9em;padding:0 1em;border-radius:1.45em;background:#ffd23f;color:var(--ink);font-weight:700}
 #menuB{position:absolute;right:.7em;top:6.4em;width:2.9em;height:2.9em;border-radius:50%;background:var(--glass);display:grid;place-items:center}
 #toast{position:absolute;left:50%;top:5.6em;transform:translateX(-50%);display:grid;gap:.3em;justify-items:center;width:40%;text-align:center}
 #toast p{margin:0;background:var(--pane);border-radius:.7em;padding:.35em .8em;font-size:.92em;animation:in .25s}
@@ -121,6 +122,7 @@ h1{font-size:3.3em;text-shadow:0 .06em 0 rgba(10,25,32,.55)}h2{font-size:1.5em}
     </div>
     <div id="inv"></div>
     <button id="menuB" aria-label="Pause menu"><svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M8 5v14M16 5v14"/></svg></button>
+    <button id="build">Build</button>
     <div id="toast" aria-live="polite"></div>
     <div id="marks" aria-hidden="true"></div><i id="dot" hidden></i><div id="gain" aria-live="polite"></div>
     <div class="pad" id="rp">
@@ -130,7 +132,7 @@ h1{font-size:3.3em;text-shadow:0 .06em 0 rgba(10,25,32,.55)}h2{font-size:1.5em}
     </div>
   </div>
   <div id="title">
-    <div><h1>Weather the year</h1><p>Forage, hunt, plant and mine through four seasons. Watch the west: every storm is born, grows up and dies, and it will test your roof and your power line.</p></div>
+    <div><h1>Weather the year</h1><p>Start with nothing. Forage, build, hunt, plant and mine through four seasons. Watch the west: every storm is born, grows up and dies, and it will test your roof and your power line.</p></div>
     <div class="row"><button class="btn go" id="go">New homestead</button><button class="btn" id="cont" hidden>Continue</button><button class="btn" id="toLab">Storm lab</button><button class="btn" id="how">How to play</button></div>
   </div>
   <div id="lab" hidden>

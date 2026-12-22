@@ -18,6 +18,8 @@ export const EDGES = [['county', 'w1'], ['w1', 'w2'], ['w2', 'w3'], ['w3', 'w4']
 export const LOADS = { house: { name: 'House heater', kw: 2, at: I('house') }, freezer: { name: 'Freezer', kw: .5, at: I('gen') }, pump: { name: 'Field pump', kw: .8, at: I('field') }, mine: { name: 'Mine lights, drill, pump', kw: 1.7, at: I('mine') } };
 export const COUNTY = 3.5, GEN = 5, TURBINE = 3, FUEL = { coal: 60, wood: 18 }, TANK = 240;
 
+/** Only the county's own line, as far as the gate: everything past it is yours to build. */
+export function bareLine() { const p = newPower(); p.gen.none = true; p.pole.forEach((o, i) => { if (i > 4 && i < 12) { o.hp = 0; o.no = true; } }); p.wire.forEach((w, i) => { if (EDGES[i][1] > 4) { w.ok = false; w.no = true; } }); return p; }
 export const newPower = () => ({ pole: NODES.map(() => ({ hp: 1, mat: 0 })), wire: EDGES.map(() => ({ ok: true, arc: 0 })), ice: 0, gen: { on: false, fuel: 0 }, turb: 0, out: 0, off: {} });
 
 /** Kilowatts from the turbine: cubic in the wind, flat at rated speed, feathered in a gale. */
@@ -49,7 +51,7 @@ export function snap(p, e, live = 0) { const w = p.wire[e]; if (!w.ok) return fa
 export function stepPower(p, { wind, torn, rain }, temp, dt) {
   const ev = [], s = solve(p, wind), v = Math.abs(wind), down = (e) => { const [a, b] = EDGES[e]; if (snap(p, e, Math.max(s.node[a], s.node[b]))) ev.push({ wire: e }); };
   p.ice = clamp(p.ice + dt * (rain * smooth(-5, -2, temp) * smooth(2, .5, temp) * .012 - Math.max(0, temp - 1) * .004));
-  const pull = NODES.map(() => 0); EDGES.forEach((e, i) => { if (!p.wire[i].ok) for (const n of e) pull[n] += .1; });
+  const pull = NODES.map(() => 0); EDGES.forEach((e, i) => { if (!p.wire[i].ok && !p.wire[i].no) for (const n of e) pull[n] += .1; });
   // Hills and trees shelter some poles from the very worst gusts
   const gust = i => .6 * Math.min(v, 34 + 20 * ((i * 5 + 3) % 13) / 13) ** 2 * (1 + p.ice * .8), q = .6 * Math.min(v, 46) ** 2 * (1 + p.ice * .8);
   p.pole.forEach((o, i) => {

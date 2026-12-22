@@ -18,8 +18,8 @@ export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return 
 // line: how linear its forcing is. V: travel speed. wide: tower half width.
 const ENV = {
   pulse:     { W: 26, EL: 11,   shear: 4,  srh: 0,   fresh: 0,  line: 0, V: .05, wide: 3.1 },
-  squall:    { W: 30, EL: 11.5, shear: 15, srh: .05, fresh: 1,  line: 1, V: .27, wide: 3 },
-  strong:    { W: 39, EL: 13.2, shear: 21, srh: .15, fresh: 1,  line: 1, V: .36, wide: 3.5 },
+  squall:    { W: 30, EL: 13, shear: 15, srh: .05, fresh: 1,  line: 1, V: .27, wide: 3 },
+  strong:    { W: 39, EL: 14.4, shear: 21, srh: .15, fresh: 1,  line: 1, V: .36, wide: 3.5 },
   supercell: { W: 47, EL: 14.6, shear: 32, srh: 1,   fresh: 1,  line: 0, V: .23, wide: 4.6 },
 };
 const dead = e => ({ ...e, W: 4, fresh: 0, srh: 0 });

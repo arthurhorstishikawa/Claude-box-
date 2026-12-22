@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS module
 import { TYPES, feel, sample, simulate } from '../public/seasons/storms.js';
 // @ts-expect-error plain JS module
-import { DIRT, STONE, at, creep, integrity, limit, newBuilding, newMine, stress } from '../public/seasons/structure.js';
+import { DIRT, STONE, at, creep, integrity, limit, needs, newBuilding, newMine, newSite, stress } from '../public/seasons/structure.js';
 // @ts-expect-error plain JS module
-import { EDGES, LOADS, NODES, newPower, solve, stepPower } from '../public/seasons/power.js';
+import { bareLine, EDGES, LOADS, NODES, newPower, solve, stepPower } from '../public/seasons/power.js';
 
 const types = Object.keys(TYPES);
 const run = (type: string, cold = 0) => {
@@ -137,5 +137,22 @@ describe('power', () => {
     p.gen.on = true;
     blow(p, 0, 5);
     expect(p.gen.fuel).toBeLessThan(30);
+  });
+});
+
+describe('starting with nothing', () => {
+  it('has no building up, and a roof must wait for its supports', () => {
+    const b = newSite('house');
+    expect(integrity(b)).toBe(0);
+    expect(needs(b, 'wallL')).toBeNull();
+    expect(needs(b, 'roofL')).toEqual(['west wall', 'ridge post']);
+    b.parts.wallL.hp = b.parts.post.hp = 1;
+    expect(needs(b, 'roofL')).toBeNull();
+  });
+  it('has county power at the gate only, and calm weather breaks nothing unbuilt', () => {
+    const p = bareLine(), s = solve(p, 3);
+    expect(s.node[4]).toBeGreaterThan(0.9);
+    expect(Math.max(...s.node.slice(5))).toBe(0);
+    for (let i = 0; i < 200; i++) expect(stepPower(p, { wind: 4, torn: 0, rain: 0 }, 12, 0.1)).toEqual([]);
   });
 });

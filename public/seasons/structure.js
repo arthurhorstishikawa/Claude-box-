@@ -38,6 +38,10 @@ export const PLANS = {
 };
 
 export const newBuilding = kind => ({ kind, parts: Object.fromEntries(PLANS[kind].pieces.map(p => [p.id, { hp: 1, mat: 0 }])) });
+/** A building site: nothing standing yet. */
+export const newSite = kind => { const b = newBuilding(kind); for (const k in b.parts) b.parts[k].hp = 0; return b; };
+/** What must stand before this piece can go up. */
+export const needs = (b, id) => { const on = PLANS[b.kind].pieces.find(p => p.id === id).on; return on.some(k => b.parts[k].hp <= 0) ? on.filter(k => b.parts[k].hp <= 0).map(k => PLANS[b.kind].pieces.find(p => p.id === k).name.toLowerCase()) : null; };
 export const integrity = b => { const v = Object.values(b.parts); return v.reduce((a, p) => a + p.hp, 0) / v.length; };
 export const worst = b => Object.entries(b.parts).sort((a, c) => a[1].hp - c[1].hp)[0][0];
 
