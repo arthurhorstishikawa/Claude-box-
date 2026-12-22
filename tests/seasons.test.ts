@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS module
 import { TYPES, feel, sample, simulate } from '../public/seasons/storms.js';
 // @ts-expect-error plain JS module
-import { DIRT, MW, creep, integrity, newBuilding, newMine, span, stress } from '../public/seasons/structure.js';
+import { DIRT, STONE, at, creep, integrity, limit, newBuilding, newMine, stress } from '../public/seasons/structure.js';
+// @ts-expect-error plain JS module
+import { EDGES, LOADS, NODES, newPower, solve, stepPower } from '../public/seasons/power.js';
 
 const types = Object.keys(TYPES);
 const run = (type: string, cold = 0) => {
   const sim = simulate(type, { seed: 2, cold });
-  const at: any[] = [];
-  for (let t = 0; t <= sim.len; t += 0.25) at.push(sample(sim, t));
-  return { sim, at, max: (k: string) => Math.max(...at.map((s) => s[k])) };
+  const all: any[] = [];
+  for (let t = 0; t <= sim.len; t += 0.25) all.push(sample(sim, t));
+  return { sim, at: all, max: (k: string) => Math.max(...all.map((s) => s[k])) };
 };
 
 describe('seasons: storm life cycles', () => {
@@ -66,19 +68,74 @@ describe('seasons: structural damage', () => {
     expect(b.parts.chimney.hp).toBe(0);
     expect(b.parts.wallL.hp).toBe(1);
   });
-  it('caves in wide unpropped mine spans but not propped ones', () => {
-    const dig = (prop: boolean) => {
+  it('caves in wide unpropped mine rooms but not tunnels or propped rooms', () => {
+    const dig = (w: number, prop: boolean) => {
       const m = newMine(() => 0.6);
-      for (let c = 3; c < 10; c++) m.t[4 * MW + c] = 0;
-      if (prop) for (const c of [5, 8]) m.prop[4 * MW + c] = 1;
+      m.t.fill(STONE);
+      for (let c = 3; c < 10; c++) for (let d = 3; d < 3 + w; d++) m.t[at(c, 2, d)] = 0;
+      if (prop) for (const c of [3, 5, 7, 9]) m.prop[at(c, 2, 4)] = 1;
       let fell = 0;
-      for (let t = 0; t < 40; t += 0.1) fell += creep(m, 0.1).length;
-      return { m, fell };
+      for (let t = 0; t < 60; t += 0.1) fell += creep(m, 0.1).length;
+      return fell;
     };
-    expect(span(dig(true).m, 4, 4)).toBe(2);
-    expect(dig(true).fell).toBe(0);
-    const bad = dig(false);
-    expect(bad.fell).toBeGreaterThan(0);
-    expect(bad.m.t.slice(4 * MW + 3, 4 * MW + 10)).toContain(DIRT);
+    expect(dig(1, false)).toBeLessThanOrEqual(1);
+    expect(dig(3, true)).toBe(0);
+    expect(dig(4, false)).toBeGreaterThan(2);
+  });
+  it('gives soil roofs less span than rock', () => {
+    const m = newMine(() => 0.6);
+    const i = at(5, 2, 5);
+    m.t[at(5, 1, 5)] = DIRT;
+    const soil = limit(m, i);
+    m.t[at(5, 1, 5)] = STONE;
+    expect(soil).toBeLessThan(limit(m, i));
+  });
+});
+
+describe('power', () => {
+  const blow = (p: ReturnType<typeof newPower>, wind: number, secs: number) => {
+    for (let t = 0; t < secs; t += 0.1) stepPower(p, { wind, torn: 0, rain: 0 }, 10, 0.1);
+    return p;
+  };
+  it('carries county power to every load while the line stands', () => {
+    const s = solve(newPower(), 5);
+    for (const k of Object.keys(LOADS)) expect(s.on[k]).toBeGreaterThan(0.5);
+  });
+  it('blacks out only what lies beyond a break, and a generator picks that side up', () => {
+    const p = newPower();
+    p.wire[3].ok = false;
+    expect(solve(p, 5).on.house).toBe(0);
+    p.gen.fuel = 50;
+    p.gen.on = true;
+    expect(solve(p, 5).on.house).toBeGreaterThan(0.5);
+    p.wire[EDGES.findIndex(([, b]: number[]) => NODES[b].id === 'field')].ok = false;
+    const s = solve(p, 5);
+    expect(s.on.pump).toBe(0);
+    expect(s.on.mine).toBeGreaterThan(0.5);
+  });
+  it('drops lines in a gale, more if they are iced, fewer if the poles are braced', () => {
+    const down = (p: ReturnType<typeof newPower>) => p.wire.filter((w: any) => !w.ok).length;
+    expect(down(blow(newPower(), 20, 60))).toBe(0);
+    const plain = down(blow(newPower(), 46, 25));
+    expect(plain).toBeGreaterThan(0);
+    const iced = newPower();
+    iced.ice = 1;
+    expect(down(blow(iced, 34, 12))).toBeGreaterThan(down(blow(newPower(), 34, 12)));
+    const braced = newPower();
+    for (const q of braced.pole) q.mat = 1;
+    expect(down(blow(braced, 46, 25))).toBeLessThan(plain);
+  });
+  it('takes both spans down with a pole, and burns generator fuel only under way', () => {
+    const p = newPower();
+    p.pole[2].hp = 0;
+    const events = stepPower(p, { wind: 0, torn: 0, rain: 0 }, 10, 0.1);
+    expect(events.length).toBeGreaterThan(0);
+    expect(p.wire[1].ok || p.wire[2].ok).toBe(false);
+    p.gen.fuel = 30;
+    blow(p, 0, 5);
+    expect(p.gen.fuel).toBe(30);
+    p.gen.on = true;
+    blow(p, 0, 5);
+    expect(p.gen.fuel).toBeLessThan(30);
   });
 });

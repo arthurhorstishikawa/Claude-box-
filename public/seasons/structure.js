@@ -18,7 +18,8 @@ export const holds = m => Math.sqrt(MATS[m].cap * .75 / .6);
 const P = (id, name, kind, poly, on = [], side = 0) => ({ id, name, kind, poly, on, side });
 export const PLANS = {
   house: { name: 'House', half: 88, pieces: [
-    P('back', 'Back wall', 'wall', [[-76, 0], [76, 0], [76, -62], [-76, -62]]),
+    P('back', 'North wall', 'wall', [[8, 0], [74, 0], [74, -62], [8, -62]]),
+    P('front', 'Door wall', 'wall', [[-74, 0], [-8, 0], [-8, -62], [-74, -62]]),
     P('post', 'Ridge post', 'post', [[-5, 0], [5, 0], [5, -102], [-5, -102]]),
     P('wallL', 'West wall', 'wall', [[-88, 0], [-75, 0], [-75, -62], [-88, -62]], [], -1),
     P('wallR', 'East wall', 'wall', [[75, 0], [88, 0], [88, -62], [75, -62]], [], 1),
@@ -44,7 +45,7 @@ export const worst = b => Object.entries(b.parts).sort((a, c) => a[1].hp - c[1].
 export function cover(b) {
   const h = id => Math.min(1, (b.parts[id]?.hp ?? 0) * 1.6);
   const roof = b.kind === 'house' ? (h('roofL') + h('roofR')) / 2 : h('roof');
-  const walls = (h('wallL') + h('wallR') + h('back')) / 3;
+  const ids = ['wallL', 'wallR', 'back', 'front'].filter(id => b.parts[id]), walls = ids.reduce((a, id) => a + h(id), 0) / ids.length;
   return { rain: roof, wind: roof * .3 + walls * .7 };
 }
 
@@ -81,40 +82,54 @@ export function repairCost(part) {
   return c;
 }
 
-// ---- The mine: the same idea underground. Open rock needs something to rest on. ----
+// ---- The mine: the same idea underground, in three dimensions. A roof needs something to rest on. ----
 
-export const MW = 24, MH = 11;
+export const MW = 14, MD = 12, MH = 6; // blocks east, blocks south, levels down
 export const OPEN = 0, DIRT = 1, STONE = 2, COAL = 3, IRON = 4, ROCK = 5;
-export const HARD = [0, .45, .9, .8, 1.6, 1e9];
+export const HARD = [0, .4, .8, .7, 1.4, 1e9];
+export const DOOR = { c: 1, d: 6 };
+export const at = (c, r, d) => (r * MD + d) * MW + c;
+/** The block at a place; anything outside the claim is bedrock. */
+export const block = (m, c, r, d) => c < 0 || d < 0 || r < 0 || c >= MW || d >= MD || r >= MH ? ROCK : m.t[at(c, r, d)];
 
 export function newMine(rnd) {
   const t = [];
-  for (let r = 0; r < MH; r++) for (let c = 0; c < MW; c++) {
-    if (r === 0 || c === 0 || c === MW - 1 || r === MH - 1) { t.push(ROCK); continue; }
-    if (r === 1 && c <= 3) { t.push(OPEN); continue; }
-    const x = rnd(), deep = (r + c * .22) / 12;
-    t.push(x < .05 + deep * .17 ? IRON : x < .3 ? COAL : x < .72 ? STONE : DIRT);
-  }
+  for (let r = 0; r < MH; r++) for (let d = 0; d < MD; d++) for (let c = 0; c < MW; c++) t.push(c === 0 || d === 0 || c === MW - 1 || d === MD - 1 ? ROCK : rnd() < .62 ? STONE : DIRT);
+  const vein = (kind, r, wide, tall) => {
+    const x = 1 + rnd() * (MW - 2), z = 1 + rnd() * (MD - 2), a = rnd() * Math.PI, s = Math.sin(a), k = Math.cos(a);
+    for (let R = 0; R < MH; R++) for (let d = 1; d < MD - 1; d++) for (let c = 1; c < MW - 1; c++) {
+      const u = c - x, v = d - z; if (((u * k + v * s) / wide) ** 2 + ((v * k - u * s) / (wide * .5)) ** 2 + ((R - r) / tall) ** 2 < 1) t[at(c, R, d)] = kind;
+    }
+  };
+  // Coal lies in flat seams near the surface; iron runs in steep veins, richer with depth.
+  for (let i = 0; i < 10; i++) vein(COAL, i % 4, 2 + rnd() * 1.4, .6);
+  for (let i = 0; i < 9; i++) vein(IRON, .4 + i * .6, 1.3 + rnd() * .8, 1.3);
+  for (let c = 1; c < 4; c++) t[at(c, 0, DOOR.d)] = OPEN;
+  t[at(4, 0, DOOR.d - 1)] = COAL; t[at(3, 0, DOOR.d + 1)] = COAL;
   return { t, prop: t.map(() => 0), str: t.map(() => 0), water: 0 };
 }
-const solid = v => v !== OPEN;
 
-/** Unsupported roof span at an open tile: tiles without a prop between walls or props. */
-export function span(m, c, r) {
-  const i = r * MW + c;
-  if (solid(m.t[i]) || m.prop[i] || !solid(m.t[i - MW])) return 0;
-  let n = 1;
-  for (const d of [-1, 1]) for (let k = c + d; ; k += d) { const j = r * MW + k; if (solid(m.t[j]) || m.prop[j] || !solid(m.t[j - MW])) break; n++; }
-  return n;
+/** Roof span at an open block. A roof carries across its short side, and long tunnels add a little. */
+export function span(m, i) {
+  const c = i % MW, d = (i / MW | 0) % MD, r = i / (MW * MD) | 0;
+  const free = (C, D) => block(m, C, r, D) === OPEN && !m.prop[at(C, r, D)] && block(m, C, r - 1, D) !== OPEN;
+  if (!free(c, d)) return 0;
+  const run = (x, z) => { let n = 1; for (const s of [-1, 1]) for (let k = 1; k < 6 && free(c + x * k * s, d + z * k * s); k++) n++; return n; };
+  const a = run(1, 0), b = run(0, 1);
+  let near = 0; for (const [x, z, w] of [[1, 0, .9], [-1, 0, .9], [0, 1, .9], [0, -1, .9], [1, 1, .65], [1, -1, .65], [-1, 1, .65], [-1, -1, .65]]) if (m.prop[at(c + x, r, d + z)]) near += w;
+  return Math.min(a, b) - near + .3 * (Math.max(Math.min(a, b), Math.min(6, Math.max(a, b))) - Math.min(a, b));
 }
+/** The widest span this roof can stand: soil gives way sooner than rock. */
+export const limit = (m, i) => (i >= MW * MD && m.t[i - MW * MD] === DIRT ? 1.7 : 2.7);
 
-/** Rock creeps when a span is over three tiles; storms overhead soak and shake it. */
+/** Rock creeps when a span is too wide; storms overhead soak and shake it. */
 export function creep(m, dt, wet = 0) {
   const fell = [];
-  for (let r = 2; r < MH - 1; r++) for (let c = 1; c < MW - 1; c++) {
-    const i = r * MW + c, n = span(m, c, r);
-    if (n > 3) {
-      m.str[i] += dt * (n - 3) * .022 * (1 + wet * 1.5) * (1 + ((i * 7919) % 13) / 13);
+  for (let i = 0; i < m.t.length; i++) {
+    if (m.t[i] !== OPEN) { m.str[i] = 0; continue; }
+    const over = span(m, i) - limit(m, i);
+    if (over > 0) {
+      m.str[i] += dt * over * .02 * (1 + wet * 1.5) * (1 + ((i * 7919) % 13) / 13);
       if (m.str[i] >= 1) { m.t[i] = DIRT; m.str[i] = 0; fell.push(i); }
     } else m.str[i] = Math.max(0, m.str[i] - dt * .2);
   }

@@ -61,14 +61,14 @@ export function envAt(type, t, cold = 0) {
   return e;
 }
 
-const VARS = ['w', 'fuel', 'H', 'body', 'wide', 'q', 'rain', 'reach', 'down', 'pool', 'front', 'anvil', 'av', 'ice', 'line', 'meso', 'funnel', 'hail', 'volt', 'erode', 'rise', 'x'];
+const VARS = ['w', 'fuel', 'H', 'body', 'wide', 'q', 'rain', 'reach', 'down', 'pool', 'front', 'anvil', 'av', 'ice', 'line', 'meso', 'funnel', 'hail', 'volt', 'erode', 'rise', 'spin', 'x'];
 const DT = .05, REC = 5; // integrate at 20 Hz, record at 4 Hz
 export const BASE = 2.7;  // cloud base; heights below it are drawn stretched so rain shafts read
 
 /** Integrate one storm from first cumulus to last wisp. Returns a sampled trajectory. */
 export function simulate(type, { seed = 1, cold = 0, miss = 0 } = {}) {
   const T = TYPES[type], n = Math.ceil(T.len / DT);
-  const s = { w: 1, fuel: 1, H: BASE + .6, body: 0, wide: .7, q: 0, rain: 0, reach: 0, down: 0, pool: 0, front: 0, anvil: 0, av: 0, ice: 0, line: 0, meso: 0, funnel: 0, hail: 0, volt: 0, erode: 0, rise: 0, x: 0 };
+  const s = { w: 1, fuel: 1, H: BASE + .6, body: 0, wide: .7, q: 0, rain: 0, reach: 0, down: 0, pool: 0, front: 0, anvil: 0, av: 0, ice: 0, line: 0, meso: 0, funnel: 0, hail: 0, volt: 0, erode: 0, rise: 0, spin: 0, x: 0 };
   const frames = [];
   for (let i = 0; i <= n; i++) {
     const t = i * DT, e = envAt(type, t, cold);
@@ -112,6 +112,7 @@ export function simulate(type, { seed = 1, cold = 0, miss = 0 } = {}) {
     s.meso += DT * (e.srh * v * (1 - s.meso) * .075 - s.meso * .03);
     const touch = smooth(.48, .62, s.meso) * smooth(.3, .55, s.down) * smooth(8, 16, s.pool) * (1 - smooth(2.2, 2.75, s.front));
     s.funnel += DT * (touch - s.funnel) / 5;
+    s.spin += DT * s.meso * .3;
     s.volt += DT * (clamp((s.H - 5.5) / 9) ** 2 * up * clamp(s.q * .5) * (1 - .8 * cold) - s.volt) / 4;
     s.x += DT * e.V * (.25 + .75 * smooth(0, 22, t));
   }

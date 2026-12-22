@@ -160,15 +160,18 @@ and outlast the brightening Sun.
 
 ## Also here: Weather the year
 
-`public/seasons/` is a separate landscape mobile game: survive the seasons by foraging, hunting,
-planting and mining while storms damage your buildings piece by piece. It is plain JavaScript
+`public/seasons/` is a separate 3D landscape mobile game: survive the seasons by foraging, hunting,
+planting and mining while storms damage your buildings and power line piece by piece. It is plain JavaScript
 with no build step, served at `/seasons/index.html` (under the site's base path once deployed).
 
 - `storms.js`: each storm (summer pulse, squall, strong squall, supercell) is a set of
   differential equations integrated from first cumulus to last wisp; stages are read off the result.
 - `structure.js`: wind load, material strength and load sharing between building pieces, and
-  roof creep in the mine.
-- `sky.js` draws the storm state in one fragment shader; `art.js`, `audio.js` and `game.js` are the rest.
+  roof creep in the block mine.
+- `power.js`: the farm grid as islands of poles and wire sharing a county feed, a generator and a
+  wind turbine; wind, ice, trees and lightning bring spans down.
+- `sky.js` ray-marches the storm state as a cloud volume; `world.js` builds the 3D world and mine;
+  `game.js` and `audio.js` are the rest. `vendor/` holds an unmodified copy of three.js.
 
 ## Development
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Weather the year</title>
-<meta name="claude:search" content="A landscape mobile survival game. Forage, hunt, plant, mine and repair a homestead through four seasons while modelled storms (summer pulse, squall line, strong squall, supercell) are born, mature and die overhead and break buildings piece by piece. Includes a storm lab to scrub each storm's life cycle. Side-scrolling farm survival with a painted, animated sky.">
+<meta name="claude:search" content="A 3D landscape mobile survival game with a free camera. Forage, hunt, plant, mine and repair a homestead through four seasons while modelled storms (summer pulse, squall line, strong squall, supercell) are born, mature and die overhead and break buildings and power lines piece by piece. Walk a 3D block mine, run a generator, wind turbine and farm grid. Includes a storm lab to scrub each storm's life cycle. Low-poly homestead under a volumetric, animated sky.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@500;700;800&display=swap">
 <style>
@@ -28,7 +28,7 @@ b{font-weight:800}
 .m.low{color:var(--bad)}
 #date{text-align:center;line-height:1.25;white-space:nowrap}
 #date b{display:block;font-size:1.1em}
-#storm{width:15.4em;line-height:1.25}
+#storm{width:15.4em;line-height:1.25;text-align:left}
 #storm b{display:block}
 #life{display:flex;gap:2px;height:.5em;margin:.35em 0 .25em;position:relative}
 #life i{background:rgba(255,255,255,.22);border-radius:2px}
@@ -37,13 +37,25 @@ b{font-weight:800}
 #inv{position:absolute;left:.8em;top:6.1em;display:flex;flex-wrap:wrap;gap:.25em;max-width:19em;font-size:.84em}
 #inv span{background:var(--glass);border-radius:.6em;padding:.12em .5em;white-space:nowrap}
 #menuB{position:absolute;right:.7em;top:6.4em;width:2.9em;height:2.9em;border-radius:50%;background:var(--glass);display:grid;place-items:center}
-#toast{position:absolute;left:50%;top:5.6em;transform:translateX(-50%);display:grid;gap:.3em;justify-items:center;width:46%;text-align:center}
+#toast{position:absolute;left:50%;top:5.6em;transform:translateX(-50%);display:grid;gap:.3em;justify-items:center;width:40%;text-align:center}
 #toast p{margin:0;background:var(--pane);border-radius:.7em;padding:.35em .8em;font-size:.92em;animation:in .25s}
 #toast p.bad{background:#8e2a1e}
 @keyframes in{from{opacity:0;transform:translateY(-.4em)}}
 /* controls */
 .pad{position:absolute;bottom:.9em;display:flex;gap:.7em;align-items:flex-end}
-#lp{left:1em}#rp{right:1em}
+#rp{right:1em}
+#touch{position:absolute;inset:0;touch-action:none}
+#stick{position:absolute;left:4.5em;top:calc(100% - 4.3em);width:7.2em;height:7.2em;margin:-3.6em;border-radius:50%;background:rgba(16,32,40,.42);border:2px solid var(--line);display:grid;place-items:center}
+#stick i{width:3em;height:3em;border-radius:50%;background:rgba(244,247,245,.82);pointer-events:none}
+#stage:has(#hud[hidden]) #stick{display:none}
+#marks span{position:absolute;transform:translate(-50%,-100%);font-size:.86em;font-weight:700;background:var(--glass);border-radius:.6em;padding:.1em .55em}
+#gain{position:absolute;left:50%;top:52%;transform:translate(-50%,0);text-align:center}#gain p{margin:0;font-weight:800;text-shadow:0 1px 3px #0a151a,0 0 8px #0a151a;animation:up 1.3s forwards}
+@keyframes up{to{transform:translateY(-3em);opacity:0}}
+#dot{position:absolute;left:50%;top:50%;width:.5em;height:.5em;margin:-.25em;border-radius:50%;border:2px solid rgba(255,255,255,.8)}
+#inv .bad{background:#8e2a1e}
+#grid{width:100%;height:auto;max-height:8.2em;display:block;margin-top:.4em}#grid g{cursor:pointer;outline-offset:-2px}#grid text{fill:var(--text);font-size:11px;font-weight:700;text-anchor:middle}
+.sw{padding:.3em .8em;text-align:left;line-height:1.15}.sw small{display:block;font-size:.82em;font-weight:500}
+#nogl{position:absolute;inset:auto 0 45%;text-align:center}
 .k{width:4.3em;height:4.3em;border-radius:50%;background:var(--glass);border:2px solid var(--line);display:grid;place-items:center;font-weight:700;line-height:1.05;position:relative}
 .k.on,.k:active{background:rgba(255,210,63,.9);color:var(--ink)}
 .k svg{width:1.7em;height:1.7em;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
@@ -53,7 +65,6 @@ b{font-weight:800}
 #act.off{background:var(--glass);color:var(--dim);border-color:var(--line)}
 #act svg.ring{position:absolute;inset:-5px;width:calc(100% + 10px);height:calc(100% + 10px);transform:rotate(-90deg);stroke:#fff;stroke-width:4;pointer-events:none}
 .stack{display:grid;gap:.5em}
-.v{display:grid;gap:.4em}
 /* panels */
 .over{position:absolute;inset:0;display:grid;place-items:center;background:rgba(8,18,23,.55);padding:.6em}
 .panel{background:var(--pane);border-radius:1.1em;padding:.9em 1.1em;width:min(100%,46em);max-height:100%;overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
@@ -91,12 +102,13 @@ h1{font-size:3.3em;text-shadow:0 .06em 0 rgba(10,25,32,.55)}h2{font-size:1.5em}
 #t::-moz-range-thumb{width:1.1em;height:1.1em;border-radius:50%;background:#fff;border:3px solid var(--hot)}
 #seg{position:absolute;left:3.7em;right:0;top:50%;height:1.3em;transform:translateY(-50%);display:flex;gap:2px;font-size:.8em;left:4.6em}
 #seg i{background:rgba(255,255,255,.14);border-radius:.3em;font-style:normal;text-align:center;overflow:hidden;white-space:nowrap;line-height:1.6;color:var(--dim)}#seg i.on{background:rgba(255,210,63,.35);color:#fff}
-@media (prefers-reduced-motion:reduce){#toast p{animation:none}}
+@media (prefers-reduced-motion:reduce){#toast p,#gain p{animation-name:none}}
 </style>
 </head>
 <body>
 <main id="stage">
-  <canvas id="sky"></canvas><canvas id="fg" aria-label="Game view"></canvas>
+  <canvas id="view" aria-label="Game view"></canvas><p id="nogl" hidden>This game needs WebGL 2, which this browser has turned off.</p>
+  <div id="touch"><div id="stick"><i></i></div></div>
   <div id="hud" hidden>
     <div class="top">
       <div class="card" id="meters">
@@ -105,16 +117,12 @@ h1{font-size:3.3em;text-shadow:0 .06em 0 rgba(10,25,32,.55)}h2{font-size:1.5em}
         <div class="m" id="mW" style="--c:#ff9d4d"><span>Warmth</span><i></i></div>
       </div>
       <div class="card" id="date"><b></b><span></span></div>
-      <div class="card" id="storm"><b></b><div id="life"></div><span></span></div>
+      <button class="card" id="storm" aria-label="Storm: turn to face it"><b></b><div id="life"></div><span></span></button>
     </div>
     <div id="inv"></div>
     <button id="menuB" aria-label="Pause menu"><svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M8 5v14M16 5v14"/></svg></button>
     <div id="toast" aria-live="polite"></div>
-    <div class="pad" id="lp">
-      <button class="k" data-k="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <div class="v" id="ud" hidden><button class="k sm" data-k="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button><button class="k sm" data-k="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button></div>
-      <button class="k" data-k="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
-    </div>
+    <div id="marks" aria-hidden="true"></div><i id="dot" hidden></i><div id="gain" aria-live="polite"></div>
     <div class="pad" id="rp">
       <div class="stack"><button class="k sm" id="extra" hidden></button><button class="k sm" id="eat"></button></div>
       <button class="k" id="bow" aria-label="Bow: hold to draw, drag to aim"></button>
@@ -122,7 +130,7 @@ h1{font-size:3.3em;text-shadow:0 .06em 0 rgba(10,25,32,.55)}h2{font-size:1.5em}
     </div>
   </div>
   <div id="title">
-    <div><h1>Weather the year</h1><p>Forage, hunt, plant and mine through four seasons. Watch the west: every storm is born, grows up and dies, and it will test your roof.</p></div>
+    <div><h1>Weather the year</h1><p>Forage, hunt, plant and mine through four seasons. Watch the west: every storm is born, grows up and dies, and it will test your roof and your power line.</p></div>
     <div class="row"><button class="btn go" id="go">New homestead</button><button class="btn" id="cont" hidden>Continue</button><button class="btn" id="toLab">Storm lab</button><button class="btn" id="how">How to play</button></div>
   </div>
   <div id="lab" hidden>
