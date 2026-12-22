@@ -158,6 +158,18 @@ and outlast the brightening Sun.
 | `Del` | Delete the selected body |
 | `H` | Help |
 
+## Also here: Weather the year
+
+`public/seasons/` is a separate landscape mobile game: survive the seasons by foraging, hunting,
+planting and mining while storms damage your buildings piece by piece. It is plain JavaScript
+with no build step, served at `/seasons/index.html` (under the site's base path once deployed).
+
+- `storms.js`: each storm (summer pulse, squall, strong squall, supercell) is a set of
+  differential equations integrated from first cumulus to last wisp; stages are read off the result.
+- `structure.js`: wind load, material strength and load sharing between building pieces, and
+  roof creep in the mine.
+- `sky.js` draws the storm state in one fragment shader; `art.js`, `audio.js` and `game.js` are the rest.
+
 ## Development
 
 ```bash
