@@ -190,3 +190,7 @@ push to `main`. Enable it once under **Settings → Pages → Build and deployme
 GitHub Actions**.
 
 See [`docs/PLAN.md`](docs/PLAN.md) for the design notes behind the models.
+
+## Also in this repository
+
+- [`small-haul/`](small-haul/): a separate, self-contained driving game in a tiny generated garden.
