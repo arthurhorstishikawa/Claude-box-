@@ -18,26 +18,40 @@ float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mi
 float smax(float a,float b,float k){return -smin(-a,-b,k);}
 vec2 nz(vec3 p){return texture(uN,p).rg;}
 
+// How near the end of a squall line: 0 along its middle, 1 at the tip.
+float tip(float z){float L=uLine*30.;return uLine*smoothstep(L*.42,L+1.5,abs(z+uLine*3.*sin(uSeed)));}
+// The front swept into a bow, its ends hooked back like bookends, with outflow surges along it.
+float front(float z,float E){return uLine*((1.-z*z*.0032)*1.5-E*E*(z<0.?4.2:2.6)+.75*sin(z*.41+uSeed)+.4*sin(z*.97+uSeed*2.3));}
 // Signed depth (km) inside the storm. Structure first (towers, plates, anvil), noise second.
 float gB; // billow value at the last sample: creases sit in shade
 float col1(vec2 d,float y,float w,float top,float lift){return smin(smin(w-length(d),(top-y)*.85,1.),lift*1.6,.25);}
 float storm(vec3 p,float det){
   vec3 q=p-uS;gB=.5;
-  float L=uLine*30.,bow=uLine*(1.-q.z*q.z*.0032)*1.5,zc=q.z-clamp(q.z,-L,L);
-  float H=uH-uLine*(uH-BASE)*.26*(.5+.5*sin(q.z*.62+uSeed)*sin(q.z*.23+1.));
+  float L=uLine*30.,E=tip(q.z),bow=front(q.z,E),zc=q.z-clamp(q.z,-L,L);
+  // Cells along the line: shoulder to shoulder in the middle, separate shrinking towers at the ends
+  float cell=.5+.5*sin(q.z*.78+uSeed+.8*sin(q.z*.21));
+  float H=uH-uLine*(uH-BASE)*(.24*(.5+.5*sin(q.z*.62+uSeed)*sin(q.z*.23+1.))+E*(.3+.42*(1.-cell)+.22*E));
   float y=q.y-BASE,h=clamp(y/max(H-BASE,.1),0.,1.);
-  float ax=uTilt*y*.42+uLine*(sin(q.z*.3+uSeed)*1.1+bow);
+  float ax=uTilt*y*.42+uLine*sin(q.z*.3+uSeed)*1.1+bow;
   vec2 v=vec2(q.x-ax,zc);
   float ang=atan(q.z,q.x-ax);
   float lam=uTwist*smoothstep(8.2,4.6,q.y);               // laminar, rotating lower storm
   // Profile: a cauliflower column, or a flared bell with stacked plates once it rotates.
-  float w=uW*(1.+uLine*.2*sin(q.z*.5+uSeed*2.))*mix(.84+.28*sin(h*3.6+.5),1.02-.62*h+.72*h*h+.2*exp(-y*y*.5),uTwist);
+  float w=uW*(1.+uLine*.2*sin(q.z*.5+uSeed*2.)-E*(.22+1.05*(1.-cell)*smoothstep(.25,.9,E)))*mix(.84+.28*sin(h*3.6+.5),1.02-.62*h+.72*h*h+.2*exp(-y*y*.5),uTwist);
   float pl=q.y*1.15+ang*.159*2.+uSpin*.32+uSeed;          // helical phase
   float st=fract(pl);w+=lam*(.5*(1.-st)*smoothstep(0.,.16,st)-.16);
   float lift=y-uErode*(H-BASE)*.75;
+  // Behind a shelf the storm's front hangs low, so the two join without a gap
+  lift+=uLine*uShelf*.55*smoothstep(-1.5,1.5,q.x-ax);
   // Clear slot: dry air wraps behind the mesocyclone and eats into the base.
   if(uFun+uTwist>.05){vec2 sl=q.xz-vec2(uWallX-2.1,1.9);lift-=uTwist*uReach*1.7*exp(-dot(sl,sl)*.42);}
   float f=col1(v,q.y,w,H,lift)-(1.-uBody)*(uW+.12);
+  float solo=(1.-uLine)*(1.-uTwist);
+  if(solo>.02&&y>-1.&&length(v)<uW*2.+2.){
+    // An ordinary storm is a cluster: turrets push up around the core, each on its own clock
+    for(int i=0;i<4;i++){float k=float(i),a=k*1.75+uSeed,g=.5+.5*sin(uRise*.55+k*1.9+uSeed);vec2 c=vec2(cos(a),sin(a))*uW*(.78+.12*k);
+      f=smax(f,col1(q.xz-c-vec2(uTilt*y*.42,0.),q.y,uW*(.62-.05*k),BASE+(H-BASE)*(.42+.13*k+.2*g),lift)-(1.-uBody*solo)*(uW+.5),.4);}
+  }
   if(uTwist>.02){
     // Flanking line: younger towers stepping up into the main updraft from the southwest.
     for(int i=0;i<3;i++){float k=float(i)+1.;vec2 c=vec2(-uW*.62-k*1.75,k*1.15+.4);
@@ -53,6 +67,7 @@ float storm(vec3 p,float det){
     float b=nz(np).r;gB=b;b-=.5;
     if(det>.5){float n1=nz(np*2.9+.3).r;b+=(n1-.5)*.46;gB=gB*.6+n1*.4;if(det>1.5&&abs(f)<1.6){float n2=nz(np*7.7+.6).r;b+=(n2-.5)*.2;gB+=(n2-.5)*.3;}}
     float up=smoothstep(-.1,1.5,y);
+    if(uTwist>.05){float rr=length(vec2(q.x-uWallX,q.z-.8)),sp=sin(atan(q.z-.8,q.x-uWallX)*2.+rr*1.25+uSpin*1.2+b*2.5),un=uTwist*uBody*(1.-up)*exp(-rr*rr*.02);f+=sp*.2*un;gB=mix(gB,.5+.5*sp,un*.75);}
     f+=b*mix(mix(2.5,3.1,smoothstep(4.,9.,q.y)),.5,lam)*up*uBody;
     // Underside: smooth where air rises, ragged and churning behind a gust front.
     f+=b*(1.-up)*mix(.35,1.3,uLine)*uBody;
@@ -73,7 +88,7 @@ float storm(vec3 p,float det){
         // Mammatus pouches hang from the underside; the top is streaked with ice.
         float un=smoothstep(.35,-.5,yy)*uIce,mm=nz(vec3(q.x*.17,.37,q.z*.17)+uSeed*.1).r;
         g+=(mm-.42)*1.5*un*smoothstep(1.,.75,e);g+=(nz(vec3(q.x*.06,q.y*.3,q.z*.2)).g-.5)*.8*(1.-un);
-        if(g>f)gB=mix(.55,mm,un);
+        g+=(nz(vec3(q.x*.035,q.y*.16,q.z*.13)+uSeed*.3).g-.5)*1.5*smoothstep(.5,1.,e);if(g>f)gB=mix(.55,mm,un);
       }
       f=smax(f,g,.8);
     } else f=max(f,-(e-1.)*min(uFwd,uBack));
@@ -82,20 +97,27 @@ float storm(vec3 p,float det){
 }
 float cap(vec3 p,vec3 a,vec3 b,float r0,float r1){vec3 d=b-a;float t=clamp(dot(p-a,d)/dot(d,d),0.,1.);vec3 e=p-a-d*t;e.y*=1.5;return mix(r0,r1,t)-length(e);}
 // Low cloud: the tiered shelf ahead of a line; wall cloud, tail and inflow band under a supercell.
-float low(vec3 p){
-  float f=-3.;vec3 q=p-uS;
+vec4 gL; // shelf detail at the last sample: lip, depth under the storm, striation, billow
+float low(vec3 p,bool full){
+  float f=-3.;vec3 q=p-uS;gL=vec4(.5,0.,0.,0.);
   if(uShelf>.01){
-    float L=max(uLine*30.,2.),zc=q.z-clamp(q.z,-L,L);
-    float n=nz(vec3(q.x*.05-uT*.004,q.y*.12,q.z*.05)).g-.5,n2=nz(vec3(q.x*.26-uT*.02,q.y*.6,q.z*.13)).g-.5;
-    float y=q.y+n*.55,h=clamp((y-.5)/(BASE+.7),0.,1.);
+    float E=tip(q.z),L=max(uLine*30.,2.),zc=max(abs(q.z)-L,0.),fr=uLead+front(q.z,E);
+    if(zc<2.5&&q.x<fr+2.4&&q.x>fr-14.){           // skip the noise where there can be no shelf
+    float n=nz(vec3(q.x*.05-uT*.004,q.y*.1,q.z*.045)).g-.5,n2=nz(vec3(q.x*.24-uT*.02,q.y*.55,q.z*.15)).g-.5;
+    float y=q.y+n*.7,h=clamp((y-.45)/(BASE+1.2),0.,1.);
     // Stacked laminar lips: each plate juts forward over a dark recess, and they step back upward
-    float st=fract(h*4.2+n*.5),lip=(1.-st)*smoothstep(0.,.3,st);
-    float edge=uLead+uLine*(1.-q.z*q.z*.0032)*1.5+n*1.6-4.6*pow(h,1.25)+1.35*lip;
+    float st=fract(h*4.4+n*.9),lip=(1.-st)*(1.-st)*smoothstep(0.,.16,st);
+    float edge=fr+n*1.7-4.4*pow(h,1.15)+1.5*lip*(1.-E*.6);
     float u=edge-q.x;                                       // km behind the leading edge
     // The whale's mouth: behind the lip the underside lifts and turns ragged
-    float lo=.5+1.35*smoothstep(.5,3.4,u)+n2*mix(.12,1.5,smoothstep(.7,3.,u));
-    float g=min(smin(u*.8,(q.y-lo)*1.2,.25),(BASE+1.9-y)*.9)+n2*.2;
-    f=min(g,min((7.-u)*.6,(2.-abs(zc))*.8))-(1.-uShelf)*1.6;
+    float in1=smoothstep(.5,3.2,u),b=full&&in1>0.?nz(vec3(q.x*.13-uT*.012,q.y*.3,q.z*.13)).r-.45:0.;
+    float lo=.42+E*.55+1.2*in1+n2*mix(.16,.8,in1)-b*1.1*in1;
+    float fine=full&&in1<1.?nz(vec3(q.x*.4,q.y*2.3+n*2.,q.z*.06)).g-.5:0.;  // hair-thin striations
+    float g=min(smin(u*.8,(q.y-lo)*1.2,.25),(BASE+2.6-.6*max(u-1.4,0.)-1.3*E-y)*.9)+n2*.22+fine*.16*(1.-in1);
+    // Toward the ends the shelf thins, lifts and tears into scud
+    g-=E*E*(.55+2.6*max(n2+.12,0.)+1.6*max(-n,0.))+zc*.8;
+    f=min(g,(8.-u)*.6)-(1.-uShelf)*1.6;
+    gL=vec4(lip,in1,fine,b);}
   }
   if(uWall>.01){
     vec3 w=q-vec3(uWallX,BASE,.8);
@@ -106,7 +128,7 @@ float low(vec3 p){
     // Tail cloud drawn in from the rain side, and the long laminar inflow band
     float m=nz(vec3(q.x*.22+uT*.03,q.y*.4,q.z*.3)).g-.5;
     float tail=cap(q,vec3(uWallX+.6,BASE-.55,.5),vec3(uWallX+4.6,BASE-.25,-.9),.5,.12)+m*.55-(1.-uWall)*1.;
-    float band=cap(q,vec3(1.2,BASE+.35,1.6),vec3(12.,BASE+.9,4.6),.75,.18)+m*.4-(1.-uWall)*1.2;
+    float band=cap(q,vec3(1.2,BASE+.35,1.6),vec3(9.,BASE+.7,3.8),.6,.02)+m*.55-(1.-uWall)*1.2;
     f=max(f,smax(smax(g,tail,.3),band,.4));
   }
   return f;
@@ -114,14 +136,14 @@ float low(vec3 p){
 float rainD(vec3 p){
   float topy=BASE+.8+uErode*(uH-BASE)*.6;
   if(uRain<.004||p.y>topy)return 0.;
-  vec3 q=p-uS;q.z+=uTwist*2.6;float L=uLine*30.,zc=q.z-clamp(q.z,-L,L);
-  float x=q.x+(BASE-p.y)*uWind*.012,k=x-uRainX;
+  vec3 q=p-uS;q.z+=uTwist*2.6;float L=uLine*30.,zc=q.z-clamp(q.z,-L,L),E=tip(q.z);if(E>.85)return 0.;
+  float x=q.x+(BASE-p.y)*uWind*.012,k=x-uRainX-front(q.z,E);
   float ft=1.+.45*uRain*smoothstep(.9,0.,p.y);float g=exp(-(k*k+zc*zc)/(uRainW*uRainW*ft));
   float tr=uTrail>.1?smoothstep(-uTrail-2.,-uTrail+4.,x)*smoothstep(uRainX+1.,uRainX-3.,x)*exp(-zc*zc/9.)*.4:0.;
   float v=nz(vec3(x*.16,uT*.004,q.z*.16)).g;
   float st=nz(vec3(x*.5+p.y*.05,p.y*.03+uT*.09,q.z*.5)).g;
   float head=smoothstep(-.35,.3,p.y-BASE*(1.-uReach)*1.05+(v-.5)*1.2);
-  return (g+tr)*uRain*(.12+1.75*v*v*1.3)*(.45+1.1*st)*head*smoothstep(topy,topy-1.,p.y)*clamp(uBody*2.+uAv*.7,0.,1.);
+  return (g+tr)*(1.-smoothstep(.15,.85,E))*uRain*(mix(.12,.42,uLine)+mix(2.3,1.4,uLine)*v*v)*(.45+1.1*st)*head*smoothstep(topy,topy-1.,p.y)*clamp(uBody*2.+uAv*.7,0.,1.);
 }
 vec3 skyc(vec3 rd){
   float hz=clamp(rd.y,0.,1.);
@@ -167,7 +189,7 @@ void main(){
     vec3 ir=1./(rd+vec3(1e-5)),a0=(b0-uRo)*ir,a1=(b1-uRo)*ir,mn=min(a0,a1),mx=max(a0,a1);
     float t0=max(max(mn.x,mn.y),max(mn.z,0.)),t1=min(min(mx.x,mx.y),min(mx.z,tg));
     if(t1>t0){
-      float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))+uJ*.61803));
+      float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*uJ,vec2(.06711056,.00583715))));
       float t=t0+jit*.5,tr=1.,gl=1.,fwd=pow(max(dot(rd,uSun),0.),9.)*uSunA;vec3 ac=vec3(0.);
       vec3 L=normalize(uSun+vec3(0.,.25,0.));
       // Tornado: solved exactly against its axis, then slotted in at the right depth
@@ -187,14 +209,18 @@ void main(){
       }
       vec3 rc=mix(mix(uHor*.42,uAmb*.6,.55),vec3(.86,.9,.95)*(uAmb+uSunC*.25),uSnow*.75);
       rc=mix(rc,vec3(.30,.42,.40)*(uAmb.g+.3),clamp(uHail,0.,1.)*.35);
+      float pm=-1.,pd=0.;                                  // last sample outside: depth and step
       for(int i=0;i<N;i++){
-        if(t>t1||tr<.02)break;
+        if(t>t1||tr<.04)break;
         vec3 p=uRo+rd*t;
         if(t>tf){ac+=tr*fa*fc;tr*=1.-fa;tf=1e5;}
         float f=storm(p,t<26.?2.:1.),ds=max(-f*.7,.2+t*.0065);
-        float g=p.y<BASE+1.?low(p):-3.;
+        float g=p.y<BASE+1.+uShelf*1.8?low(p,true):-3.;vec4 lw=gL;
+        // Just crossed into cloud: step back to the surface, so its edge is crisp and free of grain
+        float m=max(f,g);
+        if(m>.12&&pm<0.&&pd>.1){t-=pd*clamp((m-.05)/(m-pm),0.,.95);pd=0.;continue;}
         float rn=rainD(p);
-        if(p.y<BASE+1.5)ds=min(ds,max(.45,.3+t*.02));
+        if(p.y<BASE+1.5+uShelf*1.6)ds=min(ds,max(.45,.3+t*.02));
         if(f>0.||g>0.)ds=.16+t*.0065;
         ds=min(ds,max(tf-t+.02,.05));
         float fl=uFlash.w*exp(-dot(p-uFlash.xyz,p-uFlash.xyz)/22.);
@@ -207,7 +233,7 @@ void main(){
             gl=max(exp(-sh*1.25),.3*exp(-sh*.3));
           }
           float ht=smoothstep(BASE-.2,BASE+7.,p.y),cr=smoothstep(.12,.78,bl);
-          c=mix(uAmb*.2,uAmb*.8,ht)*mix(.7,1.12,cr)+uSunC*gl*mix(.24,.8,ht)*mix(.72,1.06,cr);
+          c=mix(uAmb*.2,uAmb*.8,ht)*mix(mix(.42,.7,ht),mix(1.32,1.12,ht),cr)+uSunC*gl*mix(.24,.8,ht)*mix(.72,1.06,cr);
           c+=uSunC*fwd*exp(-f*4.)*.5;
           c=mix(c,c*vec3(.74,1.02,.9),uHail*smoothstep(7.5,2.8,p.y)*.65);
           c+=fl*vec3(.75,.8,1.)*1.3;
@@ -216,13 +242,18 @@ void main(){
         }
         if(g>0.){
           float a=1.-exp(-min(g*3.+.1,1.6)*4.*ds),k=smoothstep(.9,BASE+.8,p.y);
-          float o1=clamp(low(p+vec3(.34,.42,0.))*1.5,0.,1.),o2=clamp(-low(p-vec3(0.,.5,0.)),0.,1.);
-          vec3 c=(uAmb*mix(.3,.72,k)+uSunC*.13*k)*mix(1.25,.42,o1)*mix(1.,.72,o2)*vec3(.94,1.,1.02)+fl*.6;ac+=tr*a*mix(c,uHor,1.-exp(-t*.0055));tr*=1.-a;
+          float o1=clamp(low(p+vec3(.34,.42,0.),false)*1.5,0.,1.),o2=clamp(-low(p-vec3(0.,.5,0.),false),0.,1.);
+          // Under the parent storm the shelf falls into shade; its lips catch the open sky ahead
+          float sh=uShelf*max(lw.y,smoothstep(BASE-.1,BASE+1.9,p.y)*.8);
+          vec3 c=(uAmb*mix(.34,.74,k)+uSunC*.13*k)*mix(1.25,.42,o1)*mix(1.,.72,o2)*vec3(.94,1.,1.02)*mix(.62,1.,uShelf);
+          c*=mix(1.,(.72+.55*lw.x)*(1.+lw.z*.7),uShelf)*mix(1.,.5+.55*lw.w,sh)*mix(1.,.6,uShelf*smoothstep(BASE-.3,BASE+1.5,p.y));
+          c=mix(c,c*vec3(.8,1.06,.98),uShelf*lw.y*.7);c+=fl*.6;ac+=tr*a*mix(c,uHor,1.-exp(-t*.0055));tr*=1.-a;
         }
-        if(rn>.002){float a=1.-exp(-rn*ds*.34);ac+=tr*a*(rc+fl*.4);tr*=1.-a;}
-        t+=ds;
+        if(rn>.002){float a=1.-exp(-rn*ds*mix(mix(.62,.3,uTwist),.36,uLine));ac+=tr*a*(rc+fl*.4);tr*=1.-a;}
+        t+=ds;pm=m;pd=ds;
       }
       if(tf<t1){ac+=tr*fa*fc;tr*=1.-fa;}
+      if(tr<.04){ac/=1.-tr;tr=0.;}
       col=ac+col*tr;
     }
   }
