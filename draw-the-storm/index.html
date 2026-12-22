@@ -82,12 +82,12 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border:0;border-radiu
 <section id="panel" aria-label="Drawing tools">
  <div id="tools"></div>
  <div class="row">
-  <label for="size">Brush <input id="size" type="range" min="1" max="3" step="1" value="2"></label>
+  <label for="size">Brush <input id="size" type="range" min="1" max="5" step="1" value="3"></label>
   <label for="rough">Noise <input id="rough" type="range" min="0" max="1" step=".01" value=".55"></label>
  </div>
  <div id="goes"><button class="go" id="smooth">Smooth it out</button><button id="goHouse">From house</button><button id="goCar">From car</button></div>
 </section>
-<label id="lift" class="glass" for="level">Height<input id="level" type="range" min="0" max="9" step="1" value="4"></label>
+<label id="lift" class="glass" for="level">Height<input id="level" type="range" min="0" max="14" step="1" value="4"></label>
 
 <button id="back" class="glass" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>Build</button>
 <section id="bar" class="glass" aria-label="Watching controls" hidden>
@@ -142,7 +142,7 @@ float dens(vec3 p,bool fine){
   float n=texture(uNoise,q*.095).r;
   float e=texture(uNoise,q*.31+.37).r;
   f+=(n-.56)*A*1.5+(e-.55)*A*.62;
-  if(fine)f+=(texture(uNoise,q*1.05).g-.5)*A*.3;
+  if(fine)f+=(texture(uNoise,q*1.05).g-.5)*A*.32+(texture(uNoise,q*2.9+.2).g-.5)*A*.16;
   d=smoothstep(0.,.55,f);}
  return max(d,smoothstep(0.,.12,t));}
 void main(){
@@ -161,7 +161,7 @@ void main(){
    if(t>t1||T<.015)break;
    vec3 p=ro+r*t;float tf;float f=field(p,tf),rain=gRain;
    float near=max(f+A,tf);
-   float dt=.24+(b0?0.:t*.004);
+   float dt=.18+(b0?0.:t*.004);
    if(near<-.12){dt=max(-near*.7,.09);if(uHasRain>.5)dt=min(dt,.6);}
    else if(tf>-.4)dt=min(dt,.09);
    dt*=.85+.3*jit;
@@ -396,7 +396,7 @@ void main(){
 uniform sampler3D uVox;uniform sampler2D uCloud,uBolt;
 uniform vec3 uRo;uniform mat3 uCam;uniform float uOy,uMorph,uLevel,uBoltOn,uNight,uPop;
 out vec4 o;
-const vec3 G=vec3(16,10,10);const float S=1.25;
+const vec3 G=vec3(24,15,15);const float S=.8333333;
 float vox(ivec3 c){if(any(lessThan(c,ivec3(0)))||any(greaterThanEqual(c,ivec3(G))))return 0.;
  float v=floor(texelFetch(uVox,c,0).r*255.+.5);
  return v>.5&&h1(vec2(c.xy)+float(c.z)*3.7)*.999<uMorph?0.:v;}
@@ -410,7 +410,7 @@ float hit(vec3 ro,vec3 r,int n,out float t,out vec3 nn,out ivec3 c){ // walk the
   if(tc>t1)break;}
  return 0.;}
 vec3 cell(vec3 p){return vec3(p.x+10.,p.y,p.z+6.25)/S;}
-float shade(vec3 p,vec3 n){float t;vec3 a;ivec3 c;return hit(cell(p+n*.03),uSunDir,26,t,a,c)>.5?0.:1.;}
+float shade(vec3 p,vec3 n){float t;vec3 a;ivec3 c;return hit(cell(p+n*.03),uSunDir,40,t,a,c)>.5?0.:1.;}
 float bx(vec3 p,vec3 b){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);}
 // the little house, car and trees that show where you will be watching from
 vec2 toy(vec3 p){
@@ -448,13 +448,13 @@ void main(){
     if(d.y>3.5&&d.y<4.5&&p.y>.36&&p.y<.50)k=vec3(.12,.18,.22);
     c=k*(amb+sun*max(dot(n,uSunDir),0.)*1.2)+em;}}}
  // blocks
- float tb;vec3 n;ivec3 ce;float m=uMorph<1.?hit(cell(ro),r/S,46,tb,n,ce):0.;
+ float tb;vec3 n;ivec3 ce;float m=uMorph<1.?hit(cell(ro),r/S,64,tb,n,ce):0.;
  if(m>.5&&tb<T){T=tb;vec3 p=ro+r*tb,g=cell(p),f=fract(g);vec3 an=abs(n);vec2 q=an.x>.5?f.zy:an.y>.5?f.xz:f.xy;
   ivec3 N=ivec3(n),U=an.x>.5?ivec3(0,0,1):ivec3(1,0,0),V=an.y>.5?ivec3(0,0,1):ivec3(0,1,0);
   float ao=1.-.34*(vox(ce+N+U)>.5?smoothstep(.45,1.,q.x):0.)-.34*(vox(ce+N-U)>.5?smoothstep(.55,0.,q.x):0.)-.34*(vox(ce+N+V)>.5?smoothstep(.45,1.,q.y):0.)-.34*(vox(ce+N-V)>.5?smoothstep(.55,0.,q.y):0.);
   float ed=min(min(q.x,1.-q.x),min(q.y,1.-q.y)),h=h1(vec2(ce.xy)+float(ce.z)*7.);
   vec3 k,em=vec3(0);
-  if(m<1.5)k=mix(vec3(.50,.54,.62),vec3(.96,.94,.92),clamp(float(ce.y)/7.,0.,1.))*(.95+.07*h);
+  if(m<1.5)k=mix(vec3(.50,.54,.62),vec3(.96,.94,.92),clamp(float(ce.y)/10.5,0.,1.))*(.95+.07*h);
   else if(m<2.5)k=mix(vec3(.16,.40,.62),vec3(.42,.68,.84),smoothstep(.55,.62,vn(vec2(q.x*9.+q.y*2.+h*9.,q.y*1.5-uT*1.5*(1.-an.y)))));
   else if(m<3.5){k=vec3(1.,.84,.26);em=k*(.35+.15*sin(uT*3.+h*6.));}
   else k=mix(vec3(.42,.34,.29),vec3(.60,.50,.42),smoothstep(.4,.6,abs(fract((q.x+q.y*1.*(1.-an.y))*1.5-uT*.4)-.5)*2.));
@@ -493,23 +493,26 @@ $('tools').innerHTML=TOOLS.map(([k,n,i])=>`<button data-k="${k}"><svg viewBox="0
 const LI=['<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 9V6M5 12l-2-2M19 12l2-2"/>','<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400"/>','<path d="M20 14A8 8 0 1 1 10 4a6.500 6.500 0 0 0 10 10z"/>'];
 
 /* ---------- the drawing: a list of strokes in kilometres ---------- */
-const GX=16,GY=10,GZ=10,CELL=1.25,at=(i,j,k)=>(k*GY+j)*GX+i,inside=(i,j,k)=>i>=0&&j>=0&&k>=0&&i<GX&&j<GY&&k<GZ;
+const GX=24,GY=15,GZ=15,CELL=1.25/1.5,at=(i,j,k)=>(k*GY+j)*GX+i,inside=(i,j,k)=>i>=0&&j>=0&&k>=0&&i<GX&&j<GY&&k<GZ;
 let vox=new Uint8Array(GX*GY*GZ);const KIND={cloud:1,rain:2,bolt:3,twister:4,erase:0};
 // examples: [kind, x range, y range, z range, rounded?]
 const EX=[
  {l:0,b:[[1,0,15,8,8,1,9,1],[1,2,14,7,7,1,8,1],[1,4,11,5,6,2,7,1],[1,4,12,3,4,2,7,1],[1,2,14,2,2,1,8,1],[1,4,7,1,1,3,5,1],[2,9,12,1,1,3,6],[4,5,5,0,0,4,4],[3,8,8,1,1,3,3],[3,8,8,0,0,2,2],[3,13,13,1,1,3,3],[3,13,13,0,0,3,3]]},
  {l:1,b:[[1,0,15,1,2,2,4],[1,0,15,3,3,3,6],[1,2,6,4,6,3,7,1],[1,9,14,4,7,3,8,1],[1,6,9,4,4,4,7,1],[1,8,15,8,8,3,9,1],[2,1,14,1,1,5,7],[3,4,4,0,0,4,4],[3,4,4,1,1,5,5],[3,11,11,0,1,4,4]]},
  {l:2,b:[[1,1,5,2,6,3,7,1],[1,0,7,7,7,2,8,1],[1,9,14,2,5,2,7,1],[1,9,15,6,6,2,8,1],[1,5,10,2,2,3,6],[4,3,3,0,1,4,4],[4,12,12,0,1,3,3],[2,6,9,1,1,4,5],[3,7,8,4,4,4,4],[3,6,6,5,5,4,4],[3,9,9,4,4,4,4],[3,7,7,0,1,3,3]]}];
-function fromEx(e){const v=new Uint8Array(vox.length);for(const[t,a,b,c,d,f,g,o]of e.b)for(let k=f;k<=g;k++)for(let j=c;j<=d;j++)for(let i=a;i<=b;i++){const x=(i-(a+b)/2)/((b-a+1)/2),z=(k-(f+g)/2)/((g-f+1)/2);if(o&&x*x+z*z>1.02)continue;v[at(i,j,k)]=t}return v}
+// examples are written on a coarse 16 x 10 x 10 grid and filled in at full resolution
+function fromEx(e){const v=new Uint8Array(vox.length);for(const[t,a,b,c,d,f,g,o]of e.b)for(let k=0;k<GZ;k++)for(let j=0;j<GY;j++)for(let i=0;i<GX;i++){const X=(i+.5)/1.5,Y=(j+.5)/1.5,Z=(k+.5)/1.5;if(X<a||X>=b+1||Y<c||Y>=d+1||Z<f||Z>=g+1)continue;const x=(X-(a+b+1)/2)/((b-a+1)/2),z=(Z-(f+g+1)/2)/((g-f+1)/2);if(o&&x*x+z*z>1.02)continue;v[at(i,j,k)]=t}return v}
+// storms saved on the old coarse grid still open
+function finer(s){const v=new Uint8Array(vox.length),q=n=>Math.floor((n+.5)/1.5);for(let k=0;k<GZ;k++)for(let j=0;j<GY;j++)for(let i=0;i<GX;i++)v[at(i,j,k)]=+s[(q(k)*10+q(j))*16+q(i)];return pack(v)}
 const pack=v=>Array.from(v).join(''),unpack=s=>Uint8Array.from(s,Number);
-let S={v:pack(fromEx(EX[0])),light:0,rough:.5,size:2,level:3,seed:[.13,.42,.77],ex:0};
-try{const d=JSON.parse(localStorage.getItem('storm-blocks'));if(d&&d.v?.length===vox.length)S={...S,...d}}catch{}
+let S={v:pack(fromEx(EX[0])),light:0,rough:.5,size:3,level:4,seed:[.13,.42,.77],ex:0};
+try{const d=JSON.parse(localStorage.getItem('storm-blocks'));if(d&&d.v?.length===1600){d.v=finer(d.v);d.size=Math.round(d.size*1.5);d.level=Math.round(d.level*1.5)}if(d&&d.v?.length===vox.length)S={...S,...d}}catch{}
 vox=unpack(S.v);
 const save=()=>{S.v=pack(vox);try{localStorage.setItem('storm-blocks',JSON.stringify(S))}catch{}};
 let past=[];const remember=v=>{past.push(v);if(past.length>80)past.shift()};
 
-// the smooth volume: 3 samples per block, one block of margin at the sides and top
-const NX=54,NY=33,NZ=36,cs=CELL/3,NV=NX*NY*NZ,id3=(x,y,z)=>(z*NY+y)*NX+x;
+// the smooth volume: 2 samples per block, a block and a half of margin at the sides and top
+const NX=54,NY=33,NZ=36,cs=CELL/2,NV=NX*NY*NZ,id3=(x,y,z)=>(z*NY+y)*NX+x;
 const target=new Float32Array(NV*4),shape=new Float32Array(NV*4);for(let i=0;i<NV;i++)shape[i*4]=-6;
 const twData=new Float32Array(64*3*4);let twN=0,bolts=[],hasRain=0,settling=0,stale=true;
 function chamfer(solid,on){const d=new Float32Array(NV),nb=[];for(let z=-1;z<=0;z++)for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++)if(z<0||y<0||(y===0&&x<0))nb.push([x,y,z,Math.hypot(x,y,z)*cs]);
@@ -525,14 +528,14 @@ const km=(i,j,k)=>[(i+.5)*CELL-10,(j+.5)*CELL,(k+.5)*CELL-6.25];
 function spine(g){const L={};for(const c of g)(L[c[1]]??=[]).push(c);return Object.keys(L).map(Number).sort((a,b)=>a-b).map(j=>{const a=L[j],m=n=>a.reduce((s,c)=>s+c[n],0)/a.length;return[...km(m(0),j,m(2)),a.length]})}
 function build(){
  const solid=new Uint8Array(NV);let rain=new Float32Array(NV);hasRain=0;
- for(let z=0;z<NZ;z++)for(let x=0;x<NX;x++){let m=0;for(let y=NY-1;y>=0;y--){const i=(x/3|0)-1,j=y/3|0,k=(z/3|0)-1,t=inside(i,j,k)?vox[at(i,j,k)]:0,q=id3(x,y,z);if(t===1)solid[q]=1;if(t===2){m=1;hasRain=1}rain[q]=m}} // rain falls
+ for(let z=0;z<NZ;z++)for(let x=0;x<NX;x++){let m=0;for(let y=NY-1;y>=0;y--){const i=Math.floor((x-3)/2),j=y>>1,k=Math.floor((z-3)/2),t=inside(i,j,k)?vox[at(i,j,k)]:0,q=id3(x,y,z);if(t===1)solid[q]=1;if(t===2){m=1;hasRain=1}rain[q]=m}} // rain falls
  const inn=chamfer(solid,0),out=chamfer(solid,1);let d=new Float32Array(NV);for(let i=0;i<NV;i++)d[i]=solid[i]?inn[i]-cs/2:cs/2-out[i];
- d=blur3(d,5);rain=blur3(rain,2);
+ d=blur3(d,3);rain=blur3(rain,2);
  let cov=new Float32Array(NV);for(let z=0;z<NZ;z++)for(let x=0;x<NX;x++){let c=0;for(let y=0;y<NY;y++)c+=solid[id3(x,y,z)]*cs;c=Math.min(1,c/2.6);for(let y=0;y<NY;y++)cov[id3(x,y,z)]=c}cov=blur3(cov,3);
  for(let i=0;i<NV;i++){target[i*4]=d[i];target[i*4+1]=rain[i];target[i*4+3]=cov[i]}
  const T=groups(4).sort((a,b)=>b.length-a.length).slice(0,3);twN=T.length;twData.fill(-1);
  T.forEach((g,n)=>{const p=spine(g),hi=p.at(-1)[1]+1.3;for(let q=0;q<64;q++){const y=(q+.5)*12.5/64;let a=p[0],b=p[0];for(const c of p){if(c[1]<=y)a=c;}b=p.find(c=>c[1]>y)||p.at(-1);const w=b[1]>a[1]?clamp((y-a[1])/(b[1]-a[1]),0,1):0,f=clamp(y/hi,0,1),e=(n*64+q)*4;
-  twData[e]=mixn(a[0],b[0],w);twData[e+2]=mixn(a[2],b[2],w);twData[e+1]=y>hi+1.3?-1:Math.sqrt(mixn(a[3],b[3],w))*.62*(.38+.85*f**1.5)}});
+  twData[e]=mixn(a[0],b[0],w);twData[e+2]=mixn(a[2],b[2],w);twData[e+1]=y>hi+1.3?-1:Math.sqrt(mixn(a[3],b[3],w))*.413*(.38+.85*f**1.5)}});
  bolts=groups(3).map(g=>{const xs=g.map(c=>c[0]),wide=Math.max(...xs)-Math.min(...xs),ys=g.map(c=>c[1]),tall=Math.max(...ys)-Math.min(...ys);
   if(wide>tall+1)return g.sort((a,b)=>a[0]-b[0]).map(c=>km(...c));const p=spine(g).reverse().map(c=>c.slice(0,3));p[0][1]+=.6;const e=p.at(-1);p.push([e[0]+.2,0,e[2]]);return p});
  upload(tex.tw,64,3,twData);stale=false;settling=1.2;sendVox()}
@@ -666,13 +669,13 @@ const FAR=27,NEAR=-10,LEN=110;
 let smooth=false,morph=0,orb={y:.55,p:.40,z:1},ro=[0,0,0],cam=[1,0,0,0,1,0,0,0,1],oy=0;
 let mode=0,prog=0,playing=true,yaw=0,look=0,yawT=0,lookT=0,D=24,F=.4,P=.1,camH=.06;
 let T=0,flash=0,flashAt=[0,4,0],strikeSegs=null,strikeAge=9,nextStrike=2.5,trav=0,gust=0,spin=0,wipe=0,wind=0,wet=0,lampOn=true,wipeOn=true,lamp=1,cut=0,moved=1,coverNow=0,rainNow=0,ended=false,shake=0;
-let CW=0,CH=0,scale=calm?.5:.5,fb=[],flip=0,jf=0,quality=matchMedia('(pointer:coarse)').matches?.6:1;
+let CW=0,CH=0,scale=calm?.5:.5,fb=[],flip=0,jf=0,quality=matchMedia('(pointer:coarse)').matches?.55:.8;
 const mkTarget=(w,h)=>{const t=texture();gl.bindTexture(gl.TEXTURE_2D,t);if(hdr)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.HALF_FLOAT,null);else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
  const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f}};
 function resize(){
- const dpr=Math.min(devicePixelRatio||1,quality>.4?1.5:1),w=innerWidth,h=innerHeight;
+ const dpr=Math.min(devicePixelRatio||1,quality>.45?2:quality>.2?1.5:1),w=innerWidth,h=innerHeight;
  glc.width=Math.max(2,Math.round(w*dpr));glc.height=Math.max(2,Math.round(h*dpr));
- const s=Math.min(1,Math.sqrt(230000*quality/(w*h)));CW=Math.max(2,Math.round(w*s));CH=Math.max(2,Math.round(h*s));
+ const s=Math.min(dpr,Math.sqrt(560000*quality/(w*h)));CW=Math.max(2,Math.round(w*s));CH=Math.max(2,Math.round(h*s));
  for(const b of fb){gl.deleteTexture(b.t);gl.deleteFramebuffer(b.f)}fb=[mkTarget(CW,CH),mkTarget(CW,CH)];moved=1;frame0()}
 const asp=()=>innerWidth/innerHeight;
 function frame0(){ // camera for the current mode
@@ -727,9 +730,9 @@ function rayAt(x,y){const u=((x/innerWidth*2-1)*asp())*F,v=(1-y/innerHeight*2-oy
 function pick(r,v){ // first block along the ray
  const N=[GX,GY,GZ];let t0=0,t1=1e9,ax=1;for(let i=0;i<3;i++){let a=-r.o[i]/r.d[i],b=(N[i]-r.o[i])/r.d[i];if(a>b)[a,b]=[b,a];if(a>t0){t0=a;ax=i}t1=Math.min(t1,b)}if(t0>=t1)return null;
  const s=r.d.map(Math.sign),c=r.o.map((o,i)=>clamp(Math.floor(o+r.d[i]*(t0+1e-5)),0,N[i]-1)),m=c.map((q,i)=>(q+(s[i]>0?1:0)-r.o[i])/r.d[i]);
- for(let n=0;n<48;n++){if(!inside(...c))return null;if(v[at(...c)])return{c,ax,s:-s[ax],t:t0};ax=m[0]<m[1]&&m[0]<m[2]?0:m[1]<m[2]?1:2;t0=m[ax];m[ax]+=Math.abs(1/r.d[ax]);c[ax]+=s[ax]}return null}
+ for(let n=0;n<70;n++){if(!inside(...c))return null;if(v[at(...c)])return{c,ax,s:-s[ax],t:t0};ax=m[0]<m[1]&&m[0]<m[2]?0:m[1]<m[2]?1:2;t0=m[ax];m[ax]+=Math.abs(1/r.d[ax]);c[ax]+=s[ax]}return null}
 function stamp(c,ax,s){const n=tool==='bolt'?1:S.size,k=KIND[tool],lo=-Math.floor((n-1)/2);let ch=false;
- for(let a=0;a<n;a++)for(let b=0;b<n;b++)for(let e=0;e<n;e++){if(n===3&&(a!==1)+(b!==1)+(e!==1)===3)continue;const q=[...c],o=[0,1,2].filter(i=>i!==ax);q[o[0]]+=a+lo;q[o[1]]+=b+lo;q[ax]+=tool==='erase'?-e*s:e*s;if(inside(...q)&&vox[at(...q)]!==k){vox[at(...q)]=k;ch=true}}
+ for(let a=0;a<n;a++)for(let b=0;b<n;b++)for(let e=0;e<n;e++){if(n>2&&[a,b,e].every(v=>v===0||v===n-1))continue;const q=[...c],o=[0,1,2].filter(i=>i!==ax);q[o[0]]+=a+lo;q[o[1]]+=b+lo;q[ax]+=tool==='erase'?-e*s:e*s;if(inside(...q)&&vox[at(...q)]!==k){vox[at(...q)]=k;ch=true}}
  if(ch){sendVox();stale=true}}
 function lay(x,y){const r=rayAt(x,y);if(tool==='erase'){const h=pick(r,stroke.v);if(h)stamp(h.c,h.ax,h.s);return}
  const{ax,pos,idx,s}=stroke,t=(pos-r.o[ax])/r.d[ax];if(!(t>0))return;const c=r.o.map((o,i)=>i===ax?idx:clamp(Math.floor(o+r.d[i]*t),0,[GX,GY,GZ][i]-1));if(inside(...c))stamp(c,ax,s)}
@@ -785,7 +788,7 @@ $('bar').addEventListener('pointermove',wake);
 
 /* ---------- frame ---------- */
 const lights={sun:[0,0,0],top:[0,0,0],hor:[0,0,0],amb:[0,0,0],dir:[0,1,0]};let lightInit=false;
-let prev=0,slow=0,fast=0,count=0;
+let prev=0,slow=0,fast=0,count=0,top=1.4;
 function step(dt){
  T+=dt;const L=LIGHTS[S.light];for(const k in lights)for(let i=0;i<3;i++)lights[k][i]=lightInit?mixn(lights[k][i],L[k][i],1-Math.exp(-dt*4)):L[k][i];lightInit=true;
  if(settling>0){const a=1-Math.exp(-dt*7);settling-=dt;for(let i=0;i<shape.length;i++)shape[i]+=(target[i]-shape[i])*(settling<=0?1:a);gl.bindTexture(gl.TEXTURE_3D,tex.shape);gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA16F,NX,NY,NZ,0,gl.RGBA,gl.FLOAT,shape);moved=Math.max(moved,.4)}
@@ -813,7 +816,7 @@ function render(){
  // clouds, small and accumulated over frames
  let dst=fb[flip];if(mode||morph>0){const src=dst;dst=fb[flip^=1];jf=(jf+.61803399)%1;
  gl.useProgram(cloudP.p);bind(1,noise3,gl.TEXTURE_3D);bind(2,tex.tw);bind(3,src.t);
- cloudP.set({...base,uRes:[CW,CH],uNoise:1,uTw:2,uHist:3,uMix:Math.max(moved,flash>.03?.45:.13),uJit:jf,uTwN:twN,uHasRain:hasRain,uSeed:S.seed,uSteps:quality>.6?84:60});
+ cloudP.set({...base,uRes:[CW,CH],uNoise:1,uTw:2,uHist:3,uMix:Math.max(moved,flash>.03?.45:.13),uJit:jf,uTwN:twN,uHasRain:hasRain,uSeed:S.seed,uSteps:quality>.5?112:80});
  gl.bindFramebuffer(gl.FRAMEBUFFER,dst.f);gl.viewport(0,0,CW,CH);gl.drawArrays(gl.TRIANGLES,0,3)}
  moved=moved>.6?.55:moved*.7<.13?0:moved*.7;
  let on=0;if(strikeSegs&&strikeAge<1.6&&(mode||morph===1)){drawBolts(strikeSegs);on=Math.min(1.6,flash*2.2)}
@@ -830,13 +833,14 @@ let lost=false,tickN=0;
 function tick(now){
  requestAnimationFrame(tick);if(lost)return;const raw=(now-prev)/1000;prev=now;const dt=clamp(raw,.001,.1);
  // trade cloud resolution for smoothness
- if(raw<.5&&++count>30){if(raw>.030)slow++;else slow=Math.max(0,slow-.5);if(slow>25&&quality>.25){quality*=.72;slow=0;count=0;resize()}}
+ if(raw<4&&(mode||morph===1)&&(count+=raw>.1?8:1)>20){if(raw>.030){slow+=raw>.1?5:1;fast=0}else{slow=Math.max(0,slow-.5);fast=raw<.020?fast+1:0}
+  if(slow>14&&quality>.12){top=quality*=.7;slow=fast=count=0;resize()}else if(fast>90&&quality<top){quality=Math.min(top,quality*1.35);slow=fast=count=0;resize()}}
  step(dt);render();if(++tickN%4===0)mixSound()}
 glc.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});glc.addEventListener('webglcontextrestored',()=>location.reload());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)mixSound()});
 addEventListener('resize',resize);new ResizeObserver(()=>{if(!mode)frame0(),moved=1}).observe($('panel'));
 build();press();labels();resize();requestAnimationFrame(tick);
-window.storm={go,step,render,S,build,setSmooth,orb,get vox(){return vox},set prog(v){prog=v},set playing(v){playing=v},strike:n=>strike(bolts[n|0]),still(n=14){for(let i=0;i<n;i++){step(.016);render()}}};
+window.storm={get quality(){return quality},go,step,render,S,build,setSmooth,orb,get vox(){return vox},set prog(v){prog=v},set playing(v){playing=v},strike:n=>strike(bolts[n|0]),still(n=14){for(let i=0;i<n;i++){step(.016);render()}}};
 }
 </script>
 </body>
