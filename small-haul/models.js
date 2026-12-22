@@ -218,11 +218,26 @@
     b.add(tube([[0.42, 0.25, 0.62], [0.44, 0.55, 0.5], [0.45, 0.78, 0.42]], 0.0035, 8), CHROME, 'metal'); // aerial
 
     // --- upgrades you can see ---
-    const eng = levels.engine;
-    const pipes = eng > 1 ? [-0.27, -0.2, 0.2, 0.27] : eng ? [-0.27, -0.2] : [-0.25];
-    for (const x of pipes) { b.add(cyl(0.022 + eng * 0.003, 0.022 + eng * 0.003, 0.16, 12), CHROME, 'metal', [x, -0.185, -1.4], [PI / 2, 0, 0]); b.add(cyl(0.016, 0.016, 0.01, 10), 0x0d0e10, 'matte', [x, -0.185, -1.482], [PI / 2, 0, 0]); }
-    if (eng > 0) { b.add(side(poly([[0.72, 0.24], [1.0, 0.222], [0.99, 0.262 + eng * 0.008], [0.8, 0.258 + eng * 0.004]]), 0.2 + eng * 0.03, 0.01), PAINT, 'paint'); b.add(box(0.15 + eng * 0.03, 0.022, 0.02, 0.005), 0x0d0e10, 'matte', [0, 0.248 + eng * 0.003, 1.0]); }
-    if (eng > 2) { for (const x of [-0.085, 0.085]) b.add(surface((u, v) => { const z = 0.58 + u * 0.74; return [x + (v - 0.5) * 0.075, deckLine(z) + 0.0215 - x * x * 0.1, z]; }, 16, 1), CREAM, 'paint'); b.add(side(poly([[-1.36, 0.235], [-1.14, 0.25], [-1.2, 0.29], [-1.4, 0.315]]), 0.82, 0.01), PAINT, 'paint'); }
+    const eng = levels.engine, breath = levels.intake || 0, ex = levels.exhaust || 0, exits = [];
+    // exhausts: tailpipes, or for the diesel, chrome stacks up the back of the cabin
+    const pipes = [[-0.25], [-0.27, -0.2], [-0.27, -0.19, 0.19, 0.27], [-0.24, 0.24]][ex], bore = [0.022, 0.024, 0.026, 0.042][ex];
+    if (!levels.diesel) for (const x of pipes) { b.add(cyl(bore, bore, 0.17, 14), CHROME, 'metal', [x, -0.185, -1.4], [PI / 2, 0, 0]); b.add(ring(bore, 0.005, 16), CHROME, 'metal', [x, -0.185, -1.485]); b.add(cyl(bore * 0.8, bore * 0.8, 0.01, 12), 0x0d0e10, 'matte', [x, -0.185, -1.482], [PI / 2, 0, 0]); exits.push([x, -0.17, -1.52]); }
+    else for (const x of ex ? [-1, 1] : [-1]) {
+      const X = x * 0.43, r = [0.026, 0.028, 0.034, 0.042][ex], tall = [0.74, 0.8, 0.9, 1.02][ex];
+      b.add(tube([[X * 0.9, 0.17, -0.98], [X, 0.25, -0.99], [X, 0.36, -0.99], [X, tall, -0.99], [X, tall + 0.05, -1.03]], r, 26), CHROME, 'metal'); b.add(cyl(r * 1.45, r * 1.45, 0.24, 18), 0x9aa1a6, 'metal', [X, 0.47, -0.99]);
+      for (let i = 0; i < 5; i++) b.add(cyl(r * 1.5, r * 1.5, 0.012, 18), 0x2a2c2e, 'matte', [X, 0.39 + i * 0.04, -0.99]); // slotted heat shield
+      b.add(cyl(r * 0.75, r * 0.75, 0.01, 12), 0x0b0b0c, 'matte', [X, tall + 0.055, -1.034], [-0.65, 0, 0]); b.add(box(X * 2 * x * 0.12, 0.02, 0.03, 0.005), TRIM, 'matte', [X * 0.95, 0.27, -0.99]);
+      exits.push([X, tall + 0.09, -1.06]);
+    }
+    if (levels.diesel) for (let i = 0; i < 4; i++) for (const x of [-1, 1]) b.add(box(0.012, 0.012, 0.1, 0.004), TRIM, 'matte', [x * 0.462, 0.1 + i * 0.022, 0.62]); // louvres in the wings
+    // intakes on the bonnet
+    if (breath === 1 || breath === 2) { const w = breath === 1 ? 0.2 : 0.32, h = breath === 1 ? 0.268 : 0.3; b.add(side(poly([[0.66, 0.235], [1.04, 0.215], [1.02, h], [0.84, h - 0.006]]), w, 0.012), PAINT, 'paint'); b.add(box(w - 0.03, h - 0.24, 0.012, 0.004), 0x0d0e10, 'matte', [0, (h + 0.225) / 2, 1.032]); b.add(box(w, 0.008, 0.012, 0.003), CHROME, 'metal', [0, h - 0.002, 1.03]); }
+    if (breath > 2) {
+      b.add(box(0.27, 0.05, 0.4, 0.012), 0x1a1c1f, 'matte', [0, 0.248, 0.88]); b.add(box(0.2, 0.05, 0.34, 0.012), 0x9aa1a6, 'metal', [0, 0.285, 0.88]);
+      for (const x of [-0.06, 0.06]) for (let i = 0; i < 4; i++) { b.add(lathe([[0.022, 0], [0.022, 0.05], [0.026, 0.075], [0.04, 0.092]], 18), CHROME, 'metal', [x, 0.305, 0.755 + i * 0.083], [0, 0, -x * 2]); b.add(cyl(0.02, 0.02, 0.004, 12), 0x0b0b0c, 'matte', [x * 1.12, 0.37, 0.755 + i * 0.083]); }
+    }
+    if (eng > 2) { for (const x of [-0.27, 0.27]) b.add(surface((u, v) => { const z = 0.58 + u * 0.74; return [x + (v - 0.5) * 0.06, deckLine(z) + 0.0215 - x * x * 0.1, z]; }, 16, 1), CREAM, 'paint'); b.add(side(poly([[-1.36, 0.235], [-1.14, 0.25], [-1.2, 0.29], [-1.4, 0.315]]), 0.82, 0.01), PAINT, 'paint'); }
+    else if (eng > 0) b.add(box(0.1, 0.03, 0.006, 0.003), eng > 1 ? 0xd6a53a : CHROME, 'metal', [0.3, 0.12, -1.375]); // badge
     if (levels.tyres > 1) for (const x of [-1, 1]) for (const z of [-WZ, WZ]) b.add(box(0.18, 0.13, 0.01, 0.003), 0xc33a22, 'matte', [x * 0.4, -0.235, z - A - 0.015], [0.1, 0, 0]);
     if (levels.suspension > 1) b.add(box(0.5, 0.012, 0.42, 0.004), CHROME, 'metal', [0, -0.215, 1.18], [-0.28, 0, 0]);
     if (levels.snorkel) { b.add(tube([[-0.49, 0.13, 0.62], [-0.525, 0.2, 0.55], [-0.48, 0.34, 0.41], [-0.42, 0.56, 0.17], [-0.42, 0.66, 0.13]], 0.022, 26), TRIM); b.add(box(0.065, 0.07, 0.07, 0.015), TRIM, 'matte', [-0.42, 0.69, 0.14]); }
@@ -249,7 +264,7 @@
       return { hub, spin, spring, axle, x: x * (0.492 - w / 2), z: z * WZ, sx: x * 0.27 };
     });
     const cargo = new T.Group(); cargo.position.y = y + 0.01; car.add(cargo);
-    return { group: car, wheels, lamp, cargo };
+    return { exits, stacks: !!levels.diesel, group: car, wheels, lamp, cargo };
   }
   const SLOTS = [[0.17, -0.06], [-0.17, -0.06], [0.17, -0.3], [-0.17, -0.3], [0.17, -0.54], [-0.17, -0.54]];
 
@@ -344,6 +359,10 @@
       b.add(box(0.8, 0.3, 0.42, 0.015), 0x2660c8, 'paint', [0, 0.15, 0]); for (let i = 0; i < 4; i++) for (const z of [-0.1, 0.1]) b.add(cyl(0.065, 0.065, 0.08, 16), 0x2660c8, 'paint', [-0.3 + i * 0.2, 0.34, z]);
     } },
     // --- everyday finds that keep turning up ---
+    fuel: { name: 'Fuel can', value: 0, common: true, fuel: true, make(b) {
+      b.add(box(0.44, 0.52, 0.2, 0.05), 0xc9301f, 'paint', [0, 0.27, 0]); for (const s of [1, -1]) for (const t of [0.7, -0.7]) b.add(box(0.44, 0.035, 0.02, 0.008), 0xa3230f, 'paint', [0, 0.27, s * 0.103], [0, 0, t]);
+      b.add(tube([[-0.13, 0.52, 0], [-0.12, 0.61, 0], [0.06, 0.61, 0], [0.07, 0.52, 0]], 0.022, 14), TRIM); b.add(cyl(0.045, 0.045, 0.09, 14), 0xf2c230, 'paint', [0.15, 0.56, 0], [0, 0, -0.5]);
+    } },
     acorn: { name: 'Acorn', value: 8, common: true, make(b) {
       b.add(lathe([[0, 0.02], [0.05, 0.05], [0.19, 0.2], [0.21, 0.36], [0.19, 0.42]], 20), 0xb7772f, 'paint'); b.add(lathe([[0.235, 0.38], [0.25, 0.44], [0.17, 0.55], [0.03, 0.6], [0.03, 0.68], [0, 0.69]], 20), 0x6d4a28);
     } },
@@ -474,6 +493,16 @@
     for (let i = 0; i < 3; i++) { b.add(box(6.2, 0.12, 0.95, 0.03), 0xc79a62, 'matte', [0, 0.4 + i * 0.5, -i * 0.95]); for (const x of [-2.9, 0, 2.9]) b.add(box(0.14, 0.4 + i * 0.5, 0.8, 0.02), 0x8a5f38, 'matte', [x, 0.2 + i * 0.25, -i * 0.95]); }
     return b.build();
   }
+  // A fuel pump: glass globe, dial, hose.
+  function pumpModel() {
+    const b = new Batch(), RED = 0xc9301f;
+    b.add(box(0.9, 0.12, 0.7, 0.04), 0x9d978b, 'matte', [0, 0.06, 0]); b.add(box(0.56, 1.35, 0.4, 0.05), RED, 'paint', [0, 0.8, 0]); b.add(box(0.6, 0.1, 0.44, 0.03), CREAM, 'paint', [0, 1.5, 0]); b.add(box(0.6, 0.1, 0.44, 0.03), CREAM, 'paint', [0, 0.2, 0]);
+    b.add(cyl(0.17, 0.17, 0.03, 26), CREAM, 'paint', [0, 1.18, 0.2], [PI / 2, 0, 0]); b.add(ring(0.17, 0.018, 26), CHROME, 'metal', [0, 1.18, 0.215]); b.add(box(0.012, 0.13, 0.01, 0.003), 0x1c1e22, 'matte', [0.03, 1.22, 0.222], [0, 0, -0.5]);
+    b.add(box(0.34, 0.26, 0.02, 0.02), CREAM, 'paint', [0, 0.72, 0.2]); b.add(turned([[0, 0.36], [0.16, 0.24], [0.18, 0.12], [0.1, 0], [0, 0]], 16), RED, 'paint', [0, 0.6, 0.212], [0, 0, 0], [0.36, 0.6, 0.1]);
+    b.add(cyl(0.1, 0.13, 0.12, 18), CHROME, 'metal', [0, 1.6, 0]); b.add(ball(0.24, 22), 0xfff0c4, 'glow', [0, 1.84, 0]); b.add(cyl(0.05, 0.1, 0.06, 14), CHROME, 'metal', [0, 2.08, 0]);
+    b.add(tube([[0.28, 1.28, 0], [0.44, 1.22, 0.05], [0.5, 0.7, 0.12], [0.42, 0.36, 0.1], [0.36, 0.7, 0.08], [0.34, 1.0, 0.05]], 0.028, 30), TRIM); b.add(box(0.06, 0.22, 0.07, 0.02), CHROME, 'metal', [0.34, 1.04, 0.05]);
+    return b.build();
+  }
   const shelfSlot = i => [-2.6 + (i % 6) * 1.04, 0.47 + Math.floor(i / 6) * 0.5, -Math.floor(i / 6) * 0.95];
 
   // ------------------------------------------------------------------ plants and garden bits
@@ -557,5 +586,5 @@
     return g;
   }
 
-  globalThis.HaulModels = { finishes, Batch, carModel, wheelModel, SLOTS, THINGS, thing, houses, shelfModel, shelfSlot, plants, ladybird, tuftGeometry };
+  globalThis.HaulModels = { finishes, Batch, carModel, wheelModel, SLOTS, THINGS, thing, houses, shelfModel, pumpModel, shelfSlot, plants, ladybird, tuftGeometry };
 }

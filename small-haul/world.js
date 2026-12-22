@@ -1,12 +1,15 @@
 // The model landscape: heights, ground types, and the water that runs over it.
-// No rendering in here, so the whole thing can be run and tested on its own.
-{
-  const SIZE = 96, HALF = SIZE / 2;      // world is 96 x 96 units; the car is about 2.3 long
-  const N = 449, CELL = SIZE / (N - 1);  // simulation grid
+// No rendering in here, so the whole thing can be run and tested on its own, or in a worker.
+// The land has no end: it is made of 96 x 96 unit gardens, each grown from the seed and its own
+// position, which agree with their neighbours along every shared edge.
+const puddleWorldSource = function () {
+  const SIZE = 96, HALF = SIZE / 2;      // one garden; the car is about 2.3 units long
+  const N = 449, CELL = SIZE / (N - 1);  // its grid
   const POND_LEVEL = -0.75;
   const GRASS = 0, SAND = 1, DIRT = 2, GRAVEL = 3;
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const mod = (a, n) => ((a % n) + n) % n;
   const lerp = (a, b, t) => a + (b - a) * t;
   const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -31,11 +34,17 @@
   }
   const fbm = (x, y) => noise(x, y) * 0.55 + noise(x * 2.1 + 7, y * 2.1 + 3) * 0.3 + noise(x * 4.3 + 1, y * 4.3 + 9) * 0.15;
 
+  // Heights along the edges between gardens come from the seed alone, so both sides agree.
+  function edgeHeight(seed, x, z) { const a = seed % 5000, h = (fbm(x * 0.024 + a, z * 0.024 - a) - 0.47) * 9 + (noise(x * 0.11 + a, z * 0.11) - 0.5) * 0.9 + 0.7; return h < 0 ? h * 0.18 : h; }
+  const rimOf = (x, z) => HALF - Math.max(Math.abs(x), Math.abs(z)); // distance to the edge, in garden coordinates
+  // Where lanes cross an edge. side 0: between (i-1, j) and (i, j). side 1: between (i, j-1) and (i, j).
+  const crossing = (seed, side, i, j) => { const a = (seed % 100003) + side * 7919; return hash(i * 3 + a, j * 5 - a) < 0.16 ? null : (hash(i * 11 - a, j * 17 + a) - 0.5) * 52; };
+
   // ---------------------------------------------------------------- planning a garden
   // Everything about the layout comes from the seed: the lie of the land, where the pond and
   // dunes sit, who lives where, and how the lanes wind between them.
-  function planGarden(seed) {
-    const r = rng(seed), ox = Math.floor(r() * 4000) + 200, oz = Math.floor(r() * 4000) + 200;
+  function planGarden(tileSeed, seed, tx, tz) {
+    const r = rng(tileSeed), ox = Math.floor(r() * 4000) + 200, oz = Math.floor(r() * 4000) + 200;
     const n = (x, z) => noise(x + ox, z + oz), f = (x, z) => fbm(x + ox, z + oz);
     const between = (a, b) => a + (b - a) * r();
 
@@ -74,24 +83,28 @@
     for (let z = -HALF; z < HALF; z += 3) for (let x = -HALF; x < HALF; x += 3) samples.push(field(x, z));
     samples.sort((a, b) => a - b);
     const cutoff = samples[Math.floor(samples.length * between(0.74, 0.88))];
-    const duneAt = (x, z) => smooth(cutoff - 0.02, cutoff + 0.06, field(x, z));
+    const duneAt = (x, z) => smooth(cutoff - 0.02, cutoff + 0.06, field(x, z)) * smooth(5, 13, rimOf(x, z));
     const da = between(0, Math.PI), dx = Math.cos(da) * 0.38, dz = Math.sin(da) * 0.38, dh = between(1.3, 2);
 
     const baseHeight = (x, z) => {
+      const rim = rimOf(x, z), blend = smooth(2, 18, rim), edge = blend < 1 ? edgeHeight(seed, x + tx * SIZE, z + tz * SIZE) : 0;
+      if (!blend) return edge;
       let h = landAt(x, z);
       const dune = duneAt(x, z);
       if (dune > 0) h = lerp(h, h * 0.45 + 0.4 + Math.pow(Math.max(0, 1.03 - Math.hypot(Math.sin(x * dx + z * dz + n(x * 0.06, z * 0.06) * 4.5), 0.25)), 1.25) * dh * (0.5 + n(x * 0.07 + 9, z * 0.07)), dune);
       const d = pondDist(x, z);
       h = lerp(h, -0.45 + (d - pond.r) * 0.08, smooth(pond.r + 10, pond.r + 1.5, d));
-      return lerp(h, -1.95, smooth(pond.r + 1.2, 2, d));
+      h = lerp(h, -1.95, smooth(pond.r + 1.2, 2, d));
+      return blend < 1 ? lerp(edge, h, blend) : h;
     };
 
-    // --- houses: home first, then neighbours, all spread out and on fairly level ground ---
+    // --- houses: home first in the first garden, then neighbours, all spread out and on fairly level ground ---
     const steep = (x, z) => Math.hypot(baseHeight(x + 3, z) - baseHeight(x - 3, z), baseHeight(x, z + 3) - baseHeight(x, z - 3));
     const houses = [], ids = ['teapot', 'can', 'pot', 'mushroom', 'birdhouse'];
     for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-    for (const id of ['home', ...ids]) {
-      const pad = id === 'home' ? 7.5 : 3, edge = HALF - (id === 'home' ? 13 : 8);
+    const first = !tx && !tz;
+    for (const id of first ? ['home', ...ids] : ids.slice(0, 3 + Math.floor(r() * 2))) {
+      const pad = id === 'home' ? 7.5 : 3, edge = HALF - (id === 'home' ? 15 : 10);
       let best = null, score = Infinity;
       for (let t = 0; t < 90; t++) {
         const x = between(-edge, edge), z = between(-edge, edge);
@@ -105,10 +118,10 @@
     }
     // face the gate towards the middle of things, turned a little
     houses.forEach((h, i) => {
-      const a = Math.atan2(-h.x * 0.8 + pond.x * 0.2, -h.z * 0.8 + pond.z * 0.2) + between(-0.6, 0.6), L = i ? between(8.5, 11) : 13;
+      const a = Math.atan2(-h.x * 0.8 + pond.x * 0.2, -h.z * 0.8 + pond.z * 0.2) + between(-0.6, 0.6), L = i || !first ? between(8.5, 11) : 13;
       h.kind = i === 0 || i % 2 === 0 ? GRAVEL : DIRT;
       h.stop = { x: h.x + Math.sin(a) * 4.6, z: h.z + Math.cos(a) * 4.6 };
-      h.gate = [clamp(h.x + Math.sin(a) * L, 5 - HALF, HALF - 5), clamp(h.z + Math.cos(a) * L, 5 - HALF, HALF - 5)];
+      h.gate = [clamp(h.x + Math.sin(a) * L, 9 - HALF, HALF - 9), clamp(h.z + Math.cos(a) * L, 9 - HALF, HALF - 9)];
       h.face = a;
     });
 
@@ -118,7 +131,7 @@
     const cell = p => clamp(Math.floor((p[1] + HALF) / C), 0, Q - 1) * Q + clamp(Math.floor((p[0] + HALF) / C), 0, Q - 1);
     for (let i = 0; i < Q * Q; i++) {
       const [x, z] = at(i), rim = HALF - Math.max(Math.abs(x), Math.abs(z));
-      cost[i] = 1 + steep(x, z) * 0.9 + duneAt(x, z) * 0.8 + n(x * 0.13 + 5, z * 0.13) * 3 + smooth(6, 2, rim) * 5;
+      cost[i] = 1 + steep(x, z) * 0.9 + duneAt(x, z) * 0.8 + n(x * 0.13 + 5, z * 0.13) * 3 + (rim < 8 ? 60 : 0);
       if (Math.hypot(x - pond.x, z - pond.z) < pond.r + 3.5) cost[i] += 60;
       for (const h of houses) if (Math.hypot(x - h.x, z - h.z) < h.pad + 1.5) cost[i] += 40;
     }
@@ -144,7 +157,7 @@
       for (let pass = 0; pass < 5; pass++) for (let q = 1; q < out.length - 1; q++) for (const m of [0, 1]) out[q][m] = (out[q - 1][m] + out[q][m] * 2 + out[q + 1][m]) / 4;
       return out.reverse();
     };
-    const paths = [], lane = (a, b) => paths.push({ pts: curve(route(a, b), 0.4), w: 1.7, kind: DIRT });
+    const paths = [], lane = (a, b, tail = []) => paths.push({ pts: curve(route(a, b), 0.4).concat(tail), w: 1.7, kind: DIRT });
     const joined = [houses[0]], rest = houses.slice(1);
     const gap = (a, b) => Math.hypot(a.gate[0] - b.gate[0], a.gate[1] - b.gate[1]);
     while (rest.length) {
@@ -153,20 +166,24 @@
       lane(pick[1].gate, pick[2].gate); joined.push(pick[2]); rest.splice(pick[3], 1);
     }
     if (houses.length > 3) lane(houses[houses.length - 1].gate, houses[1].gate); // closes a loop
-    const far = houses[2] || houses[0], side = r() < 0.5 ? 0 : 1, out = far.gate.slice(); // one lane leaves the garden
-    out[side] = Math.sign(out[side] || 1) * (HALF - 0.1);
-    lane(far.gate, out);
+    // Lanes run on into the gardens next door: straight across the edge, so both halves line up.
+    for (const [side, i, j, sx, sz] of [[0, tx, tz, -1, 0], [0, tx + 1, tz, 1, 0], [1, tx, tz, 0, -1], [1, tx, tz + 1, 0, 1]]) {
+      const c = crossing(seed, side, i, j); if (c === null) continue;
+      const at = s => (sx ? [sx * (HALF + s), c] : [c, sz * (HALF + s)]), tail = []; for (let k = -22; k <= 8; k++) tail.push(at(k * 0.4));
+      const from = at(-9.2), near = houses.reduce((m, h) => (Math.hypot(h.gate[0] - from[0], h.gate[1] - from[1]) < Math.hypot(m.gate[0] - from[0], m.gate[1] - from[1]) ? h : m));
+      lane(near.gate, from, tail);
+    }
     for (const h of houses) {
       const L = Math.hypot(h.gate[0] - h.stop.x, h.gate[1] - h.stop.z), b = between(-0.13, 0.13) * L, s = h.stop;
       const mid = [(h.gate[0] + s.x) / 2 - ((h.gate[1] - s.z) / L) * b, (h.gate[1] + s.z) / 2 + ((h.gate[0] - s.x) / L) * b];
       paths.push({ pts: curve([h.gate, mid, [s.x, s.z]], 0.4), w: 1.35, kind: h.kind, house: h });
     }
-    return { n, pond, pondDist, duneAt, baseHeight, houses, paths };
+    return { n, r, pond, pondDist, duneAt, baseHeight, houses, paths };
   }
 
   // Raindrops roll downhill, pick up soil where they run fast and drop it where they slow.
   function erode(h, M, r) {
-    for (let d = 0; d < 26000; d++) {
+    for (let d = 0; d < 20000; d++) {
       let x = 1 + r() * (M - 3), z = 1 + r() * (M - 3), dx = 0, dz = 0, speed = 1, water = 1, soil = 0;
       for (let step = 0; step < 34; step++) {
         const ix = x | 0, iz = z | 0, k = iz * M + ix, u = x - ix, v = z - iz;
@@ -204,7 +221,7 @@
     return out;
   }
 
-  // Finds where storm runoff would go: flood the map upward from its edges and the pond so every
+  // Finds where storm runoff would go: flood the map upward from the pond so every
   // cell knows its way downhill, count how much land drains through each one, and keep the busiest
   // lines. Each becomes a winding channel with its own graded bed, dry until a storm fills it.
   function carveStreams(H, houses, pond, kind, seed) {
@@ -213,7 +230,8 @@
     const px = i => (i % M) * step * CELL - HALF, pz = i => Math.floor(i / M) * step * CELL - HALF;
     for (let i = 0; i < size; i++) {
       h[i] = H[Math.floor(i / M) * step * N + (i % M) * step];
-      for (const c of houses) if (Math.hypot(px(i) - c.x, pz(i) - c.z) < c.pad + 1) h[i] += 4; // flow round the houses
+      for (const c of houses) if (Math.hypot(px(i) - c.x, pz(i) - c.z) < c.pad + (c.pad > 5 ? 5 : 1.5)) h[i] += 4; // flow round the houses
+      h[i] += 5 * smooth(9, 2, rimOf(px(i), pz(i))); // and stay inside this garden
     }
     const heap = [], key = new Float32Array(size);
     const push = i => {
@@ -237,8 +255,7 @@
       return top;
     };
     for (let i = 0; i < size; i++) {
-      const x = i % M, z = Math.floor(i / M), edge = !x || !z || x === M - 1 || z === M - 1;
-      if (edge || (h[i] < pond.level && Math.hypot(px(i) - pond.x, pz(i) - pond.z) < pond.r + 4)) { seen[i] = 1; key[i] = h[i]; push(i); }
+      if ((h[i] < pond.level && Math.hypot(px(i) - pond.x, pz(i) - pond.z) < pond.r + 4)) { seen[i] = 1; key[i] = h[i]; push(i); }
     }
     while (heap.length) {
       const i = pop(), x = i % M, z = Math.floor(i / M);
@@ -254,19 +271,20 @@
     for (let q = size - 1; q >= 0; q--) if (down[order[q]] >= 0) acc[down[order[q]]] += acc[order[q]];
 
     // flowMap: direction and speed (r,g), how much this is stream bed (b), depth when brim-full (a)
-    const MIN = 620, flowMap = new Uint8Array(N * N * 4), near = new Float32Array(N * N).fill(9), ground = H.slice(), stones = [], r = rng(seed + 31);
-    const fed = new Uint8Array(size), done = new Uint8Array(size), surface = new Float32Array(size), outlets = [];
+    const MIN = 900, flowMap = new Uint8Array(N * N * 4), near = new Float32Array(N * N).fill(9), ground = H.slice(), stones = [], r = rng(seed + 31);
+    const fed = new Uint8Array(size), done = new Uint8Array(size), surface = new Float32Array(size);
     for (let i = 0; i < size; i++) if (acc[i] >= MIN && down[i] >= 0) fed[down[i]] = 1;
     for (let i = 0; i < flowMap.length; i += 4) flowMap[i] = flowMap[i + 1] = 128;
     const cellOf = (x, z) => clamp(Math.round((z + HALF) / CELL), 0, N - 1) * N + clamp(Math.round((x + HALF) / CELL), 0, N - 1);
+    const inPond = k => ground[k] < pond.level + 0.12 && Math.hypot((k % N) * CELL - HALF - pond.x, Math.floor(k / N) * CELL - HALF - pond.z) < pond.r + 4;
     for (let i = 0; i < size; i++) {
       if (acc[i] < MIN || fed[i]) continue;
       const line = [], ids = [];
       let j = i, joins = -1;
       for (; j >= 0; j = down[j]) { line.push([px(j), pz(j), acc[j]]); ids.push(j); if (done[j]) { joins = j; break; } done[j] = 1; }
+      while (line.length > 1 && rimOf(line[0][0], line[0][1]) < 8.5) { surface[ids[0]] = h[ids[0]]; line.shift(); ids.shift(); }
       const n = line.length, last = n - 1;
       if (n < 14) { if (joins < 0) for (const q of ids) surface[q] = h[q]; else for (const q of ids) if (q !== joins) surface[q] = surface[joins]; continue; }
-      const end = line[last], offEdge = joins < 0 && Math.max(Math.abs(end[0]), Math.abs(end[1])) > HALF - 1;
       // relax the grid-stepped line into curves, then let it meander
       for (let pass = 0; pass < 14; pass++) for (let q = 1; q < last; q++) for (const m of [0, 1]) line[q][m] = (line[q - 1][m] + line[q][m] * 2 + line[q + 1][m]) / 4;
       const dir = line.map((_, q) => { const a = line[Math.max(0, q - 2)], b = line[Math.min(last, q + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; });
@@ -274,13 +292,12 @@
       line.forEach((p, q) => { p[0] -= dir[q][1] * bend[q]; p[1] += dir[q][0] * bend[q]; });
       line.forEach((_, q) => { const a = line[Math.max(0, q - 1)], b = line[Math.min(last, q + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; dir[q] = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; });
       // water level: just under the banks, never uphill, stepping down through pools and little falls
-      const bank = line.map(p => ground[cellOf(p[0], p[1])]), lvl = new Float32Array(n), foot = joins >= 0 ? surface[joins] : offEdge ? -99 : pond.level;
+      const bank = line.map(p => ground[cellOf(p[0], p[1])]), lvl = new Float32Array(n), foot = joins >= 0 ? surface[joins] : pond.level;
       for (let q = last; q >= 0; q--) { let g = 0, c = 0; for (let t = -3; t <= 3; t++) if (bank[q + t] !== undefined) { g += bank[q + t]; c++; } lvl[q] = Math.max(g / c - 0.1, q < last ? lvl[q + 1] : foot, foot); }
-      if (foot > -90) lvl[last] = foot;
+      lvl[last] = foot;
       for (let q = 0; q <= last; q++) { const S = 0.34, t = lvl[q] / S, step = (Math.floor(t) + smooth(0.55, 1, t - Math.floor(t))) * S; lvl[q] = Math.max(lerp(lvl[q], step, 0.6 * smooth(0, 8, last - q)), foot); }
       ids.forEach((id, q) => { if (id !== joins) surface[id] = lvl[q]; });
-      if (offEdge) outlets.push({ x: clamp(end[0], -HALF, HALF), z: clamp(end[1], -HALF, HALF), size: Math.min(1, end[2] / 3000) });
-      const wide = line.map((p, q) => { const big = Math.min(1, 0.4 + p[2] / 5000) * smooth(0, 18, q), ford = kind[cellOf(p[0], p[1])] >= DIRT; return { R: (0.35 + big * 0.62 + (noise(q * 0.3, i) - 0.5) * 0.25) * (ford ? 1.3 : 1), D: (0.05 + big * 0.22) * (ford ? 0.75 : 1), on: smooth(0, 6, q) }; });
+      const wide = line.map((p, q) => { const big = Math.min(1, 0.4 + p[2] / 9000) * smooth(0, 18, q), ford = kind[cellOf(p[0], p[1])] >= DIRT; return { R: (0.35 + big * 0.62 + (noise(q * 0.3, i) - 0.5) * 0.25) * (ford ? 1.3 : 1), D: (0.05 + big * 0.22) * (ford ? 0.75 : 1), on: smooth(0, 6, q) }; });
       line.forEach((p, q) => {
         const { R, D, on } = wide[q], span = R * 2.2, [dx, dz] = dir[q], fall = Math.max(0, lvl[Math.max(0, q - 1)] - lvl[Math.min(last, q + 1)]) / 0.86;
         const speed = clamp(0.9 + fall * 9, 0.9, 4.4) / 4.5;
@@ -291,23 +308,39 @@
             near[k] = u;
             const along = ex * dx + ez * dz, o = clamp(q + Math.sign(along), 0, last), L = lerp(lvl[q], lvl[o], clamp(Math.abs(along) / 0.43, 0, 0.5));
             const bed = u < 1 ? L - D * (1 - u * u) : L + 0.07 * smooth(1, 1.35, u) + Math.max(0, u - 1.35) * 0.1; // a rounded bed between low banks
-            H[k] = lerp(ground[k], bed, smooth(2.2, 1.35, u) * on);
+            H[k] = lerp(ground[k], bed, smooth(2.2, 1.35, u) * on); if (inPond(k)) H[k] = Math.min(H[k], ground[k]); // the mouth stays open
             const f = smooth(1.9, 0.5, u) * on, depth = L - H[k];
             flowMap[k * 4] = 128 + dx * speed * 127; flowMap[k * 4 + 1] = 128 + dz * speed * 127; flowMap[k * 4 + 2] = f * 255; flowMap[k * 4 + 3] = u < 1.7 && on > 0.3 ? clamp((depth + 0.1) / 0.6 * 255, 1, 255) : 0;
           }
         if (q > 14 && q < last - 6 && r() < 0.3 && kind[cellOf(p[0], p[1])] < DIRT) { const a = (r() - 0.5) * 1.7 * R; stones.push({ x: p[0] - dz * a, z: p[1] + dx * a, s: 0.2 + r() * r() * 0.42 }); }
       });
     }
+    // banks: however deep the channel cuts or however high it rides, the land beside it slopes no more
+    // steeply than a car can climb. Two sweeps carry the limits outward from every channel.
+    const S1 = 0.5 * CELL, S2 = S1 * Math.SQRT2, hi = new Float32Array(N * N).fill(1e6), lo = new Float32Array(N * N).fill(-1e6), before = H.slice();
+    for (let k = 0; k < N * N; k++) if (near[k] < 1.45) hi[k] = lo[k] = H[k];
+    const ease = (k, j, d) => { if (hi[j] + d < hi[k]) hi[k] = hi[j] + d; if (lo[j] - d > lo[k]) lo[k] = lo[j] - d; };
+    for (let z = 1; z < N; z++) for (let x = 1; x < N - 1; x++) { const k = z * N + x; ease(k, k - 1, S1); ease(k, k - N, S1); ease(k, k - N - 1, S2); ease(k, k - N + 1, S2); }
+    for (let z = N - 2; z >= 0; z--) for (let x = N - 2; x > 0; x--) { const k = z * N + x; ease(k, k + 1, S1); ease(k, k + N, S1); ease(k, k + N + 1, S2); ease(k, k + N - 1, S2); }
+    for (let k = 0; k < N * N; k++) {
+      if (near[k] < 1.45 || hi[k] > 1e5 || inPond(k) || (H[k] <= hi[k] && H[k] >= lo[k])) continue;
+      const x = (k % N) * CELL - HALF, z = Math.floor(k / N) * CELL - HALF; let on = smooth(2, 5, rimOf(x, z)); // never at the shared border
+      for (const c of houses) on *= smooth(c.pad - 0.5, c.pad + 1.5, Math.hypot(x - c.x, z - c.z));
+      H[k] = lerp(H[k], clamp(H[k], Math.min(lo[k], hi[k]), Math.max(lo[k], hi[k])), on);
+    }
+    for (let pass = 0; pass < 2; pass++) for (let z = 2; z < N - 2; z++) for (let x = 2; x < N - 2; x++) { const k = z * N + x; if (near[k] >= 1.2 && H[k] !== before[k]) H[k] = (H[k] * 2 + (H[k - 1] + H[k + 1] + H[k - N] + H[k + N]) * 0.5) / 4; }
     // water piles up against a stone and breaks white just below it
     for (const t of stones) { const c = cellOf(t.x, t.z), dx = (flowMap[c * 4] - 128) / 127, dz = (flowMap[c * 4 + 1] - 128) / 127, L = Math.hypot(dx, dz) || 1; for (let q = 0; q < 4; q++) { const k = cellOf(t.x + dx / L * q * CELL, t.z + dz / L * q * CELL), v = Math.max(Math.hypot(flowMap[k * 4] - 128, flowMap[k * 4 + 1] - 128), 1), up = Math.min(125, v + (72 - q * 14) * Math.min(1, t.s * 2.4)) / v; flowMap[k * 4] = 128 + (flowMap[k * 4] - 128) * up; flowMap[k * 4 + 1] = 128 + (flowMap[k * 4 + 1] - 128) * up; } }
     const streamCells = [];
     for (let k = 0; k < N * N; k++) if (near[k] < 0.6 && flowMap[k * 4 + 2] > 150) streamCells.push(k);
-    return { flowMap, outlets, streamCells, stones };
+    return { flowMap, streamCells, stones };
   }
 
-  function createWorld(seed) {
-    const { n: noise, pond, pondDist, duneAt, baseHeight, houses, paths } = planGarden(seed);
-    const world = {};
+  // One garden, start to finish. Pure: the same arguments always give the same garden.
+  // `thin` sows fewer plants for phones.
+  function createTile(seed, tx, tz, thin = 1) {
+    const X0 = tx * SIZE, Z0 = tz * SIZE, tileSeed = !tx && !tz ? seed : (hash(tx * 73 + (seed % 9973), tz * 179 + (seed >> 9)) * 2 ** 31) | 0;
+    const { r, pond, pondDist, duneAt, baseHeight, houses, paths } = planGarden(tileSeed, seed, tx, tz);
     const H = new Float32Array(N * N);      // ground height, including ruts pressed in by tyres
     const splat = new Uint8Array(N * N * 4); // r sand, g dirt, b gravel, a unused
     const kind = new Uint8Array(N * N);
@@ -329,6 +362,7 @@
       const n = p.pts.length, off = i => { const l = meet.get(p.pts[i].map(v => v.toFixed(2)).join()); return l.reduce((a, b) => a + b) / l.length - p.y[i]; };
       const a = off(0), b = off(n - 1);
       p.y = p.y.map((y, i) => y + a * smooth(Math.min(16, n * 0.6), 0, i) + b * smooth(Math.min(16, n * 0.6), 0, n - 1 - i));
+      p.y = p.y.map((y, i) => { const t = smooth(9, 4.5, rimOf(p.pts[i][0], p.pts[i][1])); return t ? lerp(y, Math.max(-0.2, edgeHeight(seed, p.pts[i][0] + X0, p.pts[i][1] + Z0)), t) : y; }); // the garden next door does the same
       if (p.house) p.house.y = p.y[n - 1];
     }
 
@@ -354,7 +388,7 @@
         maxW[k] = Math.max(maxW[k], t);
         roadDist[k] = Math.min(roadDist[k], d);
         const x = (k % N) * CELL - HALF, z = Math.floor(k / N) * CELL - HALF;
-        const edge = smooth(0.25, -0.35, d + (noise(x * 1.3, z * 1.3) - 0.5) * 0.9);
+        const edge = smooth(0.25, -0.35, d + (noise((x + X0) * 1.3, (z + Z0) * 1.3) - 0.5) * 0.9);
         const arr = p.kind === DIRT ? wDirt : wGravel;
         arr[k] = Math.max(arr[k], edge);
         wheel[k] = Math.max(wheel[k], Math.exp(-(((d + w - 0.55) / 0.24) ** 2)) * edge);
@@ -362,94 +396,178 @@
     }
 
     for (let zi = 0; zi < N; zi++) for (let xi = 0; xi < N; xi++) {
-      const k = zi * N + xi, x = xi * CELL - HALF, z = zi * CELL - HALF;
+      const k = zi * N + xi, x = xi * CELL - HALF, z = zi * CELL - HALF, gx = x + X0, gz = z + Z0;
       let h = baseHeight(x, z);
-      for (const c of houses) h = lerp(h, c.y, smooth(c.pad + 2.5, c.pad, Math.hypot(x - c.x, z - c.z)));
+      for (const c of houses) h = lerp(h, c.y, smooth(c.pad + (c.pad > 5 ? 7 : 4), c.pad, Math.hypot(x - c.x, z - c.z)));
       if (sumW[k] > 0) h = lerp(h, sumY[k] / sumW[k], maxW[k]);
 
       const pd = pondDist(x, z) - pond.r;
-      let sand = Math.max(duneAt(x, z), smooth(5.8, 2.8, pd + (noise(x * 0.5, z * 0.5) - 0.5) * 3));
+      let sand = Math.max(duneAt(x, z), smooth(5.8, 2.8, pd + (noise(gx * 0.5, gz * 0.5) - 0.5) * 3));
       let gravel = wGravel[k], dirt = wDirt[k] * (1 - gravel);
-      const drift = duneAt(x, z) * smooth(0.45, 0.7, noise(x * 0.3 + 4, z * 0.3)); // sand blown across the lane
+      const drift = duneAt(x, z) * smooth(0.45, 0.7, noise(gx * 0.3 + 4, gz * 0.3)); // sand blown across the lane
       dirt *= 1 - drift * 0.9;
       const hard = dirt + gravel;
       sand *= 1 - hard;
 
       // Lanes sit a little low and are full of dips: that is where the water ends up.
-      const pot = smooth(0.52, 0.8, noise(x * 0.36 + 31, z * 0.36 + 17)) * 0.46 + smooth(0.6, 0.85, noise(x * 1.1 + 3, z * 1.1 + 8)) * 0.12;
+      const pot = smooth(0.52, 0.8, noise(gx * 0.36 + 31, gz * 0.36 + 17)) * 0.46 + smooth(0.6, 0.85, noise(gx * 1.1 + 3, gz * 1.1 + 8)) * 0.12;
       const crown = clamp(-roadDist[k] / 1.3, 0, 1);
       h += hard * (crown * 0.1 - 0.02 - pot) - wheel[k] * 0.035;
-      h += (1 - hard) * (noise(x * 0.9, z * 0.9) - 0.5) * 0.2 + hard * (noise(x * 1.9, z * 1.9) - 0.5) * 0.05;
+      h += (1 - hard) * (noise(gx * 0.9, gz * 0.9) - 0.5) * 0.2 + hard * (noise(gx * 1.9, gz * 1.9) - 0.5) * 0.05;
 
       H[k] = h;
       splat[k * 4] = sand * 255; splat[k * 4 + 1] = dirt * 255; splat[k * 4 + 2] = gravel * 255; splat[k * 4 + 3] = 255;
       kind[k] = gravel > 0.5 ? GRAVEL : dirt > 0.5 ? DIRT : sand > 0.5 ? SAND : GRASS;
     }
 
-    const { flowMap, outlets, streamCells, stones } = carveStreams(H, houses, pond, kind, seed);
+    const { flowMap, streamCells, stones } = carveStreams(H, houses, pond, kind, tileSeed);
 
-    // --- water ---
-    const W = new Float32Array(N * N);     // standing water depth
-    const damp = new Float32Array(N * N);  // soaked ground, lingers after a puddle drains
-    const track = new Float32Array(N * N); // tyre marks
-    const rut = new Float32Array(N * N);   // how far tyres have pressed the ground down
-    const state = new Uint8Array(N * N * 4);
-    const hardCells = [];
-    for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) if (kind[z * N + x] >= DIRT) hardCells.push(z * N + x);
-    const isHard = Uint8Array.from(kind, k => (k >= DIRT ? 1 : 0));
 
-    // Rain lands on every cell. Grass and sand soak it up at once; packed dirt and gravel
-    // shed it downhill, so puddles collect wherever the lane dips (or where you left ruts).
-    // This cheap version runs away from the car; next to it the wave solver below moves the water.
-    function flow(dt, rain, from, to, back, first) {
-      const gain = rain * 0.0095 * dt, loss = (rain > 0.25 ? 0.0016 : 0.0042) * dt, n = hardCells.length;
-      for (let q = from; q < to; q++) {
-        const i = hardCells[back ? n - 1 - q : q], z = (i / N) | 0, x = i - z * N;
-        let w = W[i];
-        if (first) w = Math.max(0, w + gain - loss);
-        if (w > 0.0004 && !(x >= winX && z >= winZ && x < winX + M && z < winZ + M)) {
-          const g = H[i];
-          for (let m = 0; m < 4; m++) {
-            const j = i + (m === 0 ? 1 : m === 1 ? -1 : m === 2 ? N : -N);
-            const diff = g + w - H[j] - W[j];
-            if (diff > 0) {
-              const f = Math.min(w, diff) * 0.24;
-              w -= f;
-              if (isHard[j]) W[j] += f;
-            }
-          }
+    // Where puddles stand: fill every dip in the lanes to the brim. Water that reaches grass or sand soaks away.
+    const basin = new Float32Array(N * N), level = new Float32Array(N * N).fill(Infinity), heap = [];
+    const push = (k, v) => { level[k] = v; let c = heap.push(k) - 1; while (c > 0) { const p = (c - 1) >> 1; if (level[heap[p]] <= v) break; heap[c] = heap[p]; c = p; } heap[c] = k; };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let c = 0; for (;;) { let k = c * 2 + 1; if (k >= heap.length) break; if (k + 1 < heap.length && level[heap[k + 1]] < level[heap[k]]) k++; if (level[heap[k]] >= level[last]) break; heap[c] = heap[k]; c = k; } heap[c] = last; } return top; };
+    const isHard = k => kind[k] >= DIRT;
+    for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) { const k = z * N + x; if (!isHard(k)) continue; if (x < 3 || z < 3 || x > N - 4 || z > N - 4 || !isHard(k - 1) || !isHard(k + 1) || !isHard(k - N) || !isHard(k + N)) push(k, Math.max(H[k], [k - 1, k + 1, k - N, k + N].reduce((m, j) => (isHard(j) ? m : Math.min(m, H[j] + 0.08)), x < 3 || z < 3 || x > N - 4 || z > N - 4 ? H[k] : 1e8))); } // the turf at the edge holds a little back
+    while (heap.length) { const k = pop(); for (const j of [k - 1, k + 1, k - N, k + N]) if (isHard(j) && level[j] === Infinity) push(j, Math.max(H[j], level[k])); }
+    for (let k = 0; k < N * N; k++) if (level[k] < 1e8) basin[k] = clamp(level[k] - H[k], 0, 0.6);
+
+    const height = (x, z) => { const fx = clamp(toCell(x), 0, N - 1.001), fz = clamp(toCell(z), 0, N - 1.001), k = (fz | 0) * N + (fx | 0), a = fx % 1, b = fz % 1; return lerp(lerp(H[k], H[k + 1], a), lerp(H[k + N], H[k + N + 1], a), b); };
+    const kindAt = (x, z) => kind[clamp(Math.round(toCell(z)), 0, N - 1) * N + clamp(Math.round(toCell(x)), 0, N - 1)], roadAt = (x, z) => roadDist[clamp(Math.round(toCell(z)), 0, N - 1) * N + clamp(Math.round(toCell(x)), 0, N - 1)], streamy = (x, z) => flowMap[(clamp(Math.round(toCell(z)), 0, N - 1) * N + clamp(Math.round(toCell(x)), 0, N - 1)) * 4 + 2];
+
+    // --- plants and litter, sown where each one would really turn up ---
+    const solids = [], plants = {};
+    const home = houses.find(h => h.id === 'home');
+    if (home) {
+      const at = (x, z, f = home.face) => [home.x + Math.cos(f) * x + Math.sin(f) * z, home.z - Math.sin(f) * x + Math.cos(f) * z];
+      for (const x of [-1.2, 0, 1.2, 3.2]) for (const z of [-0.7, 0.7]) { const p = at(x, z - (x > 2 ? 0.3 : 0)); solids.push({ x: p[0], z: p[1], r: 1.05 }); }
+      const p = at(-6.6, 0.6), f = home.face + 0.35; home.shelfAt = [p[0], height(p[0], p[1]) - 0.05, p[1], f];
+      for (const x of [-2.4, -0.8, 0.8, 2.4]) solids.push({ x: p[0] + Math.cos(f) * x - Math.sin(f) * 0.9, z: p[1] - Math.sin(f) * x - Math.cos(f) * 0.9, r: 1.15 });
+    }
+    for (const h of houses) if (h !== home) solids.push({ x: h.x, z: h.z, r: 1.95 });
+    // a fuel pump beside one driveway in every garden
+    const pumpHouse = home || houses[0], pf = pumpHouse.face, ps = pumpHouse.stop, pump = { x: ps.x + Math.cos(pf) * 2.3, z: ps.z - Math.sin(pf) * 2.3, face: pf - Math.PI / 2, stop: [ps.x, ps.z], free: !!home };
+    pump.y = height(pump.x, pump.z); solids.push({ x: pump.x, z: pump.z, r: 0.42 });
+    const blocked = (x, z) => houses.some(h => Math.hypot(h.x - x, h.z - z) < (h === home ? 9.5 : 3.6) || Math.hypot(h.stop.x - x, h.stop.z - z) < 3.6);
+    const sow = (name, count, ok, scale, solid = 0, clump = 1) => {
+      const list = (plants[name] ||= { solid, at: [] }).at, goal = list.length / 6 + count; let tries = 0;
+      while (list.length / 6 < goal && tries++ < count * 60) {
+        const c0 = [(r() - 0.5) * SIZE, (r() - 0.5) * SIZE]; if (!ok(...c0)) continue;
+        for (let k = 0; k < clump && list.length / 6 < goal; k++) {
+          const x = k ? c0[0] + (r() - 0.5) * 5 : c0[0], z = k ? c0[1] + (r() - 0.5) * 5 : c0[1];
+          if (rimOf(x, z) < 0.2 || !ok(x, z) || roadAt(x, z) < 0.8 || blocked(x, z)) continue;
+          const s = lerp(scale[0], scale[1], r()); list.push(x + X0, height(x, z) - 0.04, z + Z0, s, r() * 6.28, (r() - 0.5) * 0.12); if (solid) solids.push({ x, z, r: solid * s });
         }
-        W[i] = w;
       }
+    };
+    const on = (k, f = () => true) => (x, z) => kindAt(x, z) === k && streamy(x, z) < 90 && f(x, z), patchy = (o, t) => (x, z) => noise((x + X0) * 0.09 + o + (seed % 97), (z + Z0) * 0.09) > t, away = (x, z) => pondDist(x, z) > pond.r + 1, q = thin;
+    sow('daisy', 90 * q | 0, on(GRASS, patchy(10, 0.5)), [0.55, 1.15], 0, 5); sow('poppy', 60 * q | 0, on(GRASS, patchy(60, 0.52)), [0.6, 1.2], 0, 6); sow('clock', 26 * q | 0, on(GRASS), [0.6, 1.1], 0, 2);
+    sow('bluebell', 55 * q | 0, on(GRASS, patchy(140, 0.55)), [0.6, 1.1], 0, 7); sow('fern', 40 * q | 0, on(GRASS, patchy(200, 0.45)), [0.6, 1.3], 0, 3);
+    sow('clover', 170 * q | 0, on(GRASS), [0.6, 1.2], 0, 6); sow('toadstool', 34, on(GRASS, patchy(90, 0.45)), [0.7, 1.7], 0.3, 4);
+    sow('pebble', 90, (x, z) => away(x, z) && streamy(x, z) < 90 && kindAt(x, z) <= SAND, [0.35, 1.7], 0.48, 3); sow('twig', 14, on(GRASS), [0.7, 1.2], 0.4); sow('pinecone', 12, on(GRASS), [0.8, 1.2], 0.5, 2);
+    sow('reed', 46, (x, z) => { const d = pond.level - height(x, z); return pondDist(x, z) < pond.r + 2.5 && d > -0.12 && d < 0.35; }, [0.7, 1.25], 0, 7);
+    const bankside = (x, z) => { const f = streamy(x, z); return f > 15 && f < 110 && kindAt(x, z) === GRASS; };
+    sow('fern', 34 * q | 0, bankside, [0.4, 0.9]); sow('bluebell', 22 * q | 0, bankside, [0.6, 1], 0, 2); sow('reed', 26, bankside, [0.45, 0.8], 0, 2);
+    plants.stone = { solid: 0, at: stones.flatMap(t => [t.x + X0, height(t.x, t.z) - 0.05 * t.s, t.z + Z0, t.s, r() * 6.28, 0]) };
+
+    // --- places where something might have been lost ---
+    const spots = [], clear = (x, z, pad) => rimOf(x, z) > 3 && !solids.some(s => Math.hypot(s.x - x, s.z - z) < s.r + pad);
+    for (let t = 0; t < 1500 && spots.length < 26; t++) { const x = (r() - 0.5) * (SIZE - 8), z = (r() - 0.5) * (SIZE - 8); if (pondDist(x, z) < pond.r + 1.5 || !clear(x, z, 1) || blocked(x, z) || spots.some(p => Math.hypot(p[0] - x, p[1] - z) < (spots.length < 14 ? 13 : 7))) continue; spots.push([x, z]); }
+    const wade = pondDist(pond.x, pond.z) < pond.r ? [pond.x, pond.z] : null;
+
+    // --- bytes for the graphics chip and the map ---
+    const M = N - 1, C = M * M, out = { H: new Float32Array(C), splat: new Uint8Array(C * 4), flow: new Uint8Array(C * 4), state: new Uint8Array(C * 4), kind: new Uint8Array(C), map: new Uint8ClampedArray((M / 4) ** 2 * 4) };
+    for (let z = 0, o = 0; z < M; z++) for (let x = 0; x < M; x++, o++) {
+      const k = z * N + x, i = o * 4, X = x * CELL - HALF, Z = z * CELL - HALF;
+      out.H[o] = H[k]; out.kind[o] = kind[k] | (pondDist(X, Z) < pond.r + 4 ? 4 : 0);
+      out.splat[i] = splat[k * 4]; out.splat[i + 1] = splat[k * 4 + 1]; out.splat[i + 2] = splat[k * 4 + 2]; out.splat[i + 3] = basin[k] * 425;
+      out.flow.set(flowMap.subarray(k * 4, k * 4 + 4), i);
+      // ground slope, sampled so that it agrees with the garden next door
+      const far = (dx, dz) => { const a = x + dx, b = z + dz; return a < 0 || b < 0 || a >= N || b >= N ? 2 * H[k] - H[(z - dz) * N + x - dx] : H[b * N + a]; };
+      const sx = (far(-1, 0) - far(1, 0) + (far(-2, 0) - far(2, 0)) * 0.5) / (4 * CELL), sz = (far(0, -1) - far(0, 1) + (far(0, -2) - far(0, 2)) * 0.5) / (4 * CELL), L = Math.hypot(sx, 1, sz);
+      out.state[i] = 128 + (sx / L) * 127; out.state[i + 1] = 128 + (sz / L) * 127;
+    }
+    const inks = [[104, 150, 66], [232, 206, 146], [140, 98, 62], [176, 172, 164]], K = M / 4;
+    for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) { const o = j * 4 * M + i * 4, p = (j * K + i) * 4; let c = inks[out.kind[o] & 3]; if (out.kind[o] & 4 && out.H[o] < pond.level) c = [64, 132, 164]; const f = clamp(0.98 + (out.state[o * 4] + out.state[o * 4 + 1] - 256) * 0.004, 0.6, 1.25); for (let m = 0; m < 3; m++) out.map[p + m] = c[m] * f; out.map[p + 3] = 255; }
+    const depths = []; { const R = pond.r + 4; for (let ring = 0; ring <= 40; ring++) for (let a = 0; a <= 72; a++) { const q = 0.01 + (R - 0.01) * ring / 40, t = a / 72 * Math.PI * 2; depths.push(pond.level - height(pond.x + Math.cos(t) * q, pond.z - Math.sin(t) * q)); } }
+
+    const shift = p => { p.x += X0; p.z += Z0; return p; }, pair = p => [p[0] + X0, p[1] + Z0];
+    for (const h of houses) { shift(h); shift(h.stop); h.gate = pair(h.gate); if (h.shelfAt) { h.shelfAt[0] += X0; h.shelfAt[2] += Z0; } }
+    solids.forEach(shift); shift(pump); pump.stop = pair(pump.stop); shift(pond); for (const k in plants) plants[k].at = Float32Array.from(plants[k].at);
+    const runs = []; for (let t = 0; t < 60 && streamCells.length; t++) { const c = streamCells[Math.floor(r() * streamCells.length)]; runs.push([(c % N) * CELL - HALF + X0, Math.floor(c / N) * CELL - HALF + Z0]); }
+    return { tx, tz, tileSeed, ...out, depths: Float32Array.from(depths), pond: { ...pond }, houses: houses.map(({ id, x, y, z, face, stop, gate, shelfAt }) => ({ id, x, y, z, face, stop, gate, shelfAt })), solids, pump, plants, spots: spots.map(pair), wade: wade && pair(wade), runs };
+  }
+  const buffersOf = t => [t.H, t.splat, t.flow, t.state, t.kind, t.map, t.depths, ...Object.values(t.plants).map(p => p.at)].map(a => a.buffer);
+
+  // ---------------------------------------------------------------- the endless garden
+  // Nine gardens are held at once, in maps that wrap round: walk off one side and you are on the
+  // other, where the garden ahead has meanwhile replaced the one left behind. Nothing ever moves in
+  // memory, and neither the water nor the shaders notice where one garden stops and the next begins.
+  const T = N - 1, NT = T * 3; // cells per garden, cells per map
+  function createWorld(seed, thin = 1) {
+    const world = { seed, runoff: 0, fill: 0, soak: 0 }, slots = new Array(9).fill(null);
+    const H = new Float32Array(NT * NT), kind = new Uint8Array(NT * NT), basin = new Uint8Array(NT * NT), flowMap = new Uint8Array(NT * NT * 4), state = new Uint8Array(NT * NT * 4);
+    const toCell = v => (v + HALF) / CELL, tileOf = v => Math.floor((v + HALF) / SIZE), slotOf = (tx, tz) => mod(tz, 3) * 3 + mod(tx, 3);
+    const tileAt = (x, z) => { const tx = tileOf(x), tz = tileOf(z), t = slots[slotOf(tx, tz)]; return t && t.tx === tx && t.tz === tz ? t : null; };
+    const idx = (gx, gz) => mod(gz, NT) * NT + mod(gx, NT), cellAt = (x, z) => idx(Math.round(toCell(x)), Math.round(toCell(z)));
+
+    function install(t) { // returns the garden that had to make room
+      const slot = slotOf(t.tx, t.tz), old = slots[slot], ox = mod(t.tx, 3) * T, oz = mod(t.tz, 3) * T; slots[slot] = t;
+      for (let z = 0; z < T; z++) {
+        const a = z * T, b = (oz + z) * NT + ox;
+        H.set(t.H.subarray(a, a + T), b); kind.set(t.kind.subarray(a, a + T), b); flowMap.set(t.flow.subarray(a * 4, (a + T) * 4), b * 4); state.set(t.state.subarray(a * 4, (a + T) * 4), b * 4);
+        for (let x = 0; x < T; x++) basin[b + x] = t.splat[(a + x) * 4 + 3];
+      }
+      world.tiles = slots.filter(Boolean); world.houses = world.tiles.flatMap(q => q.houses); world.pumps = world.tiles.map(q => q.pump); refill = true;
+      return old;
+    }
+    // gardens to grow next, nearest first
+    function wanted(x, z) {
+      const cx = tileOf(x), cz = tileOf(z), out = [];
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const t = slots[slotOf(cx + i, cz + j)]; if (!t || t.tx !== cx + i || t.tz !== cz + j) out.push([cx + i, cz + j, gapTo(x, z, cx + i, cz + j)]); }
+      return out.sort((a, b) => a[2] - b[2]);
+    }
+    const gapTo = (x, z, tx, tz) => Math.hypot(Math.max(0, Math.abs(x - tx * SIZE) - HALF), Math.max(0, Math.abs(z - tz * SIZE) - HALF));
+    // how far you can see before the land runs out: beyond the nine, or a garden still growing
+    function clearance(x, z) { const cx = tileOf(x), cz = tileOf(z); let d = SIZE + HALF - Math.max(Math.abs(x - cx * SIZE), Math.abs(z - cz * SIZE)); for (const w of wanted(x, z)) d = Math.min(d, w[2]); for (const t of slots) if (t && !t.ready) d = Math.min(d, gapTo(x, z, t.tx, t.tz)); return d; }
+
+    function sample(arr, x, z) {
+      const fx = toCell(x), fz = toCell(z), ix = Math.floor(fx), iz = Math.floor(fz), a = mod(iz, NT) * NT, b = mod(iz + 1, NT) * NT, c = mod(ix, NT), d = mod(ix + 1, NT);
+      return lerp(lerp(arr[a + c], arr[a + d], fx - ix), lerp(arr[b + c], arr[b + d], fx - ix), fz - iz);
     }
 
-    // --- waves ---
+    // --- water ---
+    // Lanes hold puddles, storms run streams. Far away both follow from how wet the weather has been:
+    // every dip knows how deep it can fill. Around the car the water is simulated.
+    const M = 128, MASK = M - 1, GRAV = 14, WALL = 0, LANE = 1, OPEN = 2, POND = POND_LEVEL;
+    const farWater = k => Math.max(0, basin[k] / 425 - (1 - world.fill) * 0.5);
+    // Stream depth. The level drops evenly along the whole channel, so shallow edges dry out first.
+    const runAt = k => { const b = flowMap[k * 4 + 3]; return b ? Math.max(0, b / 425 - 0.1 - (1 - world.runoff) * 0.3) : 0; };
     // Shallow-water solver in a window that follows the car. Water has momentum here: it is shoved
     // aside by the car, sloshes back, runs over the lip of a puddle and reflects off banks.
     // Lane water moves for real (W); pond and streams carry waves on top of their level (eta).
-    const M = 128, GRAV = 14, WALL = 0, LANE = 1, OPEN = 2;
-    const eta = new Float32Array(N * N), velX = new Float32Array(N * N), velZ = new Float32Array(N * N), foam = new Float32Array(N * N), hull = new Float32Array(N * N);
+    const W = new Float32Array(M * M), eta = new Float32Array(M * M), velX = new Float32Array(M * M), velZ = new Float32Array(M * M), foam = new Float32Array(M * M), hull = new Float32Array(M * M);
     const dep = new Float32Array(M * M), srf = new Float32Array(M * M), mode = new Uint8Array(M * M), wave = new Uint8Array(M * M * 4).fill(128);
-    const pondCell = Uint8Array.from(H, (_, i) => (pondDist((i % N) * CELL - HALF, ((i / N) | 0) * CELL - HALF) < pond.r + 4 ? 1 : 0));
-    let winX = 1, winZ = 1, hullCells = [], quiet = false;
-    // Stream depth. The level drops evenly along the whole channel, so shallow edges dry out first.
-    const runAt = i => { const b = flowMap[i * 4 + 3]; return b ? Math.max(0, b / 425 - 0.1 - (1 - world.runoff) * 0.3) : 0; };
-    const runNear = (x, z) => { const fx = clamp(toCell(x), 0, N - 1.001), fz = clamp(toCell(z), 0, N - 1.001), k = (fz | 0) * N + (fx | 0), tx = fx % 1, tz = fz % 1; return lerp(lerp(runAt(k), runAt(k + 1), tx), lerp(runAt(k + N), runAt(k + N + 1), tx), tz); };
+    let winX = 0, winZ = 0, placed = false, refill = true, hullCells = [], quiet = true;
+    const near = (gx, gz) => ((gz & MASK) << 7) | (gx & MASK), inWindow = (gx, gz) => gx >= winX && gz >= winZ && gx < winX + M && gz < winZ + M;
 
     function moveWindow(x, z) {
-      const nx = clamp(Math.round(toCell(x)) - M / 2, 1, N - 2 - M), nz = clamp(Math.round(toCell(z)) - M / 2, 1, N - 2 - M);
-      if (Math.abs(nx - winX) < 4 && Math.abs(nz - winZ) < 4) return;
-      for (let j = nz; j < nz + M; j++) for (let i = nx; i < nx + M; i++) if (i < winX || j < winZ || i >= winX + M || j >= winZ + M) { const k = j * N + i; eta[k] = velX[k] = velZ[k] = foam[k] = 0; }
-      winX = nx; winZ = nz;
+      const nx = Math.round(toCell(x)) - M / 2, nz = Math.round(toCell(z)) - M / 2;
+      if (placed && !refill && Math.abs(nx - winX) < 4 && Math.abs(nz - winZ) < 4) return;
+      for (let j = nz; j < nz + M; j++) for (let i = nx; i < nx + M; i++) if (!placed || refill || !inWindow(i, j)) { const k = near(i, j); eta[k] = velX[k] = velZ[k] = foam[k] = hull[k] = 0; W[k] = farWater(idx(i, j)); }
+      winX = nx; winZ = nz; placed = true; refill = false;
     }
     // Which water, how deep and how high is each cell of the window?
     function survey() {
       let wet = 0;
-      for (let j = 0, o = 0; j < M; j++) for (let i = 0, k = (winZ + j) * N + winX; i < M; i++, k++, o++) {
-        const h = H[k]; let d = pondCell[k] ? pond.level - h : 0;
-        if (d < 0.01) d = world.runoff > 0.02 ? runAt(k) : 0;
-        if (d > 0.02) { if (W[k]) W[k] *= 0.96; mode[o] = OPEN; dep[o] = d; srf[o] = eta[k]; wet++; }
-        else { eta[k] = 0; if (isHard[k]) { mode[o] = LANE; dep[o] = W[k]; srf[o] = h + W[k]; if (W[k] > 0.004) wet++; } else { mode[o] = WALL; dep[o] = 0; srf[o] = h; } }
+      for (let j = 0, o = 0; j < M; j++) {
+        const gz = winZ + j, row = mod(gz, NT) * NT, nr = (gz & MASK) << 7;
+        for (let i = 0, c = mod(winX, NT), n = winX & MASK; i < M; i++, o++, c = c + 1 === NT ? 0 : c + 1, n = (n + 1) & MASK) {
+          const k = row + c, p = nr | n, h = H[k], t = kind[k]; let d = t & 4 ? POND - h : 0;
+          if (d < 0.01) d = world.runoff > 0.02 ? runAt(k) : 0;
+          if (d > 0.02) { W[p] = 0; mode[o] = OPEN; dep[o] = d; srf[o] = eta[p]; wet++; }
+          else { eta[p] = 0; if ((t & 3) >= DIRT) { mode[o] = LANE; dep[o] = W[p]; srf[o] = h + W[p]; if (W[p] > 0.004) wet++; } else { mode[o] = WALL; dep[o] = 0; srf[o] = h + 0.08; W[p] = 0; } }
+        }
       }
       return wet;
     }
@@ -471,134 +589,119 @@
       vel[k] = 0;
     }
     function stepWaves(dt) {
-      quiet = !survey(); if (quiet) return;
-      for (let j = 0; j < M - 1; j++) for (let i = 0, k = (winZ + j) * N + winX, o = j * M; i < M - 1; i++, k++, o++) {
-        if (mode[o] || mode[o + 1]) face(velX, k, o, k + 1, o + 1, dt); else velX[k] = 0;
-        if (mode[o] || mode[o + M]) face(velZ, k, o, k + N, o + M, dt); else velZ[k] = 0;
-        if (foam[k] > 0.004) foam[k] *= 0.972; else foam[k] = 0;
-        if (eta[k]) { const rim = Math.min(i, j, M - 2 - i, M - 2 - j); eta[k] *= rim < 8 ? 0.9 : 0.9985; } // waves die out at the window's rim instead of bouncing
+      quiet = !survey(); if (quiet && world.fill < 0.02) return; quiet = false;
+      const ease = dt * 0.3; // puddles slowly return to the level the weather has given them
+      for (let j = 0; j < M - 1; j++) {
+        const gz = winZ + j, row = mod(gz, NT) * NT, r0 = (gz & MASK) << 7, r1 = ((gz + 1) & MASK) << 7;
+        for (let i = 0, o = j * M; i < M - 1; i++, o++) {
+          const gx = winX + i, a = gx & MASK, k = r0 | a;
+          if (mode[o] || mode[o + 1]) face(velX, k, o, r0 | ((a + 1) & MASK), o + 1, dt); else velX[k] = 0;
+          if (mode[o] || mode[o + M]) face(velZ, k, o, r1 | a, o + M, dt); else velZ[k] = 0;
+          if (foam[k] > 0.004) foam[k] *= 0.972; else foam[k] = 0;
+          if (mode[o] === LANE) { const c = row + mod(gx, NT); if (basin[c] || W[k] > 0.0005) W[k] += (farWater(c) - W[k]) * ease; }
+          else if (eta[k]) { const rim = Math.min(i, j, M - 2 - i, M - 2 - j); eta[k] *= rim < 8 ? 0.9 : 0.9985; } // waves die out at the window's rim instead of bouncing
+        }
       }
     }
+    const deepAt = (k, p) => { const still = kind[k] & 4 ? POND - H[k] : 0; return still > 0.01 ? still : Math.max(W[p], runAt(k)); };
+    const lift = (k, p, d) => { if ((kind[k] & 4 && POND > H[k]) || runAt(k) > 0.02) eta[p] = clamp(eta[p] + d, -0.3, 0.3); else if ((kind[k] & 3) >= DIRT) W[p] = Math.max(0, W[p] + (d > 0 ? Math.min(d, W[p]) : d)); };
     // The car takes up room: water rises where the hull arrives, drops where it leaves, and is dragged along.
     // `under(lx, lz)` gives the height of the car's underside at a point in its own frame.
     function displace(car, under, dt) {
       const old = hullCells; hullCells = [];
       const sn = Math.sin(car.yaw), cs = Math.cos(car.yaw), cx = Math.round(toCell(car.x)), cz = Math.round(toCell(car.z)), speed = Math.hypot(car.vx, car.vz);
-      const put = (k, b) => { const d = clamp((b - hull[k]) * 0.6, -0.16, 0.16); hull[k] = b; if (!d) return; if (pondCell[k] || runAt(k) > 0.02) eta[k] = clamp(eta[k] + d, -0.3, 0.3); else if (isHard[k]) W[k] = Math.max(0, W[k] + (d > 0 ? Math.min(d, W[k]) : d)); };
-      if (!quiet && !car.over) for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) {
-        const x = cx + i, z = cz + j; if (x <= winX || z <= winZ || x >= winX + M - 1 || z >= winZ + M - 1) continue;
-        const k = z * N + x, dx = x * CELL - HALF - car.x, dz = z * CELL - HALF - car.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-        const cover = clamp((0.56 - Math.abs(lx)) / 0.2, 0, 1) * clamp((1.24 - Math.abs(lz)) / 0.24, 0, 1);
-        const deep = pondCell[k] && pond.level - H[k] > 0.01 ? pond.level - H[k] : Math.max(isHard[k] ? W[k] : 0, runAt(k)); if (deep < 0.012 || !cover) continue;
+      const put = (gx, gz, b) => { const p = near(gx, gz), d = clamp((b - hull[p]) * 0.6, -0.16, 0.16); hull[p] = b; if (d) lift(idx(gx, gz), p, d); };
+      if (!quiet) for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) {
+        const gx = cx + i, gz = cz + j; if (!inWindow(gx, gz)) continue;
+        const k = idx(gx, gz), p = near(gx, gz), dx = gx * CELL - HALF - car.x, dz = gz * CELL - HALF - car.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+        const cover = clamp((0.56 - Math.abs(lx)) / 0.2, 0, 1) * clamp((1.24 - Math.abs(lz)) / 0.24, 0, 1); if (!cover) continue;
+        const deep = deepAt(k, p); if (deep < 0.012) continue;
         const tyre = clamp(1 - Math.hypot(Math.abs(lx) - 0.41, Math.abs(lz) - 0.8) / 0.32, 0, 1), body = clamp(H[k] + deep - under(lx, lz), 0, deep);
         const b = Math.max(body * cover, tyre * deep * 0.5); if (b <= 0.002) continue;
-        put(k, b); hullCells.push(k);
+        put(gx, gz, b); hullCells.push([gx, gz]);
         const share = b / deep, grab = Math.min(0.6, dt * 14) * share, side = Math.sign(lx) * speed * 0.4; // pushed forward and out to both sides
-        velX[k] += (car.vx * 0.55 + cs * side - velX[k]) * grab; velZ[k] += (car.vz * 0.55 - sn * side - velZ[k]) * grab;
-        foam[k] = Math.min(1, foam[k] + share * speed * dt * 0.9);
+        velX[p] += (car.vx * 0.55 + cs * side - velX[p]) * grab; velZ[p] += (car.vz * 0.55 - sn * side - velZ[p]) * grab;
+        foam[p] = Math.min(1, foam[p] + share * speed * dt * 0.9);
       }
-      const now = new Set(hullCells); for (const k of old) if (!now.has(k)) put(k, 0);
+      for (const [gx, gz] of old) if (inWindow(gx, gz) && !hullCells.some(c => c[0] === gx && c[1] === gz)) put(gx, gz, 0);
     }
     // Something plops in: a ring runs outwards.
     function splashAt(x, z, size) {
       const cx = Math.round(toCell(x)), cz = Math.round(toCell(z));
-      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const a = cx + i, b = cz + j; if (a < 1 || b < 1 || a > N - 2 || b > N - 2) continue; const k = b * N + a, f = Math.exp(-(i * i + j * j) * 0.6) - 0.16; if (pondCell[k] || runAt(k) > 0.02) eta[k] = clamp(eta[k] - f * size, -0.3, 0.3); else if (W[k] > 0.02) W[k] = Math.max(0, W[k] - Math.min(W[k] * 0.6, f * size)); }
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (inWindow(cx + i, cz + j)) lift(idx(cx + i, cz + j), near(cx + i, cz + j), -(Math.exp(-(i * i + j * j) * 0.6) - 0.16) * size);
     }
-    // Bytes for the water shader: height offset from the slow maps, slope, foam.
+    // Bytes for the water shader: height offset from the far formula, slope, foam.
+    let blank = false;
     function packWaves() {
-      if (quiet) { if (!world.waveBlank) { for (let i = 0; i < wave.length; i += 4) { wave[i] = wave[i + 1] = wave[i + 2] = 128; wave[i + 3] = 0; } world.waveBlank = true; return true; } return false; }
-      world.waveBlank = false; survey();
+      if (quiet) { if (blank) return false; for (let i = 0; i < wave.length; i += 4) { wave[i] = wave[i + 1] = wave[i + 2] = 128; wave[i + 3] = 0; } return (blank = true); }
+      blank = false; survey();
       const g = 1 / (2 * CELL);
-      for (let j = 0, o = 0; j < M; j++) for (let i = 0, k = (winZ + j) * N + winX; i < M; i++, k++, o++) {
-        const m = mode[o], p = o * 4, rim = Math.min(1, Math.min(i, j, M - 1 - i, M - 1 - j) / 8);
-        if (m === WALL || dep[o] < 0.004 || !rim) { wave[p] = wave[p + 1] = wave[p + 2] = 128; wave[p + 3] = 0; continue; }
-        const s = srf[o], at = n => (mode[n] === m && dep[n] > 0.01 ? srf[n] : s);
-        const gx = (at(o + 1) - at(o - 1)) * g, gz = (at(o + M) - at(o - M)) * g, off = m === OPEN ? s : dep[o] - state[k * 4] / 425, steep = Math.hypot(gx, gz);
-        if (steep > 0.3) foam[k] = Math.min(1, foam[k] + (steep - 0.3) * 0.12);
-        wave[p] = clamp(128 + off * rim * 400, 0, 255); wave[p + 1] = clamp(128 + gx * rim * 100, 0, 255); wave[p + 2] = clamp(128 + gz * rim * 100, 0, 255); wave[p + 3] = Math.min(1, foam[k]) * rim * 255;
+      for (let j = 0, o = 0; j < M; j++) {
+        const gz = winZ + j, row = mod(gz, NT) * NT, nr = (gz & MASK) << 7;
+        for (let i = 0; i < M; i++, o++) {
+          const m = mode[o], q = o * 4, rim = Math.min(1, Math.min(i, j, M - 1 - i, M - 1 - j) / 8), k = row + mod(winX + i, NT), p = nr | ((winX + i) & MASK);
+          if (m === WALL || !rim) { wave[q] = wave[q + 1] = wave[q + 2] = 128; wave[q + 3] = 0; continue; }
+          const s = srf[o], off = m === OPEN ? s : dep[o] - farWater(k);
+          let gx = 0, gz_ = 0;
+          if (dep[o] > 0.004) { const at = n => (mode[n] === m && dep[n] > 0.01 ? srf[n] : s); gx = (at(o + 1) - at(o - 1)) * g; gz_ = (at(o + M) - at(o - M)) * g; const steep = Math.hypot(gx, gz_); if (steep > 0.3) foam[p] = Math.min(1, foam[p] + (steep - 0.3) * 0.12); }
+          wave[q] = clamp(128 + off * rim * 400, 0, 255); wave[q + 1] = clamp(128 + gx * rim * 100, 0, 255); wave[q + 2] = clamp(128 + gz_ * rim * 100, 0, 255); wave[q + 3] = Math.min(1, foam[p]) * rim * 255;
+        }
       }
       return true;
     }
 
-    // --- ground state ---
-    // Packs the ground into bytes for the terrain shader, a strip of rows at a time. `dirty` lists
-    // the 16-row bands that changed, so only those are sent to the graphics chip.
-    const dirty = new Uint8Array(Math.ceil(N / 16)).fill(1);
-    let pooled = 0;
-    function pack(z0, z1, dt, rain) {
-      const dry = Math.exp(-dt / 28), fade = dt * (rain > 0.3 ? 0.02 : 0.006);
-      for (let i = z0 * N, o = i * 4, end = z1 * N; i < end; i++, o += 4) {
-        const t = track[i];
-        if (t > 0) { track[i] = Math.max(0, t - fade * (isHard[i] ? 1 : 2.2)); state[o + 2] = t * 255; state[o + 3] = Math.min(255, rut[i] * 2550); }
-        if (!isHard[i]) continue;
-        const w = W[i];
-        damp[i] = w > 0.008 ? 1 : damp[i] * dry;
-        if (w > 0.012) pooled++;
-        state[o] = Math.min(255, w * 425); // 0..0.6
-        state[o + 1] = damp[i] * 255;
-      }
-      for (let b = z0 >> 4; b <= (z1 - 1) >> 4; b++) dirty[b] = 1;
-    }
-    function packNear(x, z) { // the patch around the car stays fresh every step
-      const cx = clamp(Math.round(toCell(x)), 14, N - 15), cz = clamp(Math.round(toCell(z)), 14, N - 15);
-      for (let j = cz - 14; j <= cz + 14; j++) for (let i = cx - 14, k = j * N + i; i <= cx + 14; i++, k++) { const o = k * 4; if (track[k] > 0) { state[o + 2] = track[k] * 255; state[o + 3] = Math.min(255, rut[k] * 2550); } if (isHard[k]) { state[o] = Math.min(255, W[k] * 425); if (W[k] > 0.008) { damp[k] = 1; state[o + 1] = 255; } } }
-      for (let b = (cz - 14) >> 4; b <= (cz + 14) >> 4; b++) dirty[b] = 1;
-    }
-
-    // Called 60 times a second. The far lanes take turns so every step costs about the same.
-    let phase = 0;
-    world.runoff = 0; // 0 dry gullies .. 1 streams in full spate
-    world.pooled = 0;
-    function stepWater(rain, car, ahead) {
-      const dt = 1 / 60, goal = smooth(1.15, 2.2, rain), n = hardCells.length, half = n >> 1, turn = phase & 3;
+    // Called 60 times a second.
+    let wash = 0;
+    function stepWater(rain, ahead) {
+      const dt = 1 / 60, goal = smooth(1.15, 2.2, rain);
       world.runoff += (goal - world.runoff) * (1 - Math.exp(-dt / (goal > world.runoff ? 24 : 40)));
-      if (rain > 0.01 || world.pooled) { if (turn < 2) flow(dt * 4, rain, turn ? half : 0, turn ? n : half, false, true); else flow(dt * 4, rain, turn === 3 ? half : 0, turn === 3 ? n : half, true, false); }
+      world.fill = clamp(world.fill + (rain > 0.12 ? rain * dt / 42 : -dt / 110), 0, 1); // rain fills the dips, sun dries them
+      world.soak = Math.max(world.fill, world.soak - dt / 170);
       moveWindow(ahead.x, ahead.z); stepWaves(dt);
-      pack(Math.floor(phase * N / 8), Math.floor((phase + 1) * N / 8), dt * 8, rain); packNear(car.x, car.z);
-      if ((phase = (phase + 1) & 7) === 0) { world.pooled = pooled; pooled = 0; }
+      // rain and time soften tyre marks, one row of the window per step
+      wash = (wash + 1) & MASK; const gz = winZ + wash, row = mod(gz, NT) * NT, fade = rain > 0.3 ? 11 : 3; let any = false;
+      for (let i = 0; i < M; i++) { const o = (row + mod(winX + i, NT)) * 4 + 2; if (state[o]) { state[o] = Math.max(0, state[o] - fade); any = true; } }
+      if (any) touch(winX, gz, winX + M - 1, gz);
     }
-
-    // Depth and direction of storm runoff at a point.
-    function streamAt(x, z) {
-      const k = cellAt(x, z) * 4, depth = runNear(x, z);
-      return { depth, dx: (flowMap[k] - 128) / 127, dz: (flowMap[k + 1] - 128) / 127 };
-    }
-
-    function sample(arr, x, z) {
-      const fx = clamp(toCell(x), 0, N - 1.001), fz = clamp(toCell(z), 0, N - 1.001);
-      const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, k = iz * N + ix;
-      return lerp(lerp(arr[k], arr[k + 1], tx), lerp(arr[k + N], arr[k + N + 1], tx), tz);
-    }
-    const cellAt = (x, z) => clamp(Math.round(toCell(z)), 0, N - 1) * N + clamp(Math.round(toCell(x)), 0, N - 1);
+    // Parts of the ground map that changed and still have to reach the graphics chip: [x0, z0, x1, z1] in cells.
+    const changed = [];
+    function touch(x0, z0, x1, z1) { const b = changed[changed.length - 1]; if (b && Math.max(b[2], x1) - Math.min(b[0], x0) < 34 && Math.max(b[3], z1) - Math.min(b[1], z0) < 34) { b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], z0); b[2] = Math.max(b[2], x1); b[3] = Math.max(b[3], z1); } else changed.push([x0, z0, x1, z1]); if (changed.length > 400) changed.shift(); }
 
     // A wheel presses the ground and leaves a mark.
     function pressWheel(x, z, amount, wet) {
       const cx = Math.round(toCell(x)), cz = Math.round(toCell(z));
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-        const xi = cx + dx, zi = cz + dz;
-        if (xi < 1 || zi < 1 || xi > N - 2 || zi > N - 2) continue;
-        const f = clamp(1.25 - Math.hypot(xi * CELL - HALF - x, zi * CELL - HALF - z) / 0.21, 0, 1);
-        if (!f) continue;
-        const k = zi * N + xi, t = kind[k];
-        track[k] = Math.max(track[k], f * [0.7, 1, 0.9, 0.5][t]);
-        const max = [0.012, 0.08, wet > 0.4 ? 0.085 : 0.03, 0.03][t] * f;
-        const add = Math.min(max - rut[k], amount * 0.02 * f);
-        if (add > 0) { rut[k] += add; H[k] -= add; }
+        const gx = cx + dx, gz = cz + dz, f = clamp(1.25 - Math.hypot(gx * CELL - HALF - x, gz * CELL - HALF - z) / 0.21, 0, 1); if (!f) continue;
+        const k = idx(gx, gz), t = kind[k] & 3, o = k * 4;
+        state[o + 2] = Math.max(state[o + 2], f * [0.7, 1, 0.9, 0.5][t] * 255);
+        const max = [0.012, 0.08, wet > 0.4 ? 0.085 : 0.03, 0.03][t] * f * 2550, add = Math.min(max - state[o + 3], Math.ceil(amount * 51 * f));
+        if (add >= 1) { state[o + 3] += add; H[k] -= Math.floor(add) / 2550; }
       }
+      touch(cx - 1, cz - 1, cx + 1, cz + 1);
     }
 
+    const waterAt = (x, z) => { // depth of puddle or stream, waves included
+      const fx = toCell(x), fz = toCell(z), ix = Math.floor(fx), iz = Math.floor(fz), a = fx - ix, b = fz - iz, inside = placed && inWindow(ix, iz) && inWindow(ix + 1, iz + 1);
+      const one = (gx, gz) => { const k = idx(gx, gz), run = world.runoff > 0.02 ? runAt(k) : 0; if (!inside) return Math.max(farWater(k), run); const p = near(gx, gz); return Math.max(W[p], run) + eta[p]; };
+      return lerp(lerp(one(ix, iz), one(ix + 1, iz), a), lerp(one(ix, iz + 1), one(ix + 1, iz + 1), a), b);
+    };
+    const spare = { r: 0, level: POND, x: 1e9, z: 1e9 };
     return Object.assign(world, {
-      HALF, seed, pond, pondDist, H, W, flowMap, outlets, streamCells, stones, streamAt, splat, state, kind, roadDist, paths, houses, isHard, hardCells,
-      height: (x, z) => sample(H, x, z),
-      water: (x, z) => Math.max(sample(W, x, z), world.runoff > 0.02 ? runNear(x, z) : 0) + (quiet ? 0 : Math.max(-0.2, sample(eta, x, z))),
+      tiles: [], houses: [], pumps: [], H, kind, basin, flowMap, state, wave, WAVES: M, changed, install, wanted, clearance, tileAt, cellAt, displace, splashAt, packWaves, stepWater, pressWheel, thin,
+      get windowAt() { return [winX, winZ]; },
+      height: (x, z) => sample(H, x, z), water: waterAt,
+      // depth of the pond at a point, negative on its banks, -9 away from it
+      still: (x, z) => { const k = cellAt(x, z); return kind[k] & 4 ? POND - sample(H, x, z) : -9; },
+      kindAt: (x, z) => kind[cellAt(x, z)] & 3,
+      streamDepth: (x, z) => (world.runoff > 0.02 ? runAt(cellAt(x, z)) : 0),
       // which way, and how fast, the water at a point is moving
-      flowAt(x, z, out) { const k = cellAt(x, z), run = world.runoff > 0.05 ? runAt(k) : 0, s = 4.5 * Math.min(1, run / 0.1); out.x = velX[k] + (flowMap[k * 4] - 128) / 127 * s; out.z = velZ[k] + (flowMap[k * 4 + 1] - 128) / 127 * s; return out; },
-      kindAt: (x, z) => kind[cellAt(x, z)],
-      roadAt: (x, z) => roadDist[cellAt(x, z)],
-      inside: (x, z) => Math.abs(x) < HALF && Math.abs(z) < HALF,
-      stepWater, pressWheel, displace, splashAt, packWaves, wave, WAVES: M, dirty, get windowAt() { return [winX, winZ]; },
+      flowAt(x, z, out) { const gx = Math.round(toCell(x)), gz = Math.round(toCell(z)), k = idx(gx, gz), p = near(gx, gz), run = world.runoff > 0.05 ? runAt(k) : 0, s = 4.5 * Math.min(1, run / 0.1), w = inWindow(gx, gz); out.x = (w ? velX[p] : 0) + (flowMap[k * 4] - 128) / 127 * s; out.z = (w ? velZ[p] : 0) + (flowMap[k * 4 + 1] - 128) / 127 * s; return out; },
+      pondNear(x, z) { let best = spare, d = 1e9; for (const t of world.tiles) { const q = Math.hypot(t.pond.x - x, t.pond.z - z); if (q < d) { d = q; best = t.pond; } } return best; },
+      inside: (x, z) => !!tileAt(x, z),
     });
   }
 
-  globalThis.PuddleWorld = { SIZE, HALF, N, CELL, GRASS, SAND, DIRT, GRAVEL, clamp, lerp, smooth, rng, noise, hash, createWorld };
-}
+  globalThis.PuddleWorld = { SIZE, HALF, N, T, NT, CELL, GRASS, SAND, DIRT, GRAVEL, clamp, lerp, smooth, rng, noise, hash, createTile, buffersOf, createWorld };
+};
+puddleWorldSource();
+PuddleWorld.source = `(${puddleWorldSource})()`; // the same code, for the worker that grows gardens in the background

@@ -21,6 +21,26 @@
       notes: ['Plain steel wheels.', 'Bigger steels. Roll over pebbles.', 'Alloys. More clearance for ruts.', 'Gold rally wheels. Wade and climb.'],
       radius: [0.235, 0.25, 0.265, 0.285], width: [0.15, 0.17, 0.185, 0.2],
     },
+    intake: {
+      name: 'Intake', costs: [30, 95, 190],
+      notes: ['Breathes through a paper filter.', 'Bonnet scoop. A bit more pull.', 'Big scoop and cold air box.', 'Chrome trumpets through the bonnet.'],
+      power: [1, 1.07, 1.15, 1.25],
+    },
+    exhaust: {
+      name: 'Exhaust', costs: [30, 90, 180],
+      notes: ['One small tailpipe.', 'Twin pipes. Freer and louder.', 'Four pipes. More top speed.', 'Fat race pipes. Loud and quick.'],
+      power: [1, 1.06, 1.12, 1.2], top: [0, 0.2, 0.5, 0.9],
+    },
+    diesel: {
+      name: 'Diesel engine', costs: [120],
+      notes: ['Petrol engine: revs higher, goes faster.', 'Heaps of pull from low speed, sips fuel, smokes like a chimney.'],
+      low: [1, 1.5], top: [1, 0.9], burn: [1, 0.58],
+    },
+    tank: {
+      name: 'Fuel tank', costs: [35, 90, 170],
+      notes: ['A thimbleful. Fine near home.', 'Goes a garden or two further.', 'Long-range tank.', 'Expedition tank. See you next week.'],
+      size: [80, 115, 160, 230],
+    },
     engine: {
       name: 'Engine', costs: [40, 120, 240],
       notes: ['Four tired cylinders.', 'Fresh carburettor. Climbs better.', 'Straight six. Quick on gravel.', 'Rally tune. Hums like a hornet.'],
@@ -52,11 +72,11 @@
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, yawV: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0,
       steer: 0, speed: 0, slip: 0, jolt: 0, wheelSunk: 0, bodySunk: 0, contact: 0, kind: GRASS, wet: 0, puddle: 0, depth: 0, throttle: 0, braking: false, wheels,
     };
-    const spec = key => (name => UPGRADES[key][name][levels[key]]);
+    const spec = key => (name => UPGRADES[key][name][levels[key] || 0]);
 
     car.place = (x, z, yaw) => {
       const s = UPGRADES.suspension, l = levels.suspension;
-      Object.assign(car, { x, z, yaw, vx: 0, vy: 0, vz: 0, yawV: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, steer: 0, speed: 0, jolt: 0, over: false });
+      Object.assign(car, { x, z, yaw, vx: 0, vy: 0, vz: 0, yawV: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, steer: 0, speed: 0, jolt: 0 });
       const sn = Math.sin(yaw), cs = Math.cos(yaw), floor = [world.height(x, z), ...wheels.map(w => world.height(x + cs * w.x + sn * w.z, z - sn * w.x + cs * w.z))];
       car.y = Math.max(...floor) + UPGRADES.wheels.radius[levels.wheels] + s.rest[l] - G / (4 * s.k[l]) + 0.1;
       wheels.forEach(w => { w.c = 0; w.load = G / 4; w.slipV = 0; });
@@ -76,13 +96,12 @@
 
       // --- springs ---
       let lift = 0, tp = 0, tr = 0, hits = 0, puddle = 0, wheelSunk = 0, bodySunk = 0;
-      const inPond = Math.hypot(car.x - world.pond.x, car.z - world.pond.z) < world.pond.r + 5;
       for (const w of wheels) {
         w.wx = car.x + cy * w.x + sy * w.z; w.wz = car.z - sy * w.x + cy * w.z;
-        w.ground = !car.over && world.inside(w.wx, w.wz) ? world.height(w.wx, w.wz) : -50;
+        w.ground = world.height(w.wx, w.wz);
         const mount = car.y + car.pitch * w.z + car.roll * w.x;
         // how far up the wheel, and up the bodywork at this corner, the water comes
-        const loosewater = car.over ? 0 : world.water(w.wx, w.wz), still = inPond ? world.pond.level - w.ground : 0;
+        const loosewater = world.water(w.wx, w.wz), still = world.still(w.wx, w.wz);
         w.deep = Math.max(0, still > 0 ? still + loosewater : loosewater); puddle += Math.max(0, loosewater) / 4;
         w.sunk = w.hull = 0;
         if (w.deep > 0.005) { const top = w.ground + w.deep; w.sunk = clamp((top - (mount - rest + w.c - radius)) / (2 * radius), 0, 1); w.hull = clamp((top - (mount - 0.215)) / 0.45, 0, 1); wheelSunk += w.sunk / 4; bodySunk += w.hull / 4; }
@@ -101,8 +120,8 @@
 
       // --- bumpers and sills touch down ---
       let scrape = 0;
-      if (!car.over) for (const [hx, hz] of HULL) {
-        const px = car.x + cy * hx + sy * hz, pz = car.z - sy * hx + cy * hz; if (!world.inside(px, pz)) continue;
+      for (const [hx, hz] of HULL) {
+        const px = car.x + cy * hx + sy * hz, pz = car.z - sy * hx + cy * hz;
         const pen = world.height(px, pz) - under(hx, hz); if (pen <= 0) continue;
         const f = clamp(pen * 240 - (car.vy + car.pitchV * hz + car.rollV * hx) * 5, 0, 30); lift += f; tp += f * hz; tr += f * hx; scrape += f;
       }
@@ -113,7 +132,7 @@
       // --- surface under the car ---
       car.kind = world.kindAt(car.x, car.z);
       const base = world.height(car.x, car.z);
-      car.depth = Math.max(0, world.pond.level - base) * (inPond ? 1 : 0);
+      car.depth = Math.max(0, world.still(car.x, car.z));
       car.puddle = puddle; car.wheelSunk = wheelSunk; car.bodySunk = bodySunk;
       car.wet = clamp(Math.max(wetness, puddle * 14, car.depth * 9), 0, 1);
 
@@ -124,7 +143,7 @@
 
       // --- tyres: each wheel pushes on its own patch of ground, and can only push so hard ---
       let vf = car.vx * sy + car.vz * cy, vl = car.vx * cy - car.vz * sy;
-      const v0 = Math.abs(vf), top = en('top'), power = en('power');
+      const v0 = Math.abs(vf), ds = spec('diesel'), ex = spec('exhaust'), top = (en('top') + ex('top')) * ds('top'), power = en('power') * spec('intake')('power') * ex('power') * lerp(ds('low'), 1, clamp(v0 / (top * 0.7), 0, 1));
       car.steer += (input.steer - car.steer) * Math.min(1, dt * 9);
       const lock = car.steer * 0.62 / (1 + v0 * 0.075), idle = !input.go && !input.back && v0 < 0.4;
       let drive = 0, brake = 0, F = 0, L = 0, Y = 0, slip = 0;
@@ -183,11 +202,7 @@
       car.roll = clamp(car.roll + car.rollV * dt, -0.75, 0.75);
       if (Math.abs(car.pitch) === 0.95) car.pitchV = 0;
       if (Math.abs(car.roll) === 0.75) car.rollV = 0;
-      // tipped over the rim: nothing holds it up any more
-      const rim = world.HALF - Math.max(Math.abs(car.x), Math.abs(car.z));
-      if (rim < 0.9 && hits < 3 && car.y < base + 0.3 || rim < -0.6) car.over = true;
-      if (car.over) { const out = Math.abs(car.x) > Math.abs(car.z) ? [Math.sign(car.x), 0] : [0, Math.sign(car.z)]; car.vx += out[0] * 4 * dt; car.vz += out[1] * 4 * dt; }
-      else if (car.y < base + 0.24) { car.y = base + 0.24; car.vy = Math.max(0, car.vy); }
+      if (car.y < base + 0.24) { car.y = base + 0.24; car.vy = Math.max(0, car.vy); }
       for (const w of wheels) w.spin += ((w.hit ? w.roll : vf) + w.slipV) / radius * dt;
     };
     return car;

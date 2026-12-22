@@ -31,10 +31,10 @@
     },
     mute(m) { muted = m; if (ctx) to(out.gain, m ? 0 : 0.8); },
     pause(p) { if (ctx) p ? ctx.suspend() : ctx.resume(); },
-    frame({ speed, throttle, level, rain: r, wind: w, kind, contact, slip = 0, quiet }) {
+    frame({ speed, throttle, level, rain: r, wind: w, kind, contact, slip = 0, diesel = 0, pipes = 0, breath = 0, quiet }) {
       if (!ctx) return;
-      const v = Math.abs(speed), hz = 46 + level * 6 + v * 9 + throttle * 16;
-      to(engineA.frequency, hz); to(engineB.frequency, hz * 0.502); to(engineTone.frequency, 260 + throttle * 520 + v * 40); to(engineGain.gain, quiet ? 0 : 0.045 + throttle * 0.05);
+      const v = Math.abs(speed), hz = (46 + level * 6 + v * 9 + throttle * 16) * (diesel ? 0.62 : 1), clatter = diesel ? 1 + 0.35 * Math.sin(ctx.currentTime * 47) : 1;
+      to(engineA.frequency, hz); to(engineB.frequency, hz * 0.502); to(engineTone.frequency, (260 + throttle * (520 + breath * 130) + v * 40) * (diesel ? 0.8 : 1)); to(engineGain.gain, quiet ? 0 : (0.045 + throttle * 0.05) * (1 + pipes * 0.14) * clatter, diesel ? 0.02 : 0.08);
       to(rain.g.gain, r * 0.055, 0.4); to(wind.g.gain, Math.min(0.22, w * 0.035), 0.3); to(wind.f.frequency, 260 + w * 70, 0.3);
       to(tyre.f.frequency, [700, 1500, 480, 1900][kind] * (1 + Math.min(1, slip) * 0.5)); to(tyre.g.gain, quiet ? 0 : contact * (Math.min(1, v / 8) * [0.04, 0.06, 0.06, 0.13][kind] + Math.min(1, slip) * 0.09));
     },
