@@ -19,10 +19,10 @@
     uSkyTop: { value: new T.Color() }, uSkyLow: { value: new T.Color() }, uSun: { value: new T.Vector3(0.5, 0.75, 0.35).normalize() }, uSunCol: { value: new T.Color() },
     uSplat: { value: null }, uState: { value: null }, uFlow: { value: null }, uHeight: { value: null }, uDetail: { value: null },
     uMirror: { value: null }, uMirrorMat: { value: new T.Matrix4() }, uMirrorOn: { value: 0 },
-    uNoise: { value: null }, uFill: { value: 0 }, uSoak: { value: 0 }, uWave: { value: null }, uWin: { value: new T.Vector2() },
+    uNoise: { value: null }, uFill: { value: 0 }, uSoak: { value: 0 }, uFlood: { value: -99 }, uFloodOn: { value: 0 }, uRise: { value: 0 }, uTide: { value: -99 }, uWave: { value: null }, uWin: { value: new T.Vector2() },
   };
   const COMMON = `
-    uniform float uTime,uWet,uRain,uRunoff,uFill,uSoak; uniform vec2 uWind; uniform vec3 uSkyTop,uSkyLow,uSun,uSunCol; uniform vec2 uWin;
+    uniform float uTime,uWet,uRain,uRunoff,uFill,uSoak,uFlood,uFloodOn,uTide; uniform vec2 uWind; uniform vec3 uSkyTop,uSkyLow,uSun,uSunCol; uniform vec2 uWin;
     uniform sampler2D uSplat,uState,uFlow,uDetail,uNoise,uWave;
     vec2 mapUv(vec2 p){ return ((p+${HALF.toFixed(1)})/${CELL.toFixed(6)}+.5)/${NT.toFixed(1)}; } // the maps wrap, so any place in the endless garden has its texel
     float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -129,7 +129,8 @@
       float damp=max(max(uWet*(.75+.25*dt2.a),smoothstep(-.03,.03,sp.a*.6-(1.-uSoak)*.5)*step(.01,sp.a)*step(.01,uSoak)),smoothstep(-.35,-.72,vW.y)*step(.5,sand));
       col*=mix(1.,mix(.66,.5,dirt),damp);
       // under water, and just above the waterline, the ground is soaked dark
-      float under=max(smoothstep(.0,.05,sp.a*.6-(1.-uFill)*.5),smoothstep(-.02,.03,fl.a*.6-.1-(1.-uRunoff)*.3)*step(.01,fl.a)); damp=max(damp,under); col*=1.-under*.28;
+      float silt=smoothstep(.02,-.06,vW.y-uTide+(dt2.a-.5)*.12); col=mix(col,vec3(.3,.225,.14)*(.75+dt.b*.4),silt*.5*(1.-grav*.5)); damp=max(damp,silt*.9); // a flood leaves mud up to its high-water mark
+      float under=max(smoothstep(.0,.05,sp.a*.6-(1.-uFill)*.5),smoothstep(-.02,.03,fl.a*.6-.1-(1.-uRunoff)*.3)*step(.01,fl.a)); under=max(under,smoothstep(.03,-.03,vW.y-uFlood)); damp=max(damp,under); col*=1.-under*.28;
       diffuseColor.rgb=col;`,
     fragRough: `roughnessFactor=mix(mix(.96,mix(.62,.42,dirt+grav*.5),damp),.3,under);`,
     fragNormal: `
@@ -158,32 +159,35 @@
   // on dry land next to water it takes its neighbours' level, which is below ground there, so the
   // shoreline is simply where the flat water meets the rising bank.
   const waterMaterial = withVarying(patch(new T.MeshStandardMaterial({ transparent: true, roughness: 0.08, depthWrite: false }), {
-    vertHead: `${GRID} varying float vD; varying float vRun; uniform sampler2D uSplat,uFlow,uWave; uniform float uRunoff,uFill; uniform vec2 uWin; ${WAVE_V}`,
+    vertHead: `${GRID} varying float vD; varying float vRun; varying float vFl; uniform sampler2D uSplat,uFlow,uWave; uniform float uRunoff,uFill,uFlood; uniform vec2 uWin; ${WAVE_V}`,
     vertBody: `{ vec2 g=(modelMatrix*vec4(position,1.)).xz; ivec2 c=cellOf(g); float sum=0.,n=0., here=groundAt(c), dry=(1.-uFill)*.5;
         for(int z=-1;z<=1;z++) for(int x=-1;x<=1;x++){ ivec2 i=wrap(c+ivec2(x,z)); float w=texelFetch(uSplat,i,0).a*.6-dry; if(w>.012){ float k=(x==0&&z==0)?3.:1.; k*=smoothstep(.012,.05,w)+.05; sum+=(texelFetch(uHeight,i,0).r+w)*k; n+=k; } }
         // a stream's surface is known even under its banks, so its edge is a clean line
         float brim=texelFetch(uFlow,wrap(c),0).a, run=brim>0.?brim*.6-.1-(1.-uRunoff)*.3:-.12; float level=max(n>0.?sum/n:here-.12,here+max(run,-.12)); vRun=run; n+=step(.0,run);
+        // flood water: one level sheet, simply higher than whatever else is here
+        vFl=smoothstep(-.01,.02,uFlood-level); if(uFlood>level||(uFlood>-90.&&n<.5&&brim<=0.&&here-uFlood<2.)){ level=uFlood; vFl=1.; n=1.; } // and it runs on flat inside the bank
         level+=waveY(g)*step(.5,n); vD=max(level-here,-.12); transformed.y=level; }`,
     fragColor: `vec2 P=vW.xz, uvM=mapUv(P); vec4 fl=texture2D(uFlow,uvM), sp=texture2D(uSplat,uvM), dt=texture2D(uDetail,P*.21);
       float d=vD+(dt.a-.5)*.022; float run=smoothstep(-.02,.03,vRun); vec2 vel=(fl.rg-.50196)*9.; float spd=length(vel);
-      vec3 deep=mix(vec3(.105,.072,.042),vec3(.12,.115,.1),sp.b); deep=mix(deep,vec3(.085,.1,.075),run);
+      vec3 deep=mix(vec3(.105,.072,.042),vec3(.12,.115,.1),sp.b); deep=mix(deep,vec3(.085,.1,.075),run); deep=mix(deep,vec3(.17,.125,.075)*(.85+.3*vn(P*.3+uTime*.05)),vFl);
       // the current carries its ripples along: two copies drift downstream and fade into each other
       float foam=0.; vec2 flowG=vec2(0.); if(run>.01){ float t0=fract(uTime*.7), t1=fract(uTime*.7+.5), k=abs(t0*2.-1.); vec2 o=vel*1.35;
         vec4 a0=texture2D(uNoise,(P-o*(t0-.5))*.034), a1=texture2D(uNoise,(P-o*(t1-.5))*.034+.37), b0=texture2D(uNoise,(P-o*(t0-.5))*.093+.11), b1=texture2D(uNoise,(P-o*(t1-.5))*.093+.71);
         vec4 A=mix(a0,a1,k), B=mix(b0,b1,k); flowG=((A.gb-.50196)*.9+(B.gb-.50196)*.8)*(.35+spd*.28)*run; float rough=A.r*.5+B.r*.5;
         foam=smoothstep(.62,.9,rough+(spd-1.5)*.13)*smoothstep(1.1,2.3,spd)*run; foam=max(foam,smoothstep(.055,.0,d)*smoothstep(.45,.7,rough)*.55*run); }
       vec4 wv=waveAt(P); foam=max(foam,smoothstep(.12,.75,wv.w*(.45+vn(P*5.+uTime*.6)*.9))*.75);
-      diffuseColor.rgb=mix(deep,vec3(.75,.73,.66),foam*.7); float body=smoothstep(.0,.3,d); diffuseColor.a=smoothstep(.0,.014,d)*mix(.3,mix(.93,.72,run),sqrt(body)); diffuseColor.a=max(diffuseColor.a,foam*.6*smoothstep(0.,.014,d));`,
+      if(vFl>.01){ vec2 o=uWind*uTime*.05; float a=vn(P*.55-o), b=vn(P*1.9-o*2.); foam=max(foam,(smoothstep(.09,.0,d)*smoothstep(.35,.7,b)*.6+smoothstep(.035,.0,abs(a-.52))*smoothstep(.5,.8,b)*.4)*vFl); } // scum along the edge, streaks in the open
+      diffuseColor.rgb=mix(deep,vec3(.75,.73,.66),foam*.7); float body=smoothstep(.0,.3,d); diffuseColor.a=smoothstep(.0,.014,d)*mix(.3,mix(.93,.72,run),sqrt(body)); diffuseColor.a=max(diffuseColor.a,foam*.6*smoothstep(0.,.014,d)); float show=mix(1.,uFloodOn,vFl); show*=smoothstep(.45,.75,abs(normalize(cross(dFdx(vW),dFdy(vW))).y)); // no curtains where two levels meet at a ledge`,
     fragNormal: `vec2 rg=ripples(P)*.55+wv.yz*.8; rg+=flowG; normal=normalize((viewMatrix*vec4(normalize(vec3(-rg.x,1.,-rg.y)),0.)).xyz);`,
     fragOut: `{ vec3 V=normalize(cameraPosition-vW), Nw=normalize(vec3(-rg.x,1.,-rg.y)); vec3 R=reflect(-V,Nw); R.y=abs(R.y); float f=.05+.95*pow(1.-max(dot(V,Nw),0.),4.); f=clamp(f*1.5+.1,0.,.95)*(1.-foam*.7)*(1.-run*.3); float shore=smoothstep(.0,.014,d);
-        vec3 M=mirrored(R,rg*vec2(.05,.09)); outgoingLight=mix(outgoingLight*diffuseColor.a,M,f*shore); diffuseColor.a=mix(diffuseColor.a,1.,f*shore); outgoingLight/=max(diffuseColor.a,.02); }`,
-  }), 'varying float vD; varying float vRun;');
+        vec3 M=mirrored(R,rg*vec2(.05,.09)); outgoingLight=mix(outgoingLight*diffuseColor.a,M,f*shore); diffuseColor.a=mix(diffuseColor.a,1.,f*shore); outgoingLight/=max(diffuseColor.a,.02); diffuseColor.a*=show; }`,
+  }), 'varying float vD; varying float vRun; varying float vFl;');
 
-  const pondMaterial = withVarying(patch(new T.MeshStandardMaterial({ transparent: true, roughness: 0.1, color: 0x2f6f70 }), {
-    vertHead: 'attribute float depth; varying float vD; uniform sampler2D uWave; uniform vec2 uWin; ' + WAVE_V, vertBody: 'float wy=waveY(position.xz)*smoothstep(0.,.1,depth); vD=depth+wy; transformed.y+=wy;',
+  const pondMaterial = withVarying(patch(new T.MeshStandardMaterial({ transparent: true, roughness: 0.1, color: 0x2f6f70, depthWrite: false }), {
+    vertHead: 'attribute float depth; varying float vD; uniform float uRise; uniform sampler2D uWave; uniform vec2 uWin; ' + WAVE_V, vertBody: 'float wy=waveY(position.xz)*smoothstep(0.,.1,depth+uRise); vD=depth+uRise+wy; transformed.y+=uRise+wy;',
     fragColor: `float sh=smoothstep(0.,.75,vD); diffuseColor.rgb=mix(vec3(.2,.34,.27),vec3(.03,.14,.17),sh);
       float lap=sin(vD*38.-uTime*1.6+vn(vW.xz*1.4)*5.); float rim=smoothstep(.13,.0,vD)*smoothstep(.3,1.,lap); vec4 wv=waveAt(vW.xz); rim=max(rim,smoothstep(.12,.75,wv.w*(.45+vn(vW.xz*5.+uTime*.6)*.9))*1.2); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.85),rim*.6);
-      diffuseColor.a=smoothstep(-.005,.05,vD)*mix(.5,.93,sh);`,
+      diffuseColor.a=smoothstep(-.005,.05,vD)*mix(.5,.93,sh)*(1.-uFloodOn); // in a flood the big sheet takes over`,
     fragNormal: `{ vec2 rg=ripples(vW.xz)*1.2+(vec2(vn(vW.xz*1.3+uTime*.5),vn(vW.xz*1.3-uTime*.45+8.))-.5)*(.1+.05*length(uWind))+wv.yz; normal=normalize((viewMatrix*vec4(normalize(vec3(-rg.x,1.,-rg.y)),0.)).xyz); }`,
     fragOut: `{ vec3 V=normalize(cameraPosition-vW), Nw=normalize((vec4(normal,0.)*viewMatrix).xyz); vec3 R=reflect(-V,Nw); R.y=abs(R.y); float f=pow(1.-max(dot(V,Nw),0.),3.); outgoingLight=mix(outgoingLight,mirrored(R,Nw.xz*vec2(.05,.09)),.25+.65*f); }`,
   }), 'varying float vD;');
@@ -366,5 +370,29 @@
     return out;
   }
 
-  globalThis.HaulScenery = { U, FAR, dome, makeLawn, makeRain, makeSmoke, makeLand, makeMaps, furnish, unmirrored };
+  // Things the flood carries off: leaves, twigs and bits of bark that ride the current.
+  function makeFlotsam(n) {
+    const leaf = new T.SphereGeometry(0.2, 10, 6), bark = new T.CylinderGeometry(0.05, 0.065, 0.62, 7); leaf.scale(1, 0.1, 0.55); bark.rotateZ(Math.PI / 2);
+    const o = new T.Object3D(), mesh = [[leaf, 0xffffff], [bark, 0x7a573a]].map(([g, c], b) => { const m = new T.InstancedMesh(g, new T.MeshLambertMaterial({ color: c }), n); m.frustumCulled = false; m.castShadow = true; for (let i = 0; i < n; i++) m.setColorAt(i, b ? new T.Color(1, 1, 1) : new T.Color([0x6f8f34, 0xb58a2c, 0x9a4f22, 0x4f7a30][i % 4])); m.visible = false; return m; });
+    const bits = Array.from({ length: n * 2 }, (_, i) => ({ m: mesh[i % 2], i: i >> 1, x: 1e9, z: 0, y: 0, vx: 0, vz: 0, a: i * 2.4, s: 0, size: 0.7 + (i * 0.37 % 1) * 0.6 })), flow = { x: 0, z: 0 };
+    return {
+      meshes: mesh,
+      step(dt, world, car, wind, clock) {
+        const on = world.rise > 0.12; if (!on && !mesh[0].visible) return; let any = false;
+        for (const b of bits) {
+          const far = Math.hypot(b.x - car.x, b.z - car.z);
+          if (far > 24) { b.s = 0; if (on) { const a = Math.random() * 6.28, r = 7 + Math.random() * 15; b.x = car.x + Math.sin(a) * r; b.z = car.z + Math.cos(a) * r; if (world.still(b.x, b.z) < 0.12) b.x = 1e9; } }
+          if (b.x < 1e8) {
+            const deep = world.still(b.x, b.z) + world.water(b.x, b.z), g = world.height(b.x, b.z);
+            if (deep > 0.05) { world.flowAt(b.x, b.z, flow); const k = Math.min(1, dt * 2.5); b.vx += (flow.x + wind.x * 0.06 - b.vx) * k; b.vz += (flow.z + wind.y * 0.06 - b.vz) * k; const dx = b.x - car.x, dz = b.z - car.z; if (far < 1.5 && far > 0.01) { b.vx += dx / far * dt * 14; b.vz += dz / far * dt * 14; } b.x += b.vx * dt; b.z += b.vz * dt; b.a += (b.vx - b.vz) * dt * 0.5; b.y = g + deep; b.s = Math.min(1, b.s + dt); }
+            else { b.vx = b.vz = 0; b.y += (g + 0.04 - b.y) * Math.min(1, dt * 3); if (!on) b.s = Math.max(0, b.s - dt * 0.05); }
+          }
+          any ||= b.s > 0; o.position.set(b.x < 1e8 ? b.x : 0, b.y, b.z); o.rotation.set(Math.sin(clock * 1.7 + b.a) * 0.12, b.a, Math.cos(clock * 1.4 + b.a) * 0.12); o.scale.setScalar(b.s * b.size); o.updateMatrix(); b.m.setMatrixAt(b.i, o.matrix);
+        }
+        for (const m of mesh) { m.visible = any || on; m.instanceMatrix.needsUpdate = true; }
+      },
+    };
+  }
+
+  globalThis.HaulScenery = { makeFlotsam, U, FAR, dome, makeLawn, makeRain, makeSmoke, makeLand, makeMaps, furnish, unmirrored };
 }

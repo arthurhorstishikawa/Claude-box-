@@ -3,7 +3,7 @@
   const { SIZE, HALF, T: TILE, clamp, lerp, smooth, rng, GRASS, SAND, DIRT, GRAVEL, createWorld, createTile, buffersOf } = PuddleWorld;
   const { createCar, UPGRADES, SURFACE, INERTIA } = HaulCar;
   const { THINGS, SLOTS, thing, carModel, shelfSlot, ladybird } = HaulModels;
-  const { U, dome, FAR, makeLawn, makeRain, makeSmoke, makeLand, makeMaps, furnish, unmirrored } = HaulScenery;
+  const { U, dome, FAR, makeLawn, makeRain, makeSmoke, makeFlotsam, makeLand, makeMaps, furnish, unmirrored } = HaulScenery;
   const T = THREE, S = HaulSound, $ = id => document.getElementById(id);
   const touch = matchMedia('(pointer:coarse)').matches, lowPower = touch || navigator.hardwareConcurrency <= 4;
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -30,7 +30,7 @@
     for (const f of ['paint', 'metal', 'glass', 'clear']) { HaulModels.finishes[f].envMap = tex; HaulModels.finishes[f].envMapIntensity = f === 'metal' ? 0.9 : 0.6; }
   }
   const lawn = makeLawn(lowPower ? 5200 : 11000, lowPower ? 38 : 50), rainMesh = makeRain(lowPower ? 900 : 1800); smoke = makeSmoke(lowPower ? 72 : 120, lowPower ? 4 : 7); scene.add(lawn, rainMesh, smoke.mesh);
-  const land = makeLand(), maps = makeMaps(renderer); scene.add(land.land, land.water); [lawn, rainMesh, smoke.mesh, dome].forEach(unmirrored);
+  const land = makeLand(), maps = makeMaps(renderer); scene.add(land.land, land.water); const flotsam = makeFlotsam(lowPower ? 9 : 16); scene.add(...flotsam.meshes.map(unmirrored)); [lawn, rainMesh, smoke.mesh, dome].forEach(unmirrored);
 
   // Final pass: blur the near and far edges like a macro photo, so everything reads as small.
   const mirror = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType });
@@ -182,12 +182,21 @@
     sun: '<svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="6" fill="#f5a800"/><g stroke="#f5a800" stroke-width="2.6" stroke-linecap="round"><path d="M14 2v3M14 23v3M2 14h3M23 14h3M5.500 5.500l2 2M20.500 20.500l2 2M22.500 5.500l-2 2M7.500 20.500l-2 2"/></g></svg>',
     rain: '<svg viewBox="0 0 28 28"><path d="M8 17a5 5 0 0 1 .6-10A7 7 0 0 1 22 9a4 4 0 0 1-1 8z" fill="#7f97a5"/><path d="M9 20l-1.500 4M14 20l-1.500 4M19 20l-1.500 4" stroke="#2f7fd0" stroke-width="2.600" stroke-linecap="round"/></svg>',
     storm: '<svg viewBox="0 0 28 28"><path d="M8 16a5 5 0 0 1 .6-10A7 7 0 0 1 22 8a4 4 0 0 1-1 8z" fill="#46545e"/><path d="M15 13l-5 7h4l-1.500 6 6-8h-4l2-5z" fill="#ffc928"/></svg>',
+    flood: '<svg viewBox="0 0 28 28"><path d="M8 13a4.500 4.500 0 0 1 .6-9A6.500 6.500 0 0 1 21 6a3.500 3.500 0 0 1-1 7z" fill="#46545e"/><path d="M3 18q2.750-3 5.500 0t5.500 0 5.500 0 5.500 0M3 23.500q2.750-3 5.500 0t5.500 0 5.500 0 5.500 0" fill="none" stroke="#2f7fc4" stroke-width="2.600" stroke-linecap="round"/></svg>',
     on: '<svg viewBox="0 0 28 28"><path d="M5 11h4l6-5v16l-6-5H5z" fill="#1d2b1c"/><path d="M18.500 10q3 4 0 8M21.500 7q5.500 7 0 14" fill="none" stroke="#1d2b1c" stroke-width="2.200" stroke-linecap="round"/></svg>',
     off: '<svg viewBox="0 0 28 28"><path d="M5 11h4l6-5v16l-6-5H5z" fill="#1d2b1c"/><path d="M19 11l6 6M25 11l-6 6" stroke="#d8331f" stroke-width="2.600" stroke-linecap="round"/></svg>',
   };
+  // flood water on the map: a coarse look at which land is under
+  const wetMap = document.createElement('canvas'), wetSize = 56, wetView = 90; wetMap.width = wetMap.height = wetSize; const wetCtx = wetMap.getContext('2d'), wetPix = wetCtx.createImageData(wetSize, wetSize), wetAt = [0, 0]; let wetIn = 0;
+  function paintFlood() {
+    wetAt[0] = car.x; wetAt[1] = car.z; const s = wetView / wetSize;
+    for (let j = 0, o = 0; j < wetSize; j++) for (let i = 0; i < wetSize; i++, o += 4) { const k = world.cellAt(car.x + (i + 0.5) * s - wetView / 2, car.z + (j + 0.5) * s - wetView / 2), d = world.level - world.H[k]; wetPix.data[o] = 74; wetPix.data[o + 1] = 122; wetPix.data[o + 2] = 150; wetPix.data[o + 3] = clamp(d * 1400, 0, 215); }
+    wetCtx.putImageData(wetPix, 0, 0);
+  }
   function paintMap() {
     const c = $('map'), x = c.getContext('2d'), w = c.width, view = 62, k = w / view; x.save(); x.fillStyle = '#7c9a5a'; x.fillRect(0, 0, w, w); x.translate(w / 2, w / 2); x.rotate(car.yaw + Math.PI); // car's nose points up
     x.translate(-car.x * k, -car.z * k); for (const t of world.tiles) if (t.canvas) x.drawImage(t.canvas, (t.tx * SIZE - HALF) * k - 0.3, (t.tz * SIZE - HALF) * k - 0.3, SIZE * k + 0.6, SIZE * k + 0.6);
+    if (world.rise > 0.03) { if (--wetIn < 0) { wetIn = 4; paintFlood(); } x.drawImage(wetMap, (wetAt[0] - wetView / 2) * k, (wetAt[1] - wetView / 2) * k, wetView * k, wetView * k); }
     const dot = (px, pz, r, col) => { x.fillStyle = '#fff'; x.beginPath(); x.arc(px * k, pz * k, r + 3, 0, 7); x.fill(); x.fillStyle = col; x.beginPath(); x.arc(px * k, pz * k, r, 0, 7); x.fill(); };
     for (const i of items) if (Math.hypot(i.x - car.x, i.z - car.z) < 24) dot(i.x, i.z, THINGS[i.id].common ? 3 : 6, i.id === 'fuel' ? '#d8331f' : '#ffc928');
     for (const p of world.pumps) if (Math.hypot(p.x - car.x, p.z - car.z) < 30) { x.save(); x.translate(p.x * k, p.z * k); x.rotate(-car.yaw - Math.PI); x.fillStyle = '#fff'; x.fillRect(-9, -11, 18, 22); x.fillStyle = '#d8331f'; x.fillRect(-6, -8, 12, 16); x.fillStyle = '#fff'; x.fillRect(-3, -5, 6, 4); x.restore(); }
@@ -246,28 +255,28 @@
   document.addEventListener('visibilitychange', () => { S.pause(document.hidden); input.reset(); });
 
   // ------------------------------------------------------------------ weather
-  const SKY = { sun: { top: 0x3f9bdc, low: 0xcfeaf5, light: 3.3, amb: 1.25, wind: 0.6, rain: 0, col: 0xfff0d0 }, rain: { top: 0x71899a, low: 0xb9c7cc, light: 1.35, amb: 1.5, wind: 1.6, rain: 1, col: 0xe8eef2 }, storm: { top: 0x2c363f, low: 0x75838a, light: 0.75, amb: 1.2, wind: 5.6, rain: 2.4, col: 0xcfdbe4 } };
+  const SKY = { sun: { top: 0x3f9bdc, low: 0xcfeaf5, light: 3.3, amb: 1.25, wind: 0.6, rain: 0, col: 0xfff0d0 }, rain: { top: 0x71899a, low: 0xb9c7cc, light: 1.35, amb: 1.5, wind: 1.6, rain: 1, col: 0xe8eef2 }, storm: { top: 0x2c363f, low: 0x75838a, light: 0.75, amb: 1.2, wind: 5.6, rain: 2.4, col: 0xcfdbe4 }, flood: { top: 0x3f4a50, low: 0x868f8e, light: 0.95, amb: 1.3, wind: 3.4, rain: 2.8, col: 0xd8dcd6 } }, wild = () => weather.kind === 'storm' || weather.kind === 'flood';
   const now = { top: new T.Color(SKY.sun.top), low: new T.Color(SKY.sun.low), col: new T.Color(SKY.sun.col), light: 3.3, amb: 1.25 }, tmpC = new T.Color();
   function setWeather(k) {
-    const was = weather.kind; weather.kind = k; weather.left = { sun: 45, rain: 45, storm: 60 }[k] + Math.random() * 20; weather.dir += rnd(2); $('sky').innerHTML = ICON[k]; $('sky').setAttribute('aria-label', `Weather: ${k}. Tap to change`);
+    const was = weather.kind; weather.kind = k; weather.left = { sun: 45, rain: 45, storm: 50, flood: 50 }[k] + Math.random() * 20; weather.dir += rnd(2); $('sky').innerHTML = ICON[k]; $('sky').setAttribute('aria-label', `Weather: ${k}. Tap to change`);
     if (mode === 'title') return;
-    toast({ sun: 'The sun is out', rain: 'Rain. Puddles are filling', storm: 'Storm! Streams are starting to run' }[k]);
-    if (was === 'storm') { const t = world.tileAt(car.x, car.z); let n = 0; for (const [x, z] of t ? t.runs : []) if (n < 4 && Math.hypot(x - car.x, z - car.z) > 8 && !items.some(i => Math.hypot(i.x - x, i.z - z) < 4)) { addItem('glass', x, z, undefined, { tile: t }); n++; } if (n) setTimeout(() => toast('Sea glass has washed up along the streams', 'good'), 1500); }
+    toast({ sun: 'The sun is out', rain: 'Rain. Puddles are filling', storm: 'Storm! Streams are starting to run', flood: 'Flood! The ponds are bursting. Get to high ground' }[k], k === 'flood' ? 'bad' : '');
+    if ((was === 'storm' || was === 'flood') && k !== 'flood') { const most = was === 'flood' ? 8 : 4, t = world.tileAt(car.x, car.z); let n = 0; for (const [x, z] of t ? t.runs : []) if (n < most && Math.hypot(x - car.x, z - car.z) > 8 && !items.some(i => Math.hypot(i.x - x, i.z - z) < 4)) { addItem('glass', x, z, undefined, { tile: t }); n++; } if (n) setTimeout(() => toast(was === 'flood' ? 'The water is going down. It has left sea glass behind' : 'Sea glass has washed up along the streams', 'good'), 1500); }
   }
-  const nextWeather = () => setWeather({ sun: 'rain', rain: 'storm', storm: 'sun' }[weather.kind]);
+  const nextWeather = () => setWeather({ sun: 'rain', rain: 'storm', storm: 'flood', flood: 'sun' }[weather.kind]);
   let sight = 40;
   function stepWeather(dt) {
-    if (mode === 'drive' && (weather.left -= dt) < 0) setWeather(weather.kind === 'sun' ? (weather.spins++ % 2 ? 'storm' : 'rain') : 'sun');
+    if (mode === 'drive' && (weather.left -= dt) < 0) setWeather(weather.kind === 'sun' ? (weather.spins++ % 2 ? 'storm' : 'rain') : weather.kind === 'storm' && Math.random() < 0.5 ? 'flood' : 'sun'); // every other storm turns into a flood
     const s = SKY[weather.kind], e = 1 - Math.exp(-dt / 3.2);
     weather.rain += clamp(s.rain - weather.rain, -dt * 0.45, dt * 0.28); weather.wet += (Math.min(1, weather.rain * 1.4) - weather.wet) * (1 - Math.exp(-dt / (weather.rain > 0.1 ? 7 : 26)));
     now.top.lerp(tmpC.set(s.top), e); now.low.lerp(tmpC.set(s.low), e); now.col.lerp(tmpC.set(s.col), e); now.light += (s.light - now.light) * e; now.amb += (s.amb - now.amb) * e;
     weather.gust = 0.55 + 0.45 * Math.sin(clock * 0.9) * Math.sin(clock * 0.37 + 2) + 0.35 * Math.max(0, Math.sin(clock * 2.3 + Math.sin(clock * 0.6) * 3));
     const w = s.wind * weather.gust, a = weather.dir + Math.sin(clock * 0.21) * 0.4; weather.wind.x += (Math.cos(a) * w - weather.wind.x) * e; weather.wind.y += (Math.sin(a) * w - weather.wind.y) * e;
     weather.flash *= Math.exp(-dt * 5);
-    if (weather.kind === 'storm' && weather.rain > 1.6 && (weather.bolt -= dt) < 0) { weather.bolt = 6 + Math.random() * 9; weather.flash = calm ? 0.15 : 0.8; if (mode === 'drive') S.thunder(0.4 + Math.random() * 1.4); }
+    if (wild() && weather.rain > 1.6 && (weather.bolt -= dt) < 0) { weather.bolt = 6 + Math.random() * 9; weather.flash = calm ? 0.15 : 0.8; if (mode === 'drive') S.thunder(0.4 + Math.random() * 1.4); }
     const f = weather.flash;
     U.uSkyTop.value.copy(now.top).lerp(tmpC.set(0xc8d6ee), f * 0.6); U.uSkyLow.value.copy(now.low).lerp(tmpC.set(0xe6edf7), f * 0.5); U.uSunCol.value.copy(now.col).multiplyScalar(smooth(1, 3, now.light) * 1.2);
-    U.uWet.value = weather.wet; U.uRain.value = weather.rain; U.uWind.value.copy(weather.wind); U.uRunoff.value = world.runoff; U.uFill.value = world.fill; U.uSoak.value = world.soak;
+    U.uWet.value = weather.wet; U.uRain.value = weather.rain; U.uWind.value.copy(weather.wind); U.uRunoff.value = world.runoff; U.uFill.value = world.fill; U.uSoak.value = world.soak; U.uRise.value = world.rise; U.uFlood.value = world.rise > 0.002 ? world.level : -99; U.uFloodOn.value = smooth(0.01, 0.12, world.rise); U.uTide.value = world.tide;
     scene.fog.color.copy(U.uSkyLow.value); // the haze starts nearer in rain, and always hides where the grown land ends
     sight += (Math.min(lerp(94, 78, clamp(weather.rain / 2.4, 0, 1)), Math.max(16, world.clearance(camera.position.x, camera.position.z) - 5)) - sight) * (1 - Math.exp(-dt * 1.5)); scene.fog.far = sight; scene.fog.near = sight * lerp(0.42, 0.16, clamp(weather.rain / 2.4, 0, 1));
     sun.color.copy(now.col); sun.intensity = now.light + f * 3; hemi.color.copy(U.uSkyTop.value).lerp(tmpC.set(0xffffff), 0.55); hemi.intensity = now.amb + f;
@@ -280,7 +289,7 @@
   function fall(i) {
     const c = carried.splice(i, 1)[0], it = addItem(c.id, car.x + rnd(0.5), car.z + rnd(0.5), car.y + 1); Object.assign(it, { home: c.home, bonus: c.bonus, vx: car.vx * 0.5 + rnd(3), vz: car.vz * 0.5 + rnd(3), vy: 4, wait: 1.1 }); showCargo(); S.drop(); vibrate(40); toast(`The ${THINGS[c.id].name.toLowerCase()} fell off!`, 'bad');
   }
-  function rescue(msg) { car.place(...safe); sinking = 0; toast(msg); snapCamera(); }
+  function rescue(msg) { if (world.still(safe[0], safe[1]) > 0.2) safe = [home.stop.x, home.stop.z, home.face]; car.place(...safe); sinking = 0; toast(msg); snapCamera(); }
   function haul(dt) {
     // shaking works cargo loose; better springs mean less shaking
     const hold = UPGRADES.rack.hold[save.levels.rack]; let drop = -1;
@@ -333,7 +342,7 @@
     }
     // land that is still growing: wait at its edge
     if (!world.inside(car.x + Math.sign(car.vx) * 5, car.z + Math.sign(car.vz) * 5)) { car.vx *= 1 - dt * 8; car.vz *= 1 - dt * 8; i.go = i.back = 0; }
-    car.step(dt, i, weather.wet, { x: weather.kind === 'storm' ? weather.wind.x * 0.42 : 0, z: weather.kind === 'storm' ? weather.wind.y * 0.42 : 0 });
+    car.step(dt, i, weather.wet, { x: wild() ? weather.wind.x * 0.42 : 0, z: wild() ? weather.wind.y * 0.42 : 0 });
     // solid things: the car is two circles
     for (const s of solidsNear()) for (const end of [0.78, 0, -0.78]) {
       const sx = Math.sin(car.yaw) * end, sz = Math.cos(car.yaw) * end, dx = car.x + sx - s.x, dz = car.z + sz - s.z, d = Math.hypot(dx, dz), R = s.r + 0.5;
@@ -349,7 +358,7 @@
     buzz -= dt; if (car.jolt > 42 && buzz < 0) { buzz = 0.3; S.thud((car.jolt - 30) * 0.012); vibrate(12); }
   }
   function tow() {
-    const p = world.pumps.reduce((a, b) => (Math.hypot(a.x - car.x, a.z - car.z) < Math.hypot(b.x - car.x, b.z - car.z) ? a : b)), pay = Math.min(10, save.coins); save.coins -= pay; save.fuel = tank() * 0.12; dryTime = 0; hud(); store();
+    const dry = world.pumps.filter(p => world.still(...p.stop) < 0.25), p = (dry.length ? dry : world.pumps).reduce((a, b) => (Math.hypot(a.x - car.x, a.z - car.z) < Math.hypot(b.x - car.x, b.z - car.z) ? a : b)), pay = Math.min(10, save.coins); save.coins -= pay; save.fuel = tank() * 0.12; dryTime = 0; hud(); store();
     veil('Out of fuel. Towing you to a pump…', () => { car.place(p.stop[0], p.stop[1], p.face + Math.PI / 2); safe = [car.x, car.z, car.yaw]; snapCamera(); toast(pay ? `Towed for ${pay} coins` : 'Towed for nothing, this once'); });
   }
   // tyre marks, spray and dust: once per frame
@@ -396,7 +405,7 @@
     carried.forEach((c, i) => { const w = c.loose > 0.3 ? c.loose : 0; c.m.rotation.z = Math.sin(clock * 30 + i) * w * 0.28; $('slots').children[i]?.classList.toggle('wob', w > 0); });
   }
   function stepBugs(dt) {
-    for (const b of bugs) { b.t -= dt; const d = Math.hypot(b.x - car.x, b.z - car.z), run = d < 3.5; if (b.t < 0) { b.t = 1 + Math.random() * 3; b.go = Math.random() < 0.7; b.turn = rnd(2); } if (run) b.a = Math.atan2(b.x - car.x, b.z - car.z); b.a += (b.turn || 0) * dt; const v = run ? 2.6 : b.go && weather.rain < 1 ? 0.5 : 0, x = b.x + Math.sin(b.a) * v * dt, z = b.z + Math.cos(b.a) * v * dt; if (d > 48) { b.x = car.x + rnd(70); b.z = car.z + rnd(70); } else if (world.still(x, z) < -0.1) { b.x = x; b.z = z; } else b.a += 2; b.m.position.set(b.x, world.height(b.x, b.z), b.z); b.m.rotation.y = b.a; }
+    for (const b of bugs) { b.t -= dt; const d = Math.hypot(b.x - car.x, b.z - car.z), run = d < 3.5; if (b.t < 0) { b.t = 1 + Math.random() * 3; b.go = Math.random() < 0.7; b.turn = rnd(2); } if (run) b.a = Math.atan2(b.x - car.x, b.z - car.z); b.a += (b.turn || 0) * dt; const v = run ? 2.6 : b.go && weather.rain < 1 ? 0.5 : 0, x = b.x + Math.sin(b.a) * v * dt, z = b.z + Math.cos(b.a) * v * dt; if (d > 48) { b.x = car.x + rnd(70); b.z = car.z + rnd(70); } else if (world.still(x, z) < -0.1) { b.x = x; b.z = z; } else b.a += 2; { const g = world.height(b.x, b.z); b.m.position.set(b.x, g + waterDepth(b.x, b.z, g), b.z); } b.m.rotation.y = b.a; }
   }
 
   // ------------------------------------------------------------------ camera
@@ -411,7 +420,7 @@
     wantE.set(pose.x - Math.sin(swing) * D, pose.y + up, pose.z - Math.cos(swing) * D); const L = (2.2 + v * 1.6) * smooth(0.45, 1, pull); wantL.set(pose.x + Math.sin(swing) * L, pose.y - 0.05, pose.z + Math.cos(swing) * L);
   }
   function moveCamera(dt) {
-    aim(dt); wantE.y = Math.max(wantE.y, world.height(wantE.x, wantE.z) + 1.3);
+    aim(dt); wantE.y = Math.max(wantE.y, world.height(wantE.x, wantE.z) + 1.3, world.rise > 0.01 ? world.level + 1 : -99);
     const k = 1 - Math.exp(-dt * (mode === 'drive' ? 7 : 3)); eye.lerp(wantE, k); look.lerp(wantL, k * 1.0); camera.position.copy(eye); camera.lookAt(look);
     lens.uniforms.mid.value = mode === 'drive' ? 0.44 : 0.5; lens.uniforms.amt.value = mode === 'drive' ? 1 : 1.25;
   }
@@ -427,9 +436,9 @@
     clock += dt; stepWeather(dt); acc += dt;
     while (acc >= STEP) {
       remember(); if (mode === 'title') car.step(STEP, still, 0); else { drive(STEP); if (mode === 'drive') haul(STEP); } acc -= STEP;
-      if ((half = !half)) { car.pushWater(1 / 60); ahead.x = car.x + Math.sin(car.yaw) * 5; ahead.z = car.z + Math.cos(car.yaw) * 5; world.stepWater(weather.rain, ahead); }
+      if ((half = !half)) { car.pushWater(1 / 60); ahead.x = car.x + Math.sin(car.yaw) * 5; ahead.z = car.z + Math.cos(car.yaw) * 5; world.stepWater(weather.rain, ahead, weather.kind === 'flood' ? 1 : 0); }
     }
-    blend(acc / STEP); if (mode !== 'title') marks(dt);
+    blend(acc / STEP); if (mode !== 'title') marks(dt); flotsam.step(dt, world, car, weather.wind, clock);
     labour(lowPower ? 2.5 : 4); if ((seekIn -= dt) < 0) { seekIn = 0.4; seek(); for (const g of gardens.values()) g.cull(pose.x, pose.z, sight + 6); }
     stepItems(dt); stepBugs(dt); stepBits(dt); smoke.step(dt, weather.wind, camera.position, car); poseCar(dt); moveCamera(dt);
     U.uTime.value = clock; U.uCar.value.set(pose.x, pose.z, 0, 1); const f = mode === 'drive' ? 9 : 0; U.uFocus.value.set(pose.x + Math.sin(swing) * f, pose.z + Math.cos(swing) * f);
@@ -437,7 +446,7 @@
     placeSun();
     if ((hudIn -= dt) < 0 && mode === 'drive') {
       hudIn = 0.1; paintMap(); gauge(); say('speed', Math.round(Math.abs(car.speed) * 3) + ' cm/s');
-      const sf = SURFACE[car.kind], st = world.streamDepth(car.x, car.z) > 0.04; say('surface', car.depth > 0.05 ? 'Pond' : st ? 'Stream' : car.bodySunk > 0.12 ? 'Deep puddle' : car.puddle > 0.02 ? 'Puddle' : car.wet > 0.5 ? sf.wetName : sf.name);
+      const sf = SURFACE[car.kind], st = world.streamDepth(car.x, car.z) > 0.04; say('surface', car.depth > 0.05 ? (world.pondAt(car.x, car.z) ? 'Pond' : 'Flood water') : st ? 'Stream' : car.bodySunk > 0.12 ? 'Deep puddle' : car.puddle > 0.02 ? 'Puddle' : car.wet > 0.5 ? sf.wetName : sf.name);
       // the arrow: a pump when fuel is low, home when the rack is full, otherwise the nearest find
       const full = carried.length >= UPGRADES.rack.slots[save.levels.rack], far = p => Math.hypot(p.x - car.x, p.z - car.z); let aimAt = null, label = '';
       if (save.fuel < tank() * 0.22 && world.pumps.length) { aimAt = world.pumps.concat(items.filter(i => i.id === 'fuel')).reduce((a, b) => (far(a) < far(b) ? a : b)); label = aimAt.id ? 'Fuel can' : 'Fuel pump'; }
@@ -452,9 +461,9 @@
   renderer.clippingPlanes = [waterline]; waterline.constant = 1e5; // always one plane, so shaders never need swapping
   U.uMirror.value = mirror.texture;
   function findLevel() { // nearest water to the car, looking a little ahead
-    if (world.fill > 0.12 || world.runoff > 0.2) for (let d = 0; d < 9; d += 0.8) for (let k = 0; k < (d ? 8 : 1); k++) { const a = swing + k * 0.785, x = car.x + Math.sin(swing) * 1.5 + Math.sin(a) * d, z = car.z + Math.cos(swing) * 1.5 + Math.cos(a) * d; const w = world.water(x, z); if (w > 0.03) return world.height(x, z) + w; }
-const pond = world.pondNear(car.x, car.z); camera.updateMatrixWorld(); viewBox.setFromProjectionMatrix(viewMat.multiplyMatrices(camera.projectionMatrix, viewMat.copy(camera.matrixWorld).invert())); pondBall.center.set(pond.x, pond.level, pond.z); pondBall.radius = pond.r + 1;
-    return Math.hypot(pond.x - car.x, pond.z - car.z) < pond.r + 24 && viewBox.intersectsSphere(pondBall) ? pond.level : null; // no reflections of a pond you can't see
+    if (world.fill > 0.12 || world.runoff > 0.2 || world.rise > 0.1) for (let d = 0; d < 9; d += 0.8) for (let k = 0; k < (d ? 8 : 1); k++) { const a = swing + k * 0.785, x = car.x + Math.sin(swing) * 1.5 + Math.sin(a) * d, z = car.z + Math.cos(swing) * 1.5 + Math.cos(a) * d; const w = Math.max(0, world.still(x, z)) + world.water(x, z); if (w > 0.03) return world.height(x, z) + w; }
+    const pond = world.pondNear(car.x, car.z); camera.updateMatrixWorld(); viewBox.setFromProjectionMatrix(viewMat.multiplyMatrices(camera.projectionMatrix, viewMat.copy(camera.matrixWorld).invert())); pondBall.center.set(pond.x, pond.level, pond.z); pondBall.radius = pond.r + 1;
+    return Math.hypot(pond.x - car.x, pond.z - car.z) < pond.r + 24 && viewBox.intersectsSphere(pondBall) ? world.level : null; // no reflections of a pond you can't see
   }
   function drawMirror() {
     level = findLevel(); U.uMirrorOn.value = 0; if (level === null || thrift > 1) return;
@@ -466,7 +475,7 @@ const pond = world.pondNear(car.x, car.z); camera.updateMatrixWorld(); viewBox.s
     const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.setClearColor(0, 0); renderer.setRenderTarget(mirror); renderer.render(scene, mirrorCam); renderer.shadowMap.autoUpdate = auto; waterline.constant = 1e5; U.uMirrorOn.value = 1;
   }
   function draw() {
-    maps.update(world); land.water.visible = world.fill > 0.02 || world.runoff > 0.02; drawMirror();
+    maps.update(world); land.water.visible = world.fill > 0.02 || world.runoff > 0.02 || world.rise > 0; drawMirror();
     pMat.uniforms.k.value = innerHeight * ratio * part / (2 * Math.tan(camera.fov * Math.PI / 360)); renderer.setRenderTarget(target); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(lensScene, lensCam); }
 
   // --- keeping it smooth ---

@@ -363,6 +363,7 @@ const puddleWorldSource = function () {
       const a = off(0), b = off(n - 1);
       p.y = p.y.map((y, i) => y + a * smooth(Math.min(16, n * 0.6), 0, i) + b * smooth(Math.min(16, n * 0.6), 0, n - 1 - i));
       p.y = p.y.map((y, i) => { const t = smooth(9, 4.5, rimOf(p.pts[i][0], p.pts[i][1])); return t ? lerp(y, Math.max(-0.2, edgeHeight(seed, p.pts[i][0] + X0, p.pts[i][1] + Z0)), t) : y; }); // the garden next door does the same
+      if (p.house && p.house.id === 'home') { const up = Math.max(0, 0.85 - p.y[n - 1]); p.y = p.y.map((y, i) => y + up * smooth(Math.min(34, n * 0.8), 0, n - 1 - i)); } // home stays above any flood
       if (p.house) p.house.y = p.y[n - 1];
     }
 
@@ -505,7 +506,7 @@ const puddleWorldSource = function () {
   // memory, and neither the water nor the shaders notice where one garden stops and the next begins.
   const T = N - 1, NT = T * 3; // cells per garden, cells per map
   function createWorld(seed, thin = 1) {
-    const world = { seed, runoff: 0, fill: 0, soak: 0 }, slots = new Array(9).fill(null);
+    const world = { seed, runoff: 0, fill: 0, soak: 0, rise: 0, level: POND_LEVEL, tide: -99, surge: 0 }, slots = new Array(9).fill(null);
     const H = new Float32Array(NT * NT), kind = new Uint8Array(NT * NT), basin = new Uint8Array(NT * NT), flowMap = new Uint8Array(NT * NT * 4), state = new Uint8Array(NT * NT * 4);
     const toCell = v => (v + HALF) / CELL, tileOf = v => Math.floor((v + HALF) / SIZE), slotOf = (tx, tz) => mod(tz, 3) * 3 + mod(tx, 3);
     const tileAt = (x, z) => { const tx = tileOf(x), tz = tileOf(z), t = slots[slotOf(tx, tz)]; return t && t.tx === tx && t.tz === tz ? t : null; };
@@ -539,7 +540,10 @@ const puddleWorldSource = function () {
     // --- water ---
     // Lanes hold puddles, storms run streams. Far away both follow from how wet the weather has been:
     // every dip knows how deep it can fill. Around the car the water is simulated.
-    const M = 128, MASK = M - 1, GRAV = 14, WALL = 0, LANE = 1, OPEN = 2, POND = POND_LEVEL;
+    const FLOOD = 1.25, M = 128, MASK = M - 1, GRAV = 14, WALL = 0, LANE = 1, OPEN = 2, POND = POND_LEVEL;
+    // Every pond in every garden stands at the same level, so a flood is one sheet of water that rises
+    // out of all of them at once and joins up over the low ground. Depth of that sheet over a cell:
+    const stillOf = k => (kind[k] & 4 || world.rise > 0.01 ? world.level - H[k] : -9);
     const farWater = k => Math.max(0, basin[k] / 425 - (1 - world.fill) * 0.5);
     // Stream depth. The level drops evenly along the whole channel, so shallow edges dry out first.
     const runAt = k => { const b = flowMap[k * 4 + 3]; return b ? Math.max(0, b / 425 - 0.1 - (1 - world.runoff) * 0.3) : 0; };
@@ -563,8 +567,8 @@ const puddleWorldSource = function () {
       for (let j = 0, o = 0; j < M; j++) {
         const gz = winZ + j, row = mod(gz, NT) * NT, nr = (gz & MASK) << 7;
         for (let i = 0, c = mod(winX, NT), n = winX & MASK; i < M; i++, o++, c = c + 1 === NT ? 0 : c + 1, n = (n + 1) & MASK) {
-          const k = row + c, p = nr | n, h = H[k], t = kind[k]; let d = t & 4 ? POND - h : 0;
-          if (d < 0.01) d = world.runoff > 0.02 ? runAt(k) : 0;
+          const k = row + c, p = nr | n, h = H[k], t = kind[k]; let d = t & 4 || world.rise > 0.01 ? world.level - h : 0;
+          if (world.runoff > 0.02) d = Math.max(d, runAt(k));
           if (d > 0.02) { W[p] = 0; mode[o] = OPEN; dep[o] = d; srf[o] = eta[p]; wet++; }
           else { eta[p] = 0; if ((t & 3) >= DIRT) { mode[o] = LANE; dep[o] = W[p]; srf[o] = h + W[p]; if (W[p] > 0.004) wet++; } else { mode[o] = WALL; dep[o] = 0; srf[o] = h + 0.08; W[p] = 0; } }
         }
@@ -603,8 +607,8 @@ const puddleWorldSource = function () {
         }
       }
     }
-    const deepAt = (k, p) => { const still = kind[k] & 4 ? POND - H[k] : 0; return still > 0.01 ? still : Math.max(W[p], runAt(k)); };
-    const lift = (k, p, d) => { if ((kind[k] & 4 && POND > H[k]) || runAt(k) > 0.02) eta[p] = clamp(eta[p] + d, -0.3, 0.3); else if ((kind[k] & 3) >= DIRT) W[p] = Math.max(0, W[p] + (d > 0 ? Math.min(d, W[p]) : d)); };
+    const deepAt = (k, p) => { return Math.max(stillOf(k), W[p], runAt(k)); };
+    const lift = (k, p, d) => { if (stillOf(k) > 0 || runAt(k) > 0.02) eta[p] = clamp(eta[p] + d, -0.3, 0.3); else if ((kind[k] & 3) >= DIRT) W[p] = Math.max(0, W[p] + (d > 0 ? Math.min(d, W[p]) : d)); };
     // The car takes up room: water rises where the hull arrives, drops where it leaves, and is dragged along.
     // `under(lx, lz)` gives the height of the car's underside at a point in its own frame.
     function displace(car, under, dt) {
@@ -652,11 +656,15 @@ const puddleWorldSource = function () {
 
     // Called 60 times a second.
     let wash = 0;
-    function stepWater(rain, ahead) {
+    function stepWater(rain, ahead, flood = 0) {
       const dt = 1 / 60, goal = smooth(1.15, 2.2, rain);
       world.runoff += (goal - world.runoff) * (1 - Math.exp(-dt / (goal > world.runoff ? 24 : 40)));
       world.fill = clamp(world.fill + (rain > 0.12 ? rain * dt / 42 : -dt / 110), 0, 1); // rain fills the dips, sun dries them
       world.soak = Math.max(world.fill, world.soak - dt / 170);
+      // storms swell the ponds a little; a flood lifts them right over their banks, then drains slowly
+      const top = flood ? FLOOD : world.runoff > 0.6 ? 0.22 : 0, speed = clamp((top - world.rise) * 0.6, top > world.rise ? 0 : -0.024, flood ? 0.046 : 0.012);
+      world.rise = Math.max(0, world.rise + speed * dt); if (!top && world.rise < 0.004) world.rise = 0; world.surge += (clamp(speed / 0.046, -1, 1) - world.surge) * dt;
+      world.level = POND + world.rise; world.tide = Math.max(world.level, world.tide - dt / 160); // the tide mark: silt that dries from the top
       moveWindow(ahead.x, ahead.z); stepWaves(dt);
       // rain and time soften tyre marks, one row of the window per step
       wash = (wash + 1) & MASK; const gz = winZ + wash, row = mod(gz, NT) * NT, fade = rain > 0.3 ? 11 : 3; let any = false;
@@ -682,7 +690,7 @@ const puddleWorldSource = function () {
 
     const waterAt = (x, z) => { // depth of puddle or stream, waves included
       const fx = toCell(x), fz = toCell(z), ix = Math.floor(fx), iz = Math.floor(fz), a = fx - ix, b = fz - iz, inside = placed && inWindow(ix, iz) && inWindow(ix + 1, iz + 1);
-      const one = (gx, gz) => { const k = idx(gx, gz), run = world.runoff > 0.02 ? runAt(k) : 0; if (!inside) return Math.max(farWater(k), run); const p = near(gx, gz); return Math.max(W[p], run) + eta[p]; };
+      const one = (gx, gz) => { const k = idx(gx, gz), run = world.runoff > 0.02 ? runAt(k) : 0, under = Math.max(0, stillOf(k)); if (!inside) return Math.max(farWater(k), run, under) - under; const p = near(gx, gz); return Math.max(W[p], run, under) - under + eta[p]; }; // what stands above pond or flood level
       return lerp(lerp(one(ix, iz), one(ix + 1, iz), a), lerp(one(ix, iz + 1), one(ix + 1, iz + 1), a), b);
     };
     const spare = { r: 0, level: POND, x: 1e9, z: 1e9 };
@@ -690,12 +698,16 @@ const puddleWorldSource = function () {
       tiles: [], houses: [], pumps: [], H, kind, basin, flowMap, state, wave, WAVES: M, changed, install, wanted, clearance, tileAt, cellAt, displace, splashAt, packWaves, stepWater, pressWheel, thin,
       get windowAt() { return [winX, winZ]; },
       height: (x, z) => sample(H, x, z), water: waterAt,
-      // depth of the pond at a point, negative on its banks, -9 away from it
-      still: (x, z) => { const k = cellAt(x, z); return kind[k] & 4 ? POND - sample(H, x, z) : -9; },
+      // depth of pond or flood at a point, negative on the banks, -9 where neither can reach
+      still: (x, z) => { const k = cellAt(x, z); return kind[k] & 4 || world.rise > 0.01 ? world.level - sample(H, x, z) : -9; },
+      pondAt: (x, z) => !!(kind[cellAt(x, z)] & 4),
       kindAt: (x, z) => kind[cellAt(x, z)] & 3,
       streamDepth: (x, z) => (world.runoff > 0.02 ? runAt(cellAt(x, z)) : 0),
       // which way, and how fast, the water at a point is moving
-      flowAt(x, z, out) { const gx = Math.round(toCell(x)), gz = Math.round(toCell(z)), k = idx(gx, gz), p = near(gx, gz), run = world.runoff > 0.05 ? runAt(k) : 0, s = 4.5 * Math.min(1, run / 0.1), w = inWindow(gx, gz); out.x = (w ? velX[p] : 0) + (flowMap[k * 4] - 128) / 127 * s; out.z = (w ? velZ[p] : 0) + (flowMap[k * 4 + 1] - 128) / 127 * s; return out; },
+      flowAt(x, z, out) { const gx = Math.round(toCell(x)), gz = Math.round(toCell(z)), k = idx(gx, gz), p = near(gx, gz), run = world.runoff > 0.05 ? runAt(k) : 0, s = 4.5 * Math.min(1, run / 0.1), w = inWindow(gx, gz); out.x = (w ? velX[p] : 0) + (flowMap[k * 4] - 128) / 127 * s; out.z = (w ? velZ[p] : 0) + (flowMap[k * 4 + 1] - 128) / 127 * s;
+        const deep = world.rise > 0.05 ? world.level - H[k] : 0; // flood water spreads out from the ponds as it rises and drags back to them as it falls
+        if (deep > 0) { const q = world.pondNear(x, z), dx = x - q.x, dz = z - q.z, L = Math.hypot(dx, dz) + 1, v = world.surge * 1.5 * Math.min(1, deep / 0.35) * Math.min(1, L / 5), a = noise(x * 0.12, z * 0.12) * 9, e = Math.abs(v) * 0.5 + 0.3 * Math.min(1, deep / 0.35) * Math.min(1, world.rise); out.x += dx / L * v + Math.sin(a) * e; out.z += dz / L * v + Math.cos(a) * e; }
+        return out; },
       pondNear(x, z) { let best = spare, d = 1e9; for (const t of world.tiles) { const q = Math.hypot(t.pond.x - x, t.pond.z - z); if (q < d) { d = q; best = t.pond; } } return best; },
       inside: (x, z) => !!tileAt(x, z),
     });
