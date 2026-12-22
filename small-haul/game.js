@@ -181,7 +181,11 @@
     offers.set(h.key, { day: save.day, list }); return list;
   }
   let place = null; // the stop you are parked at
-  function accept(i) { const list = offersAt(place), job = list[i]; if (!job || save.loads.length >= slots()) return; list.splice(i, 1); save.loads.push({ ...job }); showLoad(); truck.vy -= 0.35; S.drop(); vibrate(25); store(); toast(`${FREIGHT[job.kind].name} for ${PLACES[job.to.id]}`, 'good'); sheet(); }
+  function accept(i) { const list = offersAt(place), job = list[i]; if (!job || save.loads.length >= slots()) return; list.splice(i, 1); save.loads.push({ ...job, from: place.key }); showLoad(); truck.vy -= 0.35; S.drop(); vibrate(25); store(); toast(`${FREIGHT[job.kind].name} for ${PLACES[job.to.id]}`, 'good'); sheet(); }
+  function abandon(i) { // no pay and no fine; hand it back where you got it, undamaged, and it goes back on the list
+    const l = save.loads[i]; if (!l) return; save.loads.splice(i, 1); if (place && l.from === place.key && l.cond > 0.92) offersAt(place).push(l);
+    showLoad(); S.drop(); vibrate(25); store(); toast(`${FREIGHT[l.kind].name} abandoned`); if (!save.loads.length && !place) closeSheet(); else sheet();
+  }
   function deliver() {
     for (const l of save.loads.filter(l => l.to.key === place.key)) { const pay = Math.round(l.pay * (l.cond > 0.92 ? 1 : l.cond)); save.loads.splice(save.loads.indexOf(l), 1); save.coins += pay; save.runs++; offers.delete(place.key); S.coin(2); vibrate(30); toast(l.cond > 0.92 ? `${FREIGHT[l.kind].name} delivered in good order. +${pay}` : `${FREIGHT[l.kind].name} delivered at ${Math.round(l.cond * 100)}%. +${pay}`, 'good'); showLoad(); hud(); store(); }
   }
@@ -219,19 +223,22 @@
   }
 
   // --- the sheet: jobs, workshop, land ---
-  let tab = 'jobs';
+  let tab = 'jobs', sure = -1; // sure: the load whose Abandon button has been pressed once
   function sheet() {
+    if (!place) tab = 'load';
     const cap = s => s[0].toUpperCase() + s.slice(1);
-    $('sheet').querySelector('header').innerHTML = [['jobs', 'Jobs'], ['up', 'Workshop'], ['land', 'Land']].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join('') + '<button id="close" aria-label="Back to the truck">×</button>';
+    $('sheet').querySelector('header').innerHTML = [['jobs', 'Jobs'], ['load', 'Cargo'], ['up', 'Workshop'], ['land', 'Land']].filter(([k]) => place || k === 'load').map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join('') + '<button id="close" aria-label="Back to the truck">×</button>';
     const full = save.loads.length >= slots();
-    $('body').innerHTML = tab === 'jobs' ? `<h2>${cap(PLACES[place.id])}</h2>` + (full ? `<p class="note">The bed is full. Deliver ${save.loads.length > 1 ? 'a load' : 'your load'} first, or fit a bigger bed.</p>` : '') + offersAt(place).map((j, i) => { const f = FREIGHT[j.kind]; return `<div class="up job"><img alt="" src="${icons[j.kind]}"><h3>${f.name}</h3><p>To ${PLACES[j.to.id]}, ${km(j.dist)} ${bearing(j.to.x - place.x, j.to.z - place.z)}. ${(f.mass * 7).toFixed(1)} t${f.fragile > 0.7 ? ', fragile' : ''}</p><button class="buy" data-job="${i}" ${full ? 'disabled' : ''} aria-label="Take this load for ${j.pay} coins">${j.pay}</button></div>`; }).join('') + (offersAt(place).length ? '' : '<p class="note">Nothing more to send today. Come back tomorrow.</p>')
+    $('body').innerHTML = tab === 'jobs' ? `<h2>${cap(PLACES[place.id])}</h2>` + (full ? `<p class="note">The bed is full. Deliver or abandon ${save.loads.length > 1 ? 'a load' : 'your load'} first, or fit a bigger bed.</p>` : '') + offersAt(place).map((j, i) => { const f = FREIGHT[j.kind]; return `<div class="up job"><img alt="" src="${icons[j.kind]}"><h3>${f.name}</h3><p>To ${PLACES[j.to.id]}, ${km(j.dist)} ${bearing(j.to.x - place.x, j.to.z - place.z)}. ${(f.mass * 7).toFixed(1)} t${f.fragile > 0.7 ? ', fragile' : ''}</p><button class="buy" data-job="${i}" ${full ? 'disabled' : ''} aria-label="Take this load for ${j.pay} coins">${j.pay}</button></div>`; }).join('') + (offersAt(place).length ? '' : '<p class="note">Nothing more to send today. Come back tomorrow.</p>')
+      : tab === 'load' ? (save.loads.map((l, i) => `<div class="up job"><img alt="" src="${icons[l.kind]}"><h3>${FREIGHT[l.kind].name}</h3><p>To ${PLACES[l.to.id]}, ${km(Math.hypot(l.to.x - truck.x, l.to.z - truck.z))} ${bearing(l.to.x - truck.x, l.to.z - truck.z)}. Pays ${l.pay}, ${Math.round(l.cond * 100)}% intact</p><button class="buy drop${sure === i ? ' sure' : ''}" data-drop="${i}" aria-label="${sure === i ? 'Yes, abandon' : 'Abandon'} ${FREIGHT[l.kind].name}">${sure === i ? 'Sure?' : 'Abandon'}</button></div>`).join('') || '<p class="note">Nothing on board.</p>') + (save.loads.length ? '<p class="note">An abandoned job pays nothing, but costs nothing either.</p>' : '')
       : tab === 'up' ? Object.entries(UPGRADES).map(([k, u]) => { const l = save.levels[k], cost = u.costs[l]; return `<div class="up"><h3>${u.name}<span class="pips">${u.costs.map((_, i) => `<u class="${i < l ? 'on' : ''}"></u>`).join('')}</span></h3><p>${cost ? 'Next: ' + u.notes[l + 1] : u.notes[l]}</p><button class="buy" data-buy="${k}" ${!cost || cost > save.coins ? 'disabled' : ''} aria-label="${cost ? `Buy ${u.name} for ${cost} coins` : `${u.name} is fully upgraded`}">${cost || 'Best'}</button></div>`; }).join('')
       : `<div class="land"><h3>${nameOf(save.seed)}</h3><p>Day ${save.day}, ${save.runs} ${save.runs === 1 ? 'load' : 'loads'} delivered. The country runs on for ever in every direction. You can also move your yard to an entirely new land: the truck, its parts and your coins come along, freight on board does not.</p><button class="wide" id="regrow">Move to a new land</button></div>`;
   }
-  const openSheet = t => { tab = t || tab; mode = 'garage'; document.body.classList.add('busy'); $('sheet').hidden = false; input.reset(); setLens(); sheet(); }, closeSheet = () => { mode = 'drive'; document.body.classList.remove('busy'); $('sheet').hidden = true; setLens(); snapCamera(); };
+  const openSheet = t => { tab = t || tab; sure = -1; mode = 'garage'; document.body.classList.add('busy'); $('sheet').hidden = false; input.reset(); setLens(); sheet(); }, closeSheet = () => { mode = 'drive'; document.body.classList.remove('busy'); $('sheet').hidden = true; setLens(); snapCamera(); };
   $('sheet').addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button'); if (!b) return; const asked = sure; sure = -1;
     if (b.id === 'close') closeSheet();
+    else if (b.dataset.drop) { const i = +b.dataset.drop; if (asked === i) abandon(i); else { sure = i; sheet(); } }
     else if (b.dataset.tab) { tab = b.dataset.tab; sheet(); $('body').scrollTop = 0; }
     else if (b.dataset.job) accept(+b.dataset.job);
     else if (b.dataset.buy) { const k = b.dataset.buy, cost = UPGRADES[k].costs[save.levels[k]]; if (!cost || cost > save.coins) return; save.coins -= cost; save.levels[k]++; if (k === 'tank') save.fuel = tank(); store(); S.buy(); rebuild(); const { x, z, yaw } = truck; truck.place(x, z, yaw); truck.vy = 0.8; hud(); sheet(); }
@@ -251,7 +258,7 @@
   const setLow = on => { low = on; $('low').setAttribute('aria-pressed', on); S.clunk(); }, setView = () => { outside = !outside; save.outside = outside; lookX = lookY = 0; setLens(); snapCamera(); };
   addEventListener('keydown', e => {
     if (mode === 'title') return; if (e.code === 'Escape' && mode === 'garage') return closeSheet(); if (mode !== 'drive' || e.repeat) { if (mode === 'drive' && /^(Arrow|Space)/.test(e.code)) e.preventDefault(); return; }
-    keys[e.code] = true; if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); if (e.code === 'KeyR') nextWeather(); if (e.code === 'KeyM') $('sound').click(); if (e.code === 'KeyQ') setLow(!low); if (e.code === 'KeyV') setView(); if (e.code === 'KeyE' && !truck.winch) { keys.KeyE = false; hook(); } if (e.code === 'KeyX' && truck.winch) unhook(); if (e.code === 'KeyZ' && !$('sleep').hidden) goToBed(); if ((e.code === 'KeyG' || e.code === 'Enter') && !$('act').hidden) $('act').click();
+    keys[e.code] = true; if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); if (e.code === 'KeyR') nextWeather(); if (e.code === 'KeyJ') $('slots').click(); if (e.code === 'KeyM') $('sound').click(); if (e.code === 'KeyQ') setLow(!low); if (e.code === 'KeyV') setView(); if (e.code === 'KeyE' && !truck.winch) { keys.KeyE = false; hook(); } if (e.code === 'KeyX' && truck.winch) unhook(); if (e.code === 'KeyZ' && !$('sleep').hidden) goToBed(); if ((e.code === 'KeyG' || e.code === 'Enter') && !$('act').hidden) $('act').click();
   });
   addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => input.reset());
   const touchOn = () => document.body.classList.add('touch'); if (touch) touchOn(); addEventListener('touchstart', touchOn, { once: true, passive: true });
@@ -364,7 +371,7 @@
   // ------------------------------------------------------------------ driving
   const BODY = [1.7, 0.85, 0, -0.85, -1.7], TURN = 1.7;
   function drive(dt) {
-    const i = mode === 'drive' && !sinking ? input.read() : { steer: 0, go: 0, back: 0, low };
+    const i = mode === 'drive' && !sinking ? input.read() : { steer: 0, go: mode === 'garage' && truck.speed < -0.4 ? 1 : 0, back: mode === 'garage' && truck.speed > 0.4 ? 1 : 0, low }; // reading the paperwork: foot on the brake
     if (lid > 0.8) i.steer += Math.sin(clock * 0.7) * 0.35; // asleep at the wheel
     if (mode === 'drive') { // the engine drinks with the throttle
       const cap = tank(); save.fuel = Math.max(0, save.fuel - dt * (0.05 + Math.max(i.go, i.back * 0.5, i.reel * 0.4) * (0.4 + truck.load * 0.08)) * lvl('engine', 'burn'));
@@ -521,6 +528,7 @@
     const w = !!truck.winch; $('winch').hidden = !save.levels.winch || !(w || slow && (low || stuckFor > 0.8 || truck.bog > 0.3 || overFor) && anchor()); say('winchtext', w ? 'Reel in' : 'Winch'); $('unhook').hidden = !w;
     $('sleep').hidden = !(Math.abs(truck.speed) < 0.2 && truck.contact > 0.5 && !input.read().go && (save.tired > 0.3 || day < 0.4) && Math.abs(truck.roll) < 0.5);
   }
+  $('slots').onclick = () => { if (mode === 'drive' && save.loads.length && !sinking) openSheet('load'); };
   $('act').onclick = () => ($('act').dataset.do === 'help' ? recover() : openSheet('jobs'));
   // Reflection pass: the same scene from below the waterline nearest the truck, without ground or lawn.
   const mirrorCam = new T.PerspectiveCamera(), waterline = new T.Plane(new T.Vector3(0, 1, 0), 0), mirrorAt = new T.Vector3(); let level = 0, mirrorLevel = null; const viewBox = new T.Frustum(), viewMat = new T.Matrix4(), pondBall = new T.Sphere();

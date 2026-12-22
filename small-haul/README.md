@@ -22,6 +22,7 @@ A first-person trucking game for phones and desktops. You sit in the cab of a si
 | Winch, unhook | *Winch*, hold *Reel in*, *Unhook* | E (hold), X |
 | Sleep | *Sleep* | Z |
 | Jobs and workshop | Button when parked | G |
+| See or abandon your freight | Tap the freight icons | J |
 | Cab or outside view | Camera button | V |
 | Change the weather | Sky button | R |
 
