@@ -1,9 +1,9 @@
 // The game itself: driving, finding, hauling home, upgrades, weather and the camera.
 {
   const { SIZE, HALF, N, clamp, lerp, smooth, rng, GRASS, SAND, DIRT, GRAVEL, createWorld } = PuddleWorld;
-  const { createCar, UPGRADES, SURFACE, WX, WZ } = HaulCar;
+  const { createCar, UPGRADES, SURFACE, INERTIA } = HaulCar;
   const { THINGS, SLOTS, thing, carModel, shelfSlot, ladybird } = HaulModels;
-  const { U, dome, makeLawn, makeRain, buildGarden } = HaulScenery;
+  const { U, dome, makeLawn, makeRain, makeSmoke, buildGarden } = HaulScenery;
   const T = THREE, S = HaulSound, $ = id => document.getElementById(id);
   const touch = matchMedia('(pointer:coarse)').matches, lowPower = touch || navigator.hardwareConcurrency <= 4;
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -29,16 +29,16 @@
     env.add(m); const pm = new T.PMREMGenerator(renderer), tex = pm.fromScene(env, 0.02).texture; pm.dispose();
     for (const f of ['paint', 'metal', 'glass', 'clear']) { HaulModels.finishes[f].envMap = tex; HaulModels.finishes[f].envMapIntensity = f === 'metal' ? 0.9 : 0.6; }
   }
-  const lawn = makeLawn(lowPower ? 5200 : 11000, lowPower ? 38 : 50), rainMesh = makeRain(lowPower ? 900 : 1800); scene.add(lawn, rainMesh);
+  const lawn = makeLawn(lowPower ? 5200 : 11000, lowPower ? 38 : 50), rainMesh = makeRain(lowPower ? 900 : 1800); smoke = makeSmoke(lowPower ? 60 : 110, lowPower ? 4 : 7); scene.add(lawn, rainMesh, smoke.mesh);
 
   // Final pass: blur the near and far edges like a macro photo, so everything reads as small.
   const mirror = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType });
   const target = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: lowPower ? 2 : 4 });
   const lens = new T.ShaderMaterial({
-    depthTest: false, depthWrite: false, uniforms: { map: { value: target.texture }, px: { value: new T.Vector2() }, mid: { value: 0.45 }, amt: { value: 1 } },
+    depthTest: false, depthWrite: false, defines: { TAPS: lowPower ? 9 : 14 }, uniforms: { part: { value: 1 }, edge: { value: new T.Vector2(1, 1) }, map: { value: target.texture }, px: { value: new T.Vector2() }, mid: { value: 0.45 }, amt: { value: 1 } },
     vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader: `uniform sampler2D map;uniform vec2 px;uniform float mid,amt;varying vec2 u;
-      void main(){ float d=abs(u.y-mid), r=smoothstep(.17,.62,d)*amt; vec3 c=texture2D(map,u).rgb; if(r>.02){ float w=1.; for(int i=1;i<14;i++){ float a=float(i)*2.4, l=sqrt(float(i)/13.); c+=texture2D(map,u+vec2(cos(a),sin(a))*l*r*px).rgb; w+=1.; } c/=w; }
+    fragmentShader: `uniform sampler2D map;uniform vec2 px;uniform float mid,amt,part;uniform vec2 edge;varying vec2 u;
+      void main(){ float d=abs(u.y-mid), r=smoothstep(.17,.62,d)*amt; vec3 c=texture2D(map,min(u*part,edge)).rgb; if(r>.02){ float w=1.; for(int i=1;i<TAPS;i++){ float a=float(i)*2.4, l=sqrt(float(i)/float(TAPS-1)); c+=texture2D(map,min((u+vec2(cos(a),sin(a))*l*r*px)*part,edge)).rgb; w+=1.; } c/=w; }
       vec2 q=u-.5; c*=1.-dot(q,q)*.38; float g=dot(c,vec3(.3,.59,.11)); c=mix(vec3(g),c,1.12); gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -46,10 +46,18 @@
   });
   const lensScene = new T.Scene(), lensCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); { const m = new T.Mesh(new T.PlaneGeometry(2, 2), lens); m.frustumCulled = false; lensScene.add(m); }
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-  let ratio = Math.min(devicePixelRatio || 1, lowPower ? 1.6 : 2), portrait = false;
+  // `part` is how much of the off-screen buffers is drawn into. Changing it costs nothing, so the
+  // picture can trade sharpness for speed mid-drive without a hitch.
+  const ratio = Math.min(devicePixelRatio || 1, lowPower ? 1.6 : 2); let portrait = false, part = 1, bufW = 4, bufH = 4;
+  const setPart = p => {
+    part = p; const m = lowPower ? 0.36 : 0.5; const w = Math.round(bufW * part), h = Math.round(bufH * part);
+    target.viewport.set(0, 0, w, h); target.scissor.set(0, 0, w, h); target.scissorTest = true;
+    mirror.setSize(Math.max(4, bufW * m | 0), Math.max(4, bufH * m | 0));
+    lens.uniforms.part.value = part; lens.uniforms.edge.value.set(part - 0.75 / bufW, part - 0.75 / bufH);
+  };
   const resize = () => {
     const w = innerWidth, h = innerHeight; if (!w || !h) return;
-    renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); target.setSize(w * ratio | 0, h * ratio | 0); mirror.setSize(w * ratio * 0.5 | 0, h * ratio * 0.5 | 0); camera.aspect = w / h; portrait = w < h; camera.fov = portrait ? 58 : 44; camera.updateProjectionMatrix(); lens.uniforms.px.value.set(0.011 * Math.min(1, h / w), 0.011 * Math.min(1, w / h));
+    renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); bufW = w * ratio | 0; bufH = h * ratio | 0; target.setSize(bufW, bufH); setPart(part); camera.aspect = w / h; portrait = w < h; camera.fov = portrait ? 58 : 44; camera.updateProjectionMatrix(); lens.uniforms.px.value.set(0.011 * Math.min(1, h / w), 0.011 * Math.min(1, w / h));
   };
   addEventListener('resize', resize); resize();
 
@@ -81,7 +89,7 @@
     });
     for (const k of ['position', 'tint', 'size']) pGeo.attributes[k].needsUpdate = true;
   }
-  const WATER = [0.62, 0.68, 0.7], MUD = [0.26, 0.17, 0.1], DUST = { [SAND]: [0.82, 0.68, 0.44], [DIRT]: [0.5, 0.36, 0.23], [GRAVEL]: [0.62, 0.59, 0.54] };
+  const WATER = [0.62, 0.68, 0.7], MUD = [0.26, 0.17, 0.1], DUST = { [SAND]: [0.8, 0.63, 0.4], [DIRT]: [0.6, 0.45, 0.31], [GRAVEL]: [0.68, 0.65, 0.6], [GRASS]: [0.72, 0.73, 0.7] }, STEAM = [0.8, 0.82, 0.84];
   const rnd = s => (Math.random() - 0.5) * s;
 
   // ------------------------------------------------------------------ growing a garden
@@ -173,7 +181,10 @@
   // ------------------------------------------------------------------ input
   const keys = {}, pad = { steer: 0, go: 0, back: 0 };
   const input = {
-    read() { const l = keys.ArrowLeft || keys.KeyA, r = keys.ArrowRight || keys.KeyD; return { steer: clamp((l ? 1 : 0) - (r ? 1 : 0) + pad.steer, -1, 1), go: Math.max(keys.ArrowUp || keys.KeyW ? 1 : 0, pad.go), back: Math.max(keys.ArrowDown || keys.KeyS ? 1 : 0, pad.back), hand: !!keys.Space }; },
+    read() { // both pedals together (or Space) loosens the back wheels for a drift
+      const l = keys.ArrowLeft || keys.KeyA, r = keys.ArrowRight || keys.KeyD, go = Math.max(keys.ArrowUp || keys.KeyW ? 1 : 0, pad.go), back = Math.max(keys.ArrowDown || keys.KeyS ? 1 : 0, pad.back), both = go > 0 && back > 0;
+      return { steer: clamp((l ? 1 : 0) - (r ? 1 : 0) + pad.steer, -1, 1), go, back: both ? 0 : back, hand: !!keys.Space || both };
+    },
     reset() { for (const k in keys) keys[k] = false; pad.steer = pad.go = pad.back = 0; $('knob').style.transform = ''; $('go').classList.remove('on'); $('back').classList.remove('on'); },
   };
   addEventListener('keydown', e => {
@@ -224,7 +235,7 @@
   }
 
   // ------------------------------------------------------------------ hauling
-  let calmTime = 0, fullNote = 0, unloadIn = 0, unloaded = 0, wakeN = 0, wakeWait = 0, buzz = 0;
+  let calmTime = 0, fullNote = 0, unloadIn = 0, unloaded = 0, buzz = 0;
   const vibrate = ms => { if (touch && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* ignore */ } };
   function fall(i) {
     const c = carried.splice(i, 1)[0], it = addItem(c.id, car.x + rnd(0.5), car.z + rnd(0.5), car.y + 1); Object.assign(it, { home: c.home, vx: car.vx * 0.5 + rnd(3), vz: car.vz * 0.5 + rnd(3), vy: 4, wait: 1.1 }); showCargo(); S.drop(); vibrate(40); toast(`The ${THINGS[c.id].name.toLowerCase()} fell off!`, 'bad');
@@ -233,12 +244,12 @@
   function haul(dt) {
     // shaking works cargo loose; better springs mean less shaking
     const hold = UPGRADES.rack.hold[save.levels.rack]; let drop = -1;
-    carried.forEach((c, i) => { c.loose = Math.max(0, c.loose - dt * 0.12 + (Math.max(0, car.jolt - 32) * 0.32 / hold + (Math.abs(car.roll) > 0.68 ? 1.6 / hold : 0)) * dt * (0.7 + (i % 3) * 0.3)); if (c.loose > 1 && drop < 0) drop = i; });
+    if (carried.length) carried.forEach((c, i) => { c.loose = Math.max(0, c.loose - dt * 0.12 + (Math.max(0, car.jolt - 32) * 0.32 / hold + (Math.abs(car.roll) > 0.68 ? 1.6 / hold : 0)) * dt * (0.7 + (i % 3) * 0.3)); if (c.loose > 1 && drop < 0) drop = i; });
     if (drop >= 0) fall(drop);
     // pick up
     fullNote -= dt;
-    for (const it of items.slice()) {
-      if (it.wait > 0 || Math.hypot(it.x - car.x, it.z - car.z) > 1.45 || Math.abs(it.y - car.y) > 2 || car.over) continue;
+    for (let n = items.length - 1; n >= 0; n--) {
+      const it = items[n]; if (it.wait > 0 || Math.hypot(it.x - car.x, it.z - car.z) > 1.45 || Math.abs(it.y - car.y) > 2 || car.over) continue;
       if (carried.length >= UPGRADES.rack.slots[save.levels.rack]) { if (fullNote < 0) { toast('Roof rack is full. Drive home to unload'); fullNote = 5; } continue; }
       removeItem(it); carried.push({ id: it.id, loose: 0, home: it.home }); showCargo(); S.pick(); vibrate(15); toast(`${THINGS[it.id].name} on the roof`);
     }
@@ -252,10 +263,17 @@
     if (!carried.length) unloaded = 0;
     if (commons() < 10 && Math.random() < dt * 0.25) scatter(Math.random() < 0.35 ? 'berry' : 'acorn', Math.random, 7, dry);
   }
+  const drift = { x: 0, z: 0 };
+  const waterDepth = (x, z, g) => { const still = world.pondDist(x, z) < world.pond.r + 4 ? world.pond.level - g : 0, more = world.water(x, z); return Math.max(0, still > 0 ? still + more : more); };
   function stepItems(dt) {
-    for (const it of items.slice()) {
-      it.wait -= dt; const g = world.inside(it.x, it.z) ? world.height(it.x, it.z) : -99;
-      if (it.vy || it.y > g + 0.02) { it.vy -= 14 * dt; it.x += it.vx * dt; it.z += it.vz * dt; it.y += it.vy * dt; if (it.y <= g) { it.y = g; if (it.vy < -2) { it.vy *= -0.35; it.vx *= 0.6; it.vz *= 0.6; } else it.vy = it.vx = it.vz = 0; } if (it.y < -14) { [it.x, it.z] = it.home; it.y = world.height(it.x, it.z); it.vx = it.vy = it.vz = 0; toast(`The ${THINGS[it.id].name.toLowerCase()} rolled off the edge. It's back where you found it`); } }
+    for (let n = items.length - 1; n >= 0; n--) {
+      const it = items[n], light = THINGS[it.id].common && it.id !== 'glass'; it.wait -= dt; let g = world.inside(it.x, it.z) ? world.height(it.x, it.z) : -99;
+      // acorns and berries float: they bob on the waves and drift off with the current
+      const deep = g > -90 ? waterDepth(it.x, it.z, g) : 0;
+      if (deep > 0.05 && it.vy < -1.5 && !it.plop) { it.plop = true; world.splashAt(it.x, it.z, 0.14); S.splash(0.15); }
+      if (light && deep > 0.09) { g += deep - 0.09; world.flowAt(it.x, it.z, drift); it.dx = lerp(it.dx || 0, drift.x * 0.8 + weather.wind.x * 0.05, Math.min(1, dt * 4)); it.dz = lerp(it.dz || 0, drift.z * 0.8 + weather.wind.y * 0.05, Math.min(1, dt * 4)); it.x += it.dx * dt; it.z += it.dz * dt; if (!it.vy) it.y = lerp(it.y, g, Math.min(1, dt * 12)); }
+      else if (light && !it.vy && it.y > g + 0.02 && it.y < g + 0.3) it.y = Math.max(g, it.y - dt); // settles as the water drains
+      if (it.vy || it.y > g + 0.3 || !light && it.y > g + 0.02) { it.vy -= 14 * dt; it.x += it.vx * dt; it.z += it.vz * dt; it.y += it.vy * dt; if (it.y <= g) { it.y = g; if (it.vy < -2) { it.vy *= -0.35; it.vx *= 0.6; it.vz *= 0.6; } else it.vy = it.vx = it.vz = 0; } if (it.y < -14 && light) { removeItem(it); continue; } if (it.y < -14) { it.plop = false; [it.x, it.z] = it.home; it.y = world.height(it.x, it.z); it.vx = it.vy = it.vz = 0; toast(`The ${THINGS[it.id].name.toLowerCase()} rolled off the edge. It's back where you found it`); } }
       it.spin += dt * (it.vy ? 6 : 0.6); it.m.position.set(it.x, it.y + 0.04 + Math.sin(clock * 2 + it.spin) * 0.03, it.z); it.m.rotation.y = it.spin;
       if (!THINGS[it.id].common && Math.random() < dt * 1.6) puff(it.x + rnd(0.9), it.y + 0.4 + Math.random() * 0.9, it.z + rnd(0.9), 0, 0.5, 0, 0.8, 0.16, -0.1, 0, [1, 0.93, 0.6], 1);
     }
@@ -268,7 +286,10 @@
     // solid things: the car is two circles
     for (const s of garden.solids) for (const end of [0.78, 0, -0.78]) {
       const sx = Math.sin(car.yaw) * end, sz = Math.cos(car.yaw) * end, dx = car.x + sx - s.x, dz = car.z + sz - s.z, d = Math.hypot(dx, dz), R = s.r + 0.5;
-      if (d < R && d > 1e-4) { const nx = dx / d, nz = dz / d, v = car.vx * nx + car.vz * nz; car.x += nx * (R - d); car.z += nz * (R - d); if (v < 0) { car.vx -= nx * v * 1.25; car.vz -= nz * v * 1.25; car.yawV += (sx * nz - sz * nx) * v * -0.6; if (v < -2.5) { S.thud(-v * 0.07); vibrate(25); carried.forEach(c => { c.loose += -v * 0.035; }); } } }
+      if (d >= R || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d, arm = sz * nx - sx * nz, v = car.vx * nx + car.vz * nz + car.yawV * arm; car.x += nx * (R - d); car.z += nz * (R - d); if (v >= 0) continue;
+      const hit = -1.25 * v / (1 + arm * arm / INERTIA), tx = -nz, tz = nx, rub = clamp(-(car.vx * tx + car.vz * tz), -hit * 0.25, hit * 0.25); // bounce, a glancing blow spins the car, and it rubs along
+      car.vx += nx * hit + tx * rub; car.vz += nz * hit + tz * rub; car.yawV += arm * hit / INERTIA; if (v < -2.5) { S.thud(-v * 0.07); vibrate(25); carried.forEach(c => { c.loose += -v * 0.035; }); }
     }
     if (car.y < -16) rescue('Careful, that is the edge of the world');
     const deepest = UPGRADES.snorkel.depth[save.levels.snorkel];
@@ -282,22 +303,31 @@
     const v = Math.abs(car.speed);
     for (const [n, w] of car.wheels.entries()) {
       if (!w.hit || !world.inside(w.wx, w.wz)) continue;
-      if (v > 0.25) world.pressWheel(w.wx, w.wz, Math.min(2.5, v * dt * 14), car.wet);
+      const spin = Math.abs(w.slipV), slide = spin + w.skid * 2.2; // how hard this tyre is slipping
+      if (v > 0.25 || spin > 1) world.pressWheel(w.wx, w.wz, Math.min(3, (v + slide * 0.8) * dt * 14), car.wet);
       const water = w.deep || 0, plough = car.bodySunk, back = -Math.sign(car.speed || 1), bx = Math.sin(car.yaw) * back, bz = Math.cos(car.yaw) * back;
       if (water > 0.02 && v > 1.2) {
-        const q = Math.min(5, v * 0.35 + water * 5 + plough * 9 * v * 0.3); for (let k = 0; k < q; k++) if (Math.random() < dt * 38) { const s = Math.sign(w.x), lx = Math.cos(car.yaw) * s, lz = -Math.sin(car.yaw) * s; puff(w.wx + rnd(0.2), w.ground + water, w.wz + rnd(0.2), lx * (1 + Math.random() * 2 + plough * 3) + bx * 1.5, 1.6 + Math.random() * v * 0.32, lz * (1 + Math.random() * 2) + bz * 1.5, 0.5, 0.1 + Math.random() * 0.13, 0, 11, car.depth ? WATER : [0.5, 0.45, 0.38], 0.85); }
+        const q = Math.min(5, v * 0.35 + water * 5 + plough * 9 * v * 0.3); for (let k = 0; k < q; k++) if (Math.random() < dt * 38) { const s = Math.sign(w.x), lx = Math.cos(car.yaw) * s, lz = -Math.sin(car.yaw) * s; puff(w.wx + rnd(0.2), w.ground + water, w.wz + rnd(0.2), lx * (1 + Math.random() * 2 + plough * 3) + bx * 1.5, 1.6 + Math.random() * v * 0.32, lz * (1 + Math.random() * 2) + bz * 1.5, 0.45, 0.045 + Math.random() * 0.075, 0.03, 11, car.kind >= DIRT && !car.depth ? [0.55, 0.51, 0.45] : WATER, 0.6); }
         if (n < 2 && Math.random() < dt * v * 0.22) S.splash(water * 1.4 + plough * 0.3);
-        if ((wakeWait -= dt) < 0) { wakeWait = 0.05; U.uWake.value[wakeN = (wakeN + 1) % 8].set(w.wx, w.wz, 0, Math.min(1.3, v * 0.2 + plough)); }
-      } else if (car.wet > 0.45 && car.kind !== GRAVEL && v > 1.5) { if (Math.random() < dt * v * 1.6) puff(w.wx, w.ground + 0.1, w.wz, bx * 2 + rnd(1.4), 1.5 + Math.random() * 1.6, bz * 2 + rnd(1.4), 0.55, 0.1, 0, 11, MUD, 1); }
-      else if (DUST[car.kind] && car.wet < 0.3 && v > 1.5) { if (Math.random() < dt * v * 2.6) puff(w.wx, w.ground + 0.12, w.wz, bx + rnd(0.8), 0.5 + Math.random() * 0.5, bz + rnd(0.8), 1.1, 0.35, 0.9, -0.1, DUST[car.kind], 0.34); }
+      } else if (car.wet > 0.45 && car.kind !== GRAVEL && v + Math.abs(w.slipV) > 1.5) { if (Math.random() < dt * (v + Math.abs(w.slipV) * 2) * 1.6) puff(w.wx, w.ground + 0.1, w.wz, bx * 2 + rnd(1.4), 1.5 + Math.random() * 1.6, bz * 2 + rnd(1.4), 0.55, 0.1, 0, 11, MUD, 1); }
+      // dust hangs behind the wheels on loose ground; a slipping tyre smokes on anything
+      if (water < 0.02) {
+        const loose = car.kind !== GRASS && car.wet < 0.3, rate = (loose ? Math.max(0, v - 1.5) * 0.9 : 0) + Math.max(0, slide - 1) * (car.wet > 0.45 ? 0.8 : 2.4);
+        if (rate > 0 && Math.random() < dt * Math.min(rate, 12)) { const hard = Math.min(1, slide / 6), sl = Math.sign(car.speed || 1) * Math.min(spin, 6) * 0.25; smoke.add(w.wx + rnd(0.16), w.ground + 0.14, w.wz + rnd(0.16), bx * (0.6 + v * 0.1) - Math.sin(car.yaw) * sl + rnd(0.5), 0.35 + hard * 0.6, bz * (0.6 + v * 0.1) - Math.cos(car.yaw) * sl + rnd(0.5), 0.2 + hard * 0.12, 0.75 + hard * 0.7, 1.1 + hard * 0.9 + Math.random() * 0.4, car.wet > 0.45 ? STEAM : DUST[car.kind], loose ? 0.75 + hard * 0.7 : 0.45 + hard * 0.6, w.ground); }
+      } else if (plough > 0.12 && v > 3 && Math.random() < dt * 9 * plough * v * 0.4) smoke.add(w.wx, w.ground + water + 0.1, w.wz, car.vx * 0.35 + rnd(1), 1.1, car.vz * 0.35 + rnd(1), 0.22, 0.9, 0.8, STEAM, 0.5, w.ground + water); // mist off a big splash
     }
-    U.uWake.value.forEach(k => { k.z += dt; });
+    if (car.throttle && Math.abs(car.speed) < 4 && Math.random() < dt * 6) { const ex = pose.x - Math.sin(pose.yaw) * 1.2 - Math.cos(pose.yaw) * 0.25, ez = pose.z - Math.cos(pose.yaw) * 1.2 + Math.sin(pose.yaw) * 0.25; smoke.add(ex, pose.y - 0.12, ez, -Math.sin(pose.yaw) * 1.2 + rnd(0.2), 0.2, -Math.cos(pose.yaw) * 1.2 + rnd(0.2), 0.07, 0.35, 0.9, [0.5, 0.5, 0.52], 0.7, pose.y - 0.4); } // exhaust
     if (weather.rain > 1.2) { const n = Math.random() < dt * 9; if (n) puff(car.x + rnd(24), car.y + 1 + Math.random() * 3, car.z + rnd(24), weather.wind.x, 0.4, weather.wind.y, 1.8, 0.16, 0, 0.3, [0.42, 0.52, 0.2], 1); } // flying leaves
     if (world.runoff > 0.35) for (const o of world.outlets) if (Math.random() < dt * 26 * o.size * world.runoff) puff(o.x + rnd(0.6), world.height(o.x, o.z), o.z + rnd(0.6), Math.abs(o.x) > HALF - 1 ? Math.sign(o.x) * 1.4 : 0, 0.2, Math.abs(o.z) > HALF - 1 ? Math.sign(o.z) * 1.4 : 0, 1.1, 0.26, 0.2, 10, [0.66, 0.68, 0.66], 0.8); // streams pour off the edge
   }
   const tiltQ = new T.Quaternion(), yawQ = new T.Quaternion(), eul = new T.Euler(), Y = new T.Vector3(0, 1, 0);
+  // Physics runs in fixed steps that never line up with the screen, so what you see is blended
+  // between the last two steps. Without this the car trembles against the background.
+  const POSE = ['x', 'y', 'z', 'yaw', 'pitch', 'roll'], was = {}, pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+  const remember = () => { for (const k of POSE) was[k] = car[k]; };
+  function blend(t) { const jump = !(Math.abs(was.x - car.x) + Math.abs(was.z - car.z) + Math.abs(was.y - car.y) < 1.5) || Math.abs(was.yaw - car.yaw) > 0.5; for (const k of POSE) pose[k] = jump ? car[k] : lerp(was[k], car[k], t); }
   function poseCar(dt) {
-    const g = model.group; g.position.set(car.x, car.y, car.z); g.quaternion.copy(yawQ.setFromAxisAngle(Y, car.yaw)).multiply(tiltQ.setFromEuler(eul.set(-Math.atan(car.pitch), 0, Math.atan(car.roll))));
+    const g = model.group; g.position.set(pose.x, pose.y, pose.z); g.quaternion.copy(yawQ.setFromAxisAngle(Y, pose.yaw)).multiply(tiltQ.setFromEuler(eul.set(-Math.atan(pose.pitch), 0, Math.atan(pose.roll))));
     const s = UPGRADES.suspension, rest = s.rest[save.levels.suspension];
     model.wheels.forEach((w, i) => { const p = car.wheels[i], y = -rest + Math.min(p.c, rest - 0.02); w.y = lerp(w.y ?? y, y, Math.min(1, dt * 28)); w.hub.position.set(w.x, w.y, w.z); w.axle.position.set(w.x, w.y, w.z); w.hub.rotation.y = i < 2 ? car.steer * 0.5 : 0; w.spin.rotation.x = p.spin; w.spring.position.set(w.sx, w.y, w.z); w.spring.scale.y = Math.max(0.05, 0.12 - w.y); });
     model.lamp.emissiveIntensity = car.braking || input.read().hand ? 2.4 : weather.rain > 0.3 ? 0.7 : 0.1;
@@ -309,70 +339,97 @@
 
   // ------------------------------------------------------------------ camera
   const eye = new T.Vector3(), look = new T.Vector3(), wantE = new T.Vector3(), wantL = new T.Vector3(); let swing = 0, pull = 1;
-  function aim() {
-    if (mode === 'garage') { const a = car.yaw + 0.75 + Math.sin(clock * 0.25) * 0.35, side = innerHeight < 480, G = portrait ? 6.6 : 4.7; wantE.set(car.x + Math.sin(a) * G, car.y + G * 0.3, car.z + Math.cos(a) * G); wantL.set(car.x, car.y + (side ? 0.3 : portrait ? -1.35 : -1.2), car.z); if (side) { wantL.x += Math.cos(a) * 1.5; wantL.z -= Math.sin(a) * 1.5; } return; }
-    if (mode === 'title') { const a = home.face + 0.5 + Math.sin(clock * 0.12) * 0.5; wantE.set(car.x + Math.sin(a) * 6.6, car.y + 2.1, car.z + Math.cos(a) * 6.6); wantL.set(car.x, car.y + (portrait ? 0.6 : 0.5), car.z); if (innerHeight < 480) { wantL.x -= Math.cos(a) * 1.6; wantL.z += Math.sin(a) * 1.6; } return; }
-    const v = clamp(car.speed / 12, -0.3, 1); let D = (portrait ? 6.6 : 6.1) + v * 1.6, up = (portrait ? 4.1 : 3) + v * 0.6; let d = car.yaw - swing; d = Math.atan2(Math.sin(d), Math.cos(d)); swing += d * 0.075;
+  function aim(dt = 1 / 60) {
+    if (mode === 'garage') { const a = pose.yaw + 0.75 + Math.sin(clock * 0.25) * 0.35, side = innerHeight < 480, G = portrait ? 6.6 : 4.7; wantE.set(pose.x + Math.sin(a) * G, pose.y + G * 0.3, pose.z + Math.cos(a) * G); wantL.set(pose.x, pose.y + (side ? 0.3 : portrait ? -1.35 : -1.2), pose.z); if (side) { wantL.x += Math.cos(a) * 1.5; wantL.z -= Math.sin(a) * 1.5; } return; }
+    if (mode === 'title') { const a = home.face + 0.5 + Math.sin(clock * 0.12) * 0.5; wantE.set(pose.x + Math.sin(a) * 6.6, pose.y + 2.1, pose.z + Math.cos(a) * 6.6); wantL.set(pose.x, pose.y + (portrait ? 0.6 : 0.5), pose.z); if (innerHeight < 480) { wantL.x -= Math.cos(a) * 1.6; wantL.z += Math.sin(a) * 1.6; } return; }
+    const v = clamp(car.speed / 12, -0.3, 1); let D = (portrait ? 6.6 : 6.1) + v * 1.6, up = (portrait ? 4.1 : 3) + v * 0.6; let d = pose.yaw - swing; d = Math.atan2(Math.sin(d), Math.cos(d)); swing += d * (1 - Math.exp(-dt * 4.7));
     // keep houses from getting between the camera and the car: come in closer and look down more
-    let near = 1; for (let k = 1; k > 0.3; k -= 0.1) { const x = car.x - Math.sin(swing) * D * k, z = car.z - Math.cos(swing) * D * k; near = k; if (!world.houses.some(h => Math.hypot(h.x - x, h.z - z) < (h.id === 'home' ? 4.6 : 3.3)) && Math.hypot(home.shelf.position.x - x, home.shelf.position.z - z) > 4) break; }
-    pull += (near - pull) * 0.1; D *= pull; up *= 1 + (1 - pull) * 0.75;
-    wantE.set(car.x - Math.sin(swing) * D, car.y + up, car.z - Math.cos(swing) * D); const L = (2.2 + v * 1.6) * smooth(0.45, 1, pull); wantL.set(car.x + Math.sin(swing) * L, car.y - 0.05, car.z + Math.cos(swing) * L);
+    let near = 1; for (let k = 1; k > 0.3; k -= 0.1) { const x = pose.x - Math.sin(swing) * D * k, z = pose.z - Math.cos(swing) * D * k; near = k; if (!world.houses.some(h => Math.hypot(h.x - x, h.z - z) < (h.id === 'home' ? 4.6 : 3.3)) && Math.hypot(home.shelf.position.x - x, home.shelf.position.z - z) > 4) break; }
+    pull += (near - pull) * (1 - Math.exp(-dt * 6.3)); D *= pull; up *= 1 + (1 - pull) * 0.75;
+    wantE.set(pose.x - Math.sin(swing) * D, pose.y + up, pose.z - Math.cos(swing) * D); const L = (2.2 + v * 1.6) * smooth(0.45, 1, pull); wantL.set(pose.x + Math.sin(swing) * L, pose.y - 0.05, pose.z + Math.cos(swing) * L);
   }
   function moveCamera(dt) {
-    aim(); if (world.inside(wantE.x, wantE.z)) wantE.y = Math.max(wantE.y, world.height(wantE.x, wantE.z) + 1.3);
+    aim(dt); if (world.inside(wantE.x, wantE.z)) wantE.y = Math.max(wantE.y, world.height(wantE.x, wantE.z) + 1.3);
     const k = 1 - Math.exp(-dt * (mode === 'drive' ? 7 : 3)); eye.lerp(wantE, k); look.lerp(wantL, k * 1.0); camera.position.copy(eye); camera.lookAt(look);
     lens.uniforms.mid.value = mode === 'drive' ? 0.44 : 0.5; lens.uniforms.amt.value = mode === 'drive' ? 1 : 1.25;
   }
-  function snapCamera() { swing = car.yaw; for (let i = 0; i < 40; i++) aim(); eye.copy(wantE); look.copy(wantL); }
+  function snapCamera() { remember(); blend(1); swing = car.yaw; for (let i = 0; i < 40; i++) aim(); eye.copy(wantE); look.copy(wantL); }
 
   // ------------------------------------------------------------------ frame
-  const STEP = 1 / 120; let last = 0, acc = 0, slow = 0, fast = 0, hudIn = 0, waterAcc = 0;
+  const STEP = 1 / 120, still = { steer: 0, go: 0, back: 0 }, ahead = { x: 0, z: 0 }; let last = 0, acc = 0, hudIn = 0, half = false;
+  // The sun moves in whole shadow-map pixels, so shadow edges hold still while you drive.
+  const sunR = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), U.uSun.value).normalize(), sunU = new T.Vector3().crossVectors(U.uSun.value, sunR), at = new T.Vector3();
+  function placeSun() { const px = 44 / sun.shadow.mapSize.x; at.set(pose.x + Math.sin(swing) * 6, 0, pose.z + Math.cos(swing) * 6); const r = at.dot(sunR), u = at.dot(sunU); at.addScaledVector(sunR, Math.round(r / px) * px - r).addScaledVector(sunU, Math.round(u / px) * px - u); sun.target.position.copy(at); sun.position.copy(at).addScaledVector(U.uSun.value, 50); }
+  const say = (id, text) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
   function tick(dt) {
-    clock += dt; stepWeather(dt);
-    waterAcc += dt; if (world.stepWater(1 / 15 * clamp(waterAcc * 45, 0.7, 2.2), weather.rain)) U.uState.value.needsUpdate = true; waterAcc = 0;
-    if (mode !== 'title') { acc += dt; while (acc >= STEP) { drive(STEP); if (mode === 'drive') haul(STEP); acc -= STEP; } marks(dt); }
-    else { acc += dt; while (acc >= STEP) { car.step(STEP, { steer: 0, go: 0, back: 0 }, 0); acc -= STEP; } }
-    stepItems(dt); stepBugs(dt); stepBits(dt); poseCar(dt); moveCamera(dt);
-    U.uTime.value = clock; U.uCar.value.set(car.x, car.z, 0, 1); const f = mode === 'drive' ? 9 : 0; U.uFocus.value.set(car.x + Math.sin(swing) * f, car.z + Math.cos(swing) * f);
+    clock += dt; stepWeather(dt); acc += dt;
+    while (acc >= STEP) {
+      remember(); if (mode === 'title') car.step(STEP, still, 0); else { drive(STEP); if (mode === 'drive') haul(STEP); } acc -= STEP;
+      if ((half = !half)) { car.pushWater(1 / 60); ahead.x = car.x + Math.sin(car.yaw) * 5; ahead.z = car.z + Math.cos(car.yaw) * 5; world.stepWater(weather.rain, car, ahead); }
+    }
+    blend(acc / STEP); if (mode !== 'title') marks(dt);
+    stepItems(dt); stepBugs(dt); stepBits(dt); smoke.step(dt, weather.wind, camera.position); poseCar(dt); moveCamera(dt);
+    U.uTime.value = clock; U.uCar.value.set(pose.x, pose.z, 0, 1); const f = mode === 'drive' ? 9 : 0; U.uFocus.value.set(pose.x + Math.sin(swing) * f, pose.z + Math.cos(swing) * f);
     dome.position.copy(camera.position); rainMesh.material.uniforms.uEye.value.copy(camera.position);
-    const cx = Math.round(car.x + Math.sin(swing) * 6), cz = Math.round(car.z + Math.cos(swing) * 6); sun.target.position.set(cx, 0, cz); sun.position.set(cx + U.uSun.value.x * 50, U.uSun.value.y * 50, cz + U.uSun.value.z * 50);
+    placeSun();
     if ((hudIn -= dt) < 0 && mode === 'drive') {
-      hudIn = 0.1; paintMap(); $('speed').textContent = Math.round(Math.abs(car.speed) * 3) + ' cm/s';
-      const sf = SURFACE[car.kind], st = world.streamAt(car.x, car.z).depth > 0.04; $('surface').textContent = car.depth > 0.05 ? 'Pond' : st ? 'Stream' : car.bodySunk > 0.12 ? 'Deep puddle' : car.puddle > 0.02 ? 'Puddle' : car.wet > 0.5 ? sf.wetName : sf.name;
+      hudIn = 0.1; paintMap(); say('speed', Math.round(Math.abs(car.speed) * 3) + ' cm/s');
+      const sf = SURFACE[car.kind], st = world.streamAt(car.x, car.z).depth > 0.04; say('surface', car.depth > 0.05 ? 'Pond' : st ? 'Stream' : car.bodySunk > 0.12 ? 'Deep puddle' : car.puddle > 0.02 ? 'Puddle' : car.wet > 0.5 ? sf.wetName : sf.name);
       let best = null, bd = 1e9; const full = carried.length >= UPGRADES.rack.slots[save.levels.rack]; for (const it of items) { const d = Math.hypot(it.x - car.x, it.z - car.z) + (THINGS[it.id].common ? 30 : 0); if (d < bd) { bd = d; best = it; } }
       const tx = full ? home.stop.x : best?.x, tz = full ? home.stop.z : best?.z; $('radar').hidden = tx === undefined;
       if (tx !== undefined) { const d = Math.hypot(tx - car.x, tz - car.z), a = Math.atan2(tx - car.x, tz - car.z) - swing; $('needle').style.transform = `rotate(${-a}rad)`; $('dist').textContent = `${full ? 'Home' : THINGS[best.id].common ? 'Small find' : 'Something shiny'} ${Math.round(d * 3)} cm`; }
     }
-    S.frame({ speed: car.speed, throttle: car.throttle, level: save.levels.engine, rain: weather.rain, wind: weather.wind.length(), kind: car.kind, contact: car.contact, quiet: mode !== 'drive' });
+    S.frame({ speed: car.speed, throttle: car.throttle, level: save.levels.engine, rain: weather.rain, wind: weather.wind.length(), kind: car.kind, contact: car.contact, slip: car.wheels.reduce((m, w) => Math.max(m, w.hit ? Math.abs(w.slipV) * 0.12 + w.skid * 0.3 : 0), 0), quiet: mode !== 'drive' });
   }
   // Reflection pass: the same scene from below the waterline nearest the car, without ground or lawn.
-  const mirrorCam = new T.PerspectiveCamera(), waterline = new T.Plane(new T.Vector3(0, 1, 0), 0), mirrorAt = new T.Vector3(); let level = 0, mirrorLevel = null, mirrorTurn = true;
+  const mirrorCam = new T.PerspectiveCamera(), waterline = new T.Plane(new T.Vector3(0, 1, 0), 0), mirrorAt = new T.Vector3(); let level = 0, mirrorLevel = null; const viewBox = new T.Frustum(), viewMat = new T.Matrix4(), pondBall = new T.Sphere();
   renderer.clippingPlanes = [waterline]; waterline.constant = 1e5; // always one plane, so shaders never need swapping
   U.uMirror.value = mirror.texture;
   function findLevel() { // nearest water to the car, looking a little ahead
     if (world.pooled > 40 || world.runoff > 0.2) for (let d = 0; d < 9; d += 0.8) for (let k = 0; k < (d ? 8 : 1); k++) { const a = swing + k * 0.785, x = car.x + Math.sin(swing) * 1.5 + Math.sin(a) * d, z = car.z + Math.cos(swing) * 1.5 + Math.cos(a) * d; if (!world.inside(x, z)) continue; const w = world.water(x, z); if (w > 0.03) return world.height(x, z) + w; }
-    return world.pondDist(car.x, car.z) < world.pond.r + 24 ? world.pond.level : null;
+    camera.updateMatrixWorld(); viewBox.setFromProjectionMatrix(viewMat.multiplyMatrices(camera.projectionMatrix, viewMat.copy(camera.matrixWorld).invert())); pondBall.center.set(world.pond.x, world.pond.level, world.pond.z); pondBall.radius = world.pond.r + 1;
+    return world.pondDist(car.x, car.z) < world.pond.r + 24 && viewBox.intersectsSphere(pondBall) ? world.pond.level : null; // no reflections of a pond you can't see
   }
   function drawMirror() {
-    if (lowPower && (mirrorTurn = !mirrorTurn)) return; // every other frame is plenty on a phone
-    level = findLevel(); U.uMirrorOn.value = 0; if (level === null || ratio < 0.85) return;
+    level = findLevel(); U.uMirrorOn.value = 0; if (level === null || thrift > 1) return;
     mirrorLevel = mirrorLevel === null ? level : lerp(mirrorLevel, level, Math.abs(level - mirrorLevel) > 1.5 ? 1 : 0.12); const h = mirrorLevel;
-    camera.updateMatrixWorld(); Object.assign(mirrorCam, { fov: camera.fov, aspect: camera.aspect, near: 0.3, far: 42 }); mirrorCam.updateProjectionMatrix();
+    camera.updateMatrixWorld(); Object.assign(mirrorCam, { fov: camera.fov, aspect: camera.aspect, near: 0.3, far: lowPower ? 28 : 42 }); mirrorCam.updateProjectionMatrix();
     mirrorCam.position.set(camera.position.x, 2 * h - camera.position.y, camera.position.z); mirrorCam.up.set(0, -1, 0); camera.getWorldDirection(mirrorAt); mirrorCam.lookAt(mirrorCam.position.x + mirrorAt.x, mirrorCam.position.y - mirrorAt.y, mirrorCam.position.z + mirrorAt.z); mirrorCam.updateMatrixWorld(); mirrorCam.matrixWorldInverse.copy(mirrorCam.matrixWorld).invert();
     U.uMirrorMat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
-    const hide = [...garden.unmirrored, lawn, rainMesh, dust, dome], was = hide.map(o => o.visible); hide.forEach(o => { o.visible = false; }); waterline.constant = -(h - 0.02);
+    const hide = [...garden.unmirrored, lawn, rainMesh, dust, smoke.mesh, dome], was = hide.map(o => o.visible); hide.forEach(o => { o.visible = false; }); waterline.constant = -(h - 0.02);
     const auto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.setClearColor(0, 0); renderer.setRenderTarget(mirror); renderer.render(scene, mirrorCam); renderer.shadowMap.autoUpdate = auto; waterline.constant = 1e5; hide.forEach((o, i) => { o.visible = was[i]; }); U.uMirrorOn.value = 1;
   }
+  // Sends only the strips of the ground map that changed, instead of all 800 kB of it.
+  const gl = renderer.getContext();
+  function upload() {
+    const tex = U.uState.value, id = renderer.properties.get(tex).__webglTexture, d = world.dirty; if (world.packWaves()) U.uWave.value.needsUpdate = true; U.uWin.value.set(...world.windowAt);
+    if (!id) return; // first frame: three.js uploads it whole
+    renderer.state.activeTexture(gl.TEXTURE0); renderer.state.bindTexture(gl.TEXTURE_2D, id);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    for (let b = 0; b < d.length; b++) { if (!d[b]) continue; let e = b; while (e < d.length && d[e]) d[e++] = 0; const z = b * 16, rows = Math.min(N, e * 16) - z; gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, z, N, rows, gl.RGBA, gl.UNSIGNED_BYTE, world.state, z * N * 4); b = e; }
+  }
   function draw() {
-    garden.water.visible = world.pooled > 0 || world.runoff > 0.02; drawMirror();
-    pMat.uniforms.k.value = innerHeight * ratio / (2 * Math.tan(camera.fov * Math.PI / 360)); renderer.setRenderTarget(target); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(lensScene, lensCam); }
+    upload(); garden.water.visible = world.pooled > 0 || world.runoff > 0.02; drawMirror();
+    pMat.uniforms.k.value = innerHeight * ratio * part / (2 * Math.tan(camera.fov * Math.PI / 360)); renderer.setRenderTarget(target); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(lensScene, lensCam); }
+
+  // --- keeping it smooth ---
+  // Watches the average frame time. Too slow: draw fewer pixels, then a thinner lawn, then no
+  // reflections. Comfortable for a while: win some sharpness back, more cautiously each time that fails.
+  let mean = 1 / 60, late = 0, even = 1 / 60, debt = 0, judge = 0, good = 0, patience = 5, thrift = 0; const LAWN = lawn.geometry.instanceCount;
+  function setThrift(t) { thrift = t; lawn.geometry.instanceCount = Math.round(LAWN * [1, 0.65, 0.45][t]); }
+  function govern(raw) {
+    mean += (raw - mean) * 0.06; if ((judge -= raw) > 0) return; judge = 0.5;
+    if (mean > 0.0195) { late++; if (good < 0) patience = Math.min(60, patience * 2); good = 0; if (late > 1) { late = 0; if (part > 0.56) setPart(Math.max(0.55, part * clamp(Math.sqrt(0.0165 / mean), 0.8, 0.94))); else if (thrift < 2) setThrift(thrift + 1); } }
+    else { late = 0; good += 0.5; if (mean < 0.0175 && good > patience) { good = -3; if (thrift) setThrift(thrift - 1); else if (part < 1) setPart(Math.min(1, part * 1.07)); } }
+  }
+  // Frame times from the browser wobble by a millisecond or two; the game clock runs on their average
+  // and quietly pays back the difference, so equal frames move equal distances.
+  function steady(raw) { if (Math.abs(raw - even) > even * 0.6) { even = raw; debt = 0; return raw; } even += (raw - even) * 0.08; debt += raw - even; const pay = debt * 0.1; debt -= pay; return even + pay; }
   function frame(t) {
-    requestAnimationFrame(frame); const raw = (t - last) / 1000; last = t; if (document.hidden || raw <= 0) return; const dt = Math.min(raw, 0.05); tick(dt); draw();
-    // trade sharpness for smoothness when the device struggles
-    if (raw < 0.25) { slow = raw > 0.024 ? slow + 1 : Math.max(0, slow - 2); fast++; if (slow > 45 && ratio > 0.8) { ratio = Math.max(0.8, ratio * 0.85); slow = 0; resize(); } }
+    requestAnimationFrame(frame); const raw = (t - last) / 1000; last = t; if (document.hidden || raw <= 0) return; tick(Math.min(steady(raw), 0.05)); draw(); if (raw < 0.25) govern(raw);
   }
 
-  $('keys').textContent = touch ? 'Slide your left thumb to steer. Pedals are on the right.' : 'Arrow keys or WASD to drive, space to skid, G for the garage, R for weather.';
+  $('keys').textContent = touch ? 'Slide your left thumb to steer. Pedals are on the right: hold both to drift.' : 'Arrow keys or WASD to drive, space to skid, G for the garage, R for weather.';
   const begin = () => { if (mode !== 'title') return; mode = 'drive'; $('start').hidden = true; $('play-hud').hidden = false; S.start(); setWeather('sun'); weather.left = 25; swing = car.yaw; $('toast').innerHTML = ''; toast(`Welcome to ${nameOf(save.seed)}`, 'good'); };
   $('play').onclick = begin;
   setTimeout(() => { // let the title paint before the heavy work
@@ -381,5 +438,5 @@
     requestAnimationFrame(t => { last = t - 16; frame(t); });
   }, 60);
 
-  globalThis.__haul = { get s() { return { world, garden, car, model, items, carried, weather, save, mode, home }; }, tick, draw, grow, setWeather, begin, openSheet, rebuildCar, snapCamera, addItem, hud, renderer };
+  globalThis.__haul = { get s() { return { world, garden, car, model, items, carried, weather, save, mode, home }; }, tick, draw, grow, setWeather, begin, openSheet, rebuildCar, snapCamera, addItem, hud, renderer, setPart, get pose() { return pose; }, get quality() { return { part, thrift }; } };
 }
