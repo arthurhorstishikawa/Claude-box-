@@ -1,0 +1,1111 @@
+// The tribe: people, buildings, crops, trade, and what the weather does to all of them.
+// No rendering here, so the whole game can be run and balanced headless.
+import { Rng, clamp, lerp, packBytes, smooth, unpackBytes } from './util.js';
+import { N, Terrain, idx, inside, KIND, makeTree } from './terrain.js';
+import { Water } from './water.js';
+import { BELL, BIG, Weather, YEAR, seasonOf, severity, SYS } from './weather.js';
+import { BUILD, FOLK, LORE, NAMES, RATE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, resist, rooms } from './defs.js';
+
+export const DAY = 55;           // real seconds in a day at normal speed
+export const WATER_RATE = 8;     // hydraulic seconds per real second
+const STEP = 1.05;               // tallest ledge people climb
+export const WADE = 0.5;         // deepest water people wade
+
+const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
+
+export class Game {
+  constructor(seed) {
+    this.seed = seed;
+    this.rng = new Rng(seed * 7 + 3);
+    this.listeners = [];
+    this.setup();
+    this.t = 1.28;
+    this.weather = new Weather(seed);
+    this.res = { food: 55, wood: 62, stone: 16, cloth: 10 };
+    this.earth = 24; this.lore = 0; this.known = {};
+    this.era = 0; this.spirit = 0.7; this.goal = 0; this.stats = { storms: 0, trades: 0, lost: 0, crest: 0, levee: 0 };
+    this.nextId = 1; this.buildings = []; this.people = []; this.fires = []; this.debris = [];
+    this.works = []; this.bell = false; this.autoBell = false; this.log = [];
+    this.folk = FOLK.map((f, i) => ({ id: f.id, rel: 0.3, mood: 'fine', moodT: 0, offers: [], offerT: 0, met: i < 2 }));
+    this.caravans = []; this.report = null; this.arriveT = 2.6; this.over = false; this.request = null; this.requestT = 9;
+    const h = this.terrain.home;
+    const put = (k, x, z) => { const b = this.place(k, x, z, 0, true); b.prog = 1; b.hp = 1; return b; };
+    this.hearth = put('hearth', h.x - 1, h.z - 1);
+    this.clearAround(h.x, h.z, 7);
+    put('tent', h.x - 5, h.z - 2); put('tent', h.x + 3, h.z - 4); put('store', h.x - 1, h.z - 6);
+    for (let i = 0; i < 8; i++) this.addPerson(h.x + this.rng.range(-2, 2), h.z + 2 + this.rng.range(0, 2));
+    this.settleRiver();
+    this.weather.update(this.t, 0.001, 0);
+  }
+
+  setup() {
+    this.terrain = new Terrain(this.seed);
+    this.trees = this.terrain.trees;
+    this.water = new Water(N, this.terrain.bed);
+    this.water.inCells = this.terrain.inflowCells();
+    this.water.leveeCells = [];
+    this.occ = new Int32Array(N * N);          // building id per cell
+    this.treeAt = new Map();
+    this.trees.forEach(t => this.treeAt.set(idx(t.x, t.z), t));
+    this.real = 0; this.acc = { rain: 0, evap: 0, econ: 0, tree: 0 };
+    this.warned = {}; this.pathBudget = 0; this.terrainDirty = new Set(); this.treesDirty = true;
+    this.refreshGround();
+  }
+
+  on(fn) { this.listeners.push(fn); }
+  emit(type, data = {}) { for (const f of this.listeners) f(type, data); }
+  say(text, tone = 'info', at = null) {
+    this.log.unshift({ t: this.t, text, tone }); this.log.length = Math.min(this.log.length, 40);
+    this.emit('say', { text, tone, at });
+  }
+
+  settleRiver() {
+    const w = this.water, T = this.terrain;
+    w.inflow = 7;
+    for (let i = 0; i < N * N; i++) if (T.kind[i] === KIND.BED) { w.h[i] = Math.max(0, T.plain((i / N) | 0) - 1.12 - T.bed[i]); w.soil[i] = 1; }
+    w.touch(); w.infiltrate = false; w.advance(70, 900); w.infiltrate = true;
+    w.peak.fill(0); w.silt.fill(0);
+  }
+
+  /** Roughness and soil storage follow what stands on the ground. */
+  refreshGround() {
+    const { rough, cap } = this.water, k = this.terrain.kind;
+    for (let i = 0; i < N * N; i++) {
+      const b = this.occ[i], t = this.treeAt.get(i);
+      rough[i] = k[i] === KIND.BED ? 0.062 : k[i] === KIND.ROCK ? 0.08 : 0.12;
+      cap[i] = k[i] === KIND.BED ? 0.01 : k[i] === KIND.ROCK ? 0.03 : 0.13;
+      if (t && t.alive) { rough[i] = 0.2; cap[i] = 0.3; }
+      if (b) rough[i] = Math.max(rough[i], 0.22);
+    }
+  }
+
+  // ---------------------------------------------------------------- queries
+  ground(x, z) { return this.terrain.bed[idx(clamp(Math.floor(x), 0, N - 1), clamp(Math.floor(z), 0, N - 1))]; }
+  depth(x, z) { return this.water.h[idx(clamp(Math.floor(x), 0, N - 1), clamp(Math.floor(z), 0, N - 1))]; }
+  byId(id) { return this.buildings.find(b => b.id === id); }
+  count(kind) { return this.buildings.filter(b => b.kind === kind && b.prog >= 1).length; }
+  get housing() { let s = 0; for (const b of this.buildings) if (b.prog >= 1) s += rooms(b, 'house'); return s; }
+  get capacity() { let s = 90; for (const b of this.buildings) if (b.prog >= 1) s += rooms(b, 'cap'); return s; }
+  get pop() { return this.people.length; }
+  get dayFrac() { return this.t - Math.floor(this.t); }
+  get isNight() { const d = this.dayFrac; return d > 0.9 || d < 0.17; }
+  get skill() {
+    const s = this.buildings.find(b => b.kind === 'sky' && b.prog >= 1);
+    if (!s) return 0;
+    return 1 + (this.workersAt(s) > 0 ? 1 : 0) + (this.known.river ? 1 : 0);
+  }
+  center(b) { return { x: b.x + b.w / 2, z: b.z + b.d / 2 }; }
+  floor(b) { return b.y + (b.stilts ? 1.25 : 0.12); }
+  /** Water above the floor of a building. */
+  floodIn(b) {
+    let s = 0, n = 0;
+    for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) {
+      const i = idx(x, z); s = Math.max(s, this.terrain.bed[i] + this.water.h[i] - (this.water.h[i] > 0.03 ? 0 : 99)); n++;
+    }
+    return Math.max(0, s - this.floor(b));
+  }
+  workersAt(b) { let n = 0; for (const p of this.people) if (p.job === b.id && p.at === 'work') n++; return n; }
+  assigned(b) { let n = 0; for (const p of this.people) if (p.job === b.id) n++; return n; }
+  freeFolk() { return this.people.filter(p => !p.job && !p.trip); }
+  afford(cost) { return Object.keys(cost).every(k => this.res[k] >= cost[k]); }
+  pay(cost) { for (const k in cost) this.res[k] -= cost[k]; }
+  gain(k, n) { this.res[k] = Math.min(Math.max(this.capacity, this.res[k]), this.res[k] + n); }
+
+  // ---------------------------------------------------------------- building
+  footprint(kind, x, z, rot) {
+    const d = BUILD[kind];
+    if (kind === 'bridge') {
+      const span = this.bridgeSpan(x, z);
+      return span || { x, z, w: 6, d: 2, bad: true };
+    }
+    const w = rot % 2 ? d.d : d.w, dd = rot % 2 ? d.w : d.d;
+    return { x: Math.round(x - w / 2), z: Math.round(z - dd / 2), w, d: dd };
+  }
+
+  bridgeSpan(x, z) {
+    z = clamp(Math.round(z), 2, N - 4);
+    const T = this.terrain, F = T.plain(z), c = Math.round(T.riverX(z));
+    if (Math.abs(x - c) > 11) return null;
+    let a = c, b = c;
+    const low = q => T.base[idx(q, z)] < F - 0.35 || T.base[idx(q, z + 1)] < F - 0.35;
+    while (a > 1 && (low(a) || c - a < 2)) a--;
+    while (b < N - 2 && (low(b) || b - c < 2)) b++;
+    return { x: a - 1, z, w: b - a + 3, d: 2 };
+  }
+
+  canPlace(kind, x, z, rot = 0) {
+    const def = BUILD[kind], f = this.footprint(kind, x, z, rot), T = this.terrain;
+    const r = { ok: false, ...f, why: '' };
+    if (f.bad) { r.why = 'Place it on the river'; return r; }
+    if (f.x < 2 || f.z < 2 || f.x + f.w > N - 2 || f.z + f.d > N - 2) { r.why = 'Too close to the edge'; return r; }
+    let lo = 99, hi = -99, wet = 0, bed = 0;
+    for (let b = f.z; b < f.z + f.d; b++) for (let a = f.x; a < f.x + f.w; a++) {
+      const i = idx(a, b);
+      if (this.occ[i]) { r.why = 'Something stands here'; return r; }
+      if (this.water.levee[i] > 0 && kind !== 'bridge') { r.why = 'A levee is in the way'; return r; }
+      lo = Math.min(lo, T.bed[i]); hi = Math.max(hi, T.bed[i]);
+      if (this.water.h[i] > 0.12) wet++;
+      if (T.kind[i] === KIND.BED) bed++;
+    }
+    if (kind !== 'bridge') {
+      if (bed) { r.why = 'That is the river bed'; return r; }
+      if (wet) { r.why = 'Under water'; return r; }
+      if (hi - lo > (def.flat ? 0.6 : 1.1)) { r.why = 'Ground is too steep'; return r; }
+    }
+    if (def.near === 'water') {
+      if (!this.nearKind(f, KIND.BED, 5)) { r.why = 'Needs the river close by'; return r; }
+    }
+    if (def.near === 'rock' && !this.nearKind(f, KIND.ROCK, 3)) { r.why = 'Needs bare rock beside it'; return r; }
+    r.ok = true; r.y = hi; return r;
+  }
+  nearKind(f, k, r) {
+    for (let z = f.z - r; z < f.z + f.d + r; z++) for (let x = f.x - r; x < f.x + f.w + r; x++)
+      if (inside(x, z) && this.terrain.kind[idx(x, z)] === k) return true;
+    return false;
+  }
+
+  /** How exposed a spot is to the river: height above the bank line, and the modelled risk. */
+  floodRisk(f) {
+    if (!this.risk) return null;
+    let r = 0;
+    for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) if (inside(x, z)) r = Math.max(r, this.risk[idx(x, z)]);
+    return r;
+  }
+
+  place(kind, x, z, rot = 0, free = false) {
+    const def = BUILD[kind];
+    const f = free ? { x, z, w: def.w, d: def.d } : this.canPlace(kind, x, z, rot);
+    if (!free && !f.ok) return null;
+    if (!free) { if (!this.afford(def.cost)) return null; this.pay(def.cost); }
+    let y = -99;
+    for (let b = f.z; b < f.z + f.d; b++) for (let a = f.x; a < f.x + f.w; a++) y = Math.max(y, this.terrain.base[idx(a, b)]);
+    const T = this.terrain;
+    const b = { id: this.nextId++, kind, x: f.x, z: f.z, w: f.w, d: f.d, rot, y, prog: 0, hp: 1, roof: 1, wall: 1, base: 1, stilts: false, brace: false, want: def.slots || 0, fire: 0 };
+    if (kind === 'field') Object.assign(b, { grow: 0, health: 1, mats: false, fert: 0 });
+    if (kind === 'bridge') { b.y = Math.max(T.base[idx(f.x, f.z)], T.base[idx(f.x + f.w - 1, f.z)], T.plain(f.z)) + 0.25; }
+    for (let q = f.z; q < f.z + f.d; q++) for (let a = f.x; a < f.x + f.w; a++) {
+      const i = idx(a, q);
+      this.occ[i] = b.id;
+      const t = this.treeAt.get(i);
+      if (t) { t.alive = false; this.treeAt.delete(i); this.res && (this.res.wood += 1); this.treesDirty = true; }
+      if (kind === 'field') b.fert += T.fert[i] / (f.w * f.d);
+      else if (kind !== 'bridge' && T.bed[i] !== y) { T.base[i] = T.bed[i] = y; this.terrainDirty.add(i); }
+    }
+    if (kind === 'field') for (let q = f.z; q < f.z + f.d; q++) for (let a = f.x; a < f.x + f.w; a++) {
+      const i = idx(a, q); if (T.bed[i] !== y) { T.base[i] = T.bed[i] = y; this.terrainDirty.add(i); }
+    }
+    this.buildings.push(b);
+    this.refreshGround();
+    this.emit('built', { b, start: true });
+    return b;
+  }
+
+  clearAround(x, z, r) {
+    for (const t of this.trees) if (Math.hypot(t.x - x, t.z - z) < r) { t.alive = false; this.treeAt.delete(idx(t.x, t.z)); }
+  }
+
+  remove(b, how = 'taken down') {
+    this.buildings.splice(this.buildings.indexOf(b), 1);
+    for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) if (this.occ[idx(x, z)] === b.id) this.occ[idx(x, z)] = 0;
+    for (const p of this.people) { if (p.job === b.id) { p.job = 0; p.at = ''; p.path = null; } if (p.home === b.id) p.home = 0; }
+    if (how === 'taken down') { const c = BUILD[b.kind].cost; for (const k in c) this.gain(k, Math.floor(c[k] * 0.5 * b.hp)); }
+    this.refreshGround();
+    this.emit('removed', { b, how });
+  }
+
+  upgrade(b, what) {
+    if (what === 'stilts' && !b.stilts && this.res.wood >= 14) { this.res.wood -= 14; b.stilts = true; }
+    else if (what === 'brace' && !b.brace && this.res.wood >= 8 && this.res.stone >= 2) { this.res.wood -= 8; this.res.stone -= 2; b.brace = true; }
+    else if (what === 'foot' && !b.foot && this.res.stone >= 12) { this.res.stone -= 12; b.foot = true; }
+    else if (what === 'mats' && !b.mats && this.res.cloth >= 4) { this.res.cloth -= 4; b.mats = true; }
+    else if (what === 'floor' && this.canRise(b)) {
+      const c = floorCost(b); if (!this.afford(c)) return false;
+      for (const k in c) this.res[k] -= c[k];
+      b.lv = (b.lv || 0) + 1; if (BUILD[b.kind].slots) b.want++;
+      this.stats.floors = (this.stats.floors || 0) + 1; this.assignJobs();
+    } else return false;
+    this.emit('changed', { b }); return true;
+  }
+
+  canRise(b) { return this.era >= 1 && b.prog >= 1 && b.hp > 0.6 && TALL.includes(b.kind); }
+
+  learn(k) {
+    if (k === 'craft') { // the one lore with no last page
+      const n = this.known.craft || 0, c = craftCost(n); if (this.lore < c) return false;
+      this.lore -= c; this.known.craft = n + 1; this.say(`Craft improves: all work ${(n + 1) * 8}% better`, 'good'); this.emit('learned', { k }); return true;
+    }
+    if (this.known[k] || this.lore < LORE[k].cost) return false;
+    this.lore -= LORE[k].cost; this.known[k] = true;
+    this.say(`The tribe has learned: ${LORE[k].name}`, 'good'); this.emit('learned', { k }); return true;
+  }
+
+  /** Paint a bank, a ditch, or level the ground again. Idle folk do the digging. */
+  earthwork(x, z, mode) {
+    if (!inside(x, z) || x < 1 || z < 1 || x > N - 2 || z > N - 2) return 'edge';
+    const i = idx(x, z);
+    if (this.occ[i]) return 'blocked';
+    if (this.works.some(w => w.i === i)) return 'queued';
+    const T = this.terrain, W = this.water, delta = T.bed[i] - T.base[i];
+    if (mode === 'levee') {
+      if (T.kind[i] === KIND.BED && W.h[i] > 0.4) return 'deep';
+      if (W.levee[i] >= 1.99) return 'full';
+      const steps = W.levee[i] <= 0 ? 2 : 1;
+      if (this.earth < steps) return 'earth';
+      this.earth -= steps;
+      this.works.push({ i, x, z, mode, steps, left: 0.022 * steps });
+    } else if (mode === 'ditch') {
+      if (T.kind[i] === KIND.BED || T.kind[i] === KIND.ROCK) return 'blocked';
+      if (delta <= -1.49) return 'full';
+      this.works.push({ i, x, z, mode, steps: delta <= -0.49 || W.levee[i] > 0 ? 1 : 2, left: 0.03 });
+    } else {
+      if (Math.abs(delta) < 0.1) return 'full';
+      this.works.push({ i, x, z, mode, steps: 1, left: 0.015 });
+    }
+    const t = this.treeAt.get(i);
+    if (t) { t.alive = false; this.treeAt.delete(i); this.gain('wood', 1); this.treesDirty = true; this.refreshGround(); }
+    return 'ok';
+  }
+
+  finishWork(w) {
+    const T = this.terrain, W = this.water, i = w.i;
+    if (w.mode === 'levee') {
+      const add = 0.5 * w.steps;
+      if (T.bed[i] < T.base[i] - 0.1) T.bed[i] = Math.min(T.base[i], T.bed[i] + add);
+      else { W.levee[i] += add; T.bed[i] = T.base[i] + W.levee[i]; }
+      W.leveeHp[i] = this.known.stone ? 3 : 1; this.stats.levee++;
+    } else if (w.mode === 'ditch') {
+      if (W.levee[i] > 0) { W.levee[i] = Math.max(0, W.levee[i] - 0.5); T.bed[i] = T.base[i] + W.levee[i]; this.earth += 1; }
+      else { T.bed[i] = Math.max(T.base[i] - 1.5, T.bed[i] - 0.5 * w.steps); this.earth += 2 * w.steps; }
+    } else {
+      this.earth += Math.round(W.levee[i] / 0.5); W.levee[i] = 0; T.bed[i] = T.base[i];
+    }
+    this.syncLevees(); this.terrainDirty.add(i);
+  }
+  syncLevees() { const L = this.water.levee, c = []; for (let i = 0; i < N * N; i++) if (L[i] > 0) c.push(i); this.water.leveeCells = c; }
+
+  // ---------------------------------------------------------------- people
+  addPerson(x, z) {
+    const used = new Set(this.people.map(p => p.name)), pool = NAMES.filter(n => !used.has(n));
+    const p = {
+      id: this.nextId++, name: pool.length ? this.rng.pick(pool) : `${this.rng.pick(NAMES)} the Younger`, x, z, y: 0, hp: 1, job: 0, home: 0, at: '', path: null, wait: 0,
+      tint: this.rng.int(0, 7), skin: this.rng.int(0, 3), face: this.rng.range(0, 6), inside: false, swept: false, moving: false, trip: 0, goalKey: '',
+    };
+    this.people.push(p); return p;
+  }
+
+  hurt(p, n, cause) {
+    p.hp -= n; p.cause = cause;
+    if (p.hp <= 0 && !p.dead) {
+      p.dead = true; this.stats.lost++; if (this.report) this.report.dead++;
+      this.spirit = Math.max(0, this.spirit - 0.09);
+      this.say(`${p.name} ${{ flood: 'was taken by the flood', hail: 'was killed by hail', cold: 'froze', hunger: 'starved', bolt: 'was struck by lightning', fire: 'died in the fire', wind: 'was killed by the storm' }[cause] || 'has died'}`, 'bad', p);
+    }
+  }
+
+  assignJobs() {
+    // Drop stale jobs, then fill slots, always leaving some hands free to build and forage.
+    const need = this.works.length || this.buildings.some(b => b.prog < 1 || b.hp < 0.9);
+    let free = this.people.filter(p => !p.job && !p.trip);
+    const keep = Math.max(need ? 2 : 1, Math.floor(this.pop * 0.15));
+    const order = ['field', 'fisher', 'lumber', 'sky', 'quarry', 'weaver', 'market', 'healer'];
+    const list = this.buildings.filter(b => BUILD[b.kind].slots && b.prog >= 1).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    for (const b of list) while (this.assigned(b) > b.want) { const p = this.people.find(q => q.job === b.id); p.job = 0; p.at = ''; p.path = null; }
+    for (let pass = 0; pass < 2; pass++) for (const b of list) {
+      const have = this.assigned(b);
+      if (have >= b.want || (pass === 0 && have >= 1) || free.length <= keep) continue;
+      const c = this.center(b);
+      free.sort((p, q) => Math.hypot(p.x - c.x, p.z - c.z) - Math.hypot(q.x - c.x, q.z - c.z));
+      const p = free.shift(); p.job = b.id; p.at = ''; p.path = null; p.goalKey = '';
+    }
+    // homes
+    const room = new Map();
+    for (const b of this.buildings) if (b.prog >= 1 && BUILD[b.kind].house) room.set(b.id, rooms(b, 'house'));
+    for (const p of this.people) if (p.home) { if (!room.has(p.home) || room.get(p.home) <= 0) p.home = 0; else room.set(p.home, room.get(p.home) - 1); }
+    for (const p of this.people) if (!p.home) for (const [id, r] of room) if (r > 0) { p.home = id; room.set(id, r - 1); break; }
+  }
+
+  passCost(i, from, target) {
+    const T = this.terrain.bed, W = this.water, o = this.occ[i];
+    let y = T[i], d = W.h[i];
+    if (o) {
+      const b = this.bmap.get(o);
+      if (b && b.kind === 'bridge' && b.prog >= 1) { y = b.y; d = Math.max(0, T[i] + W.h[i] - b.y); }
+      else if (b && b.kind === 'field') d += 0;
+      else if (b && b.kind !== 'bridge' && o !== target && o !== this.startOcc) return -1;
+    }
+    this._y = y;
+    if (d > WADE) return -1;
+    if (from !== null && Math.abs(y - from) > STEP) return -1;
+    return 1 + d * 7 + (this.treeAt.has(i) ? 0.8 : 0) + (from !== null ? Math.abs(y - from) * 0.8 : 0);
+  }
+
+  /** A* over the valley floor. Water, cliffs and walls are obstacles, so floods cut roads. */
+  findPath(sx, sz, tx, tz, target = 0) {
+    const s = idx(clamp(sx | 0, 0, N - 1), clamp(sz | 0, 0, N - 1)), g = idx(clamp(tx | 0, 0, N - 1), clamp(tz | 0, 0, N - 1));
+    if (s === g) return [];
+    if (!this.pf) this.pf = { done: new Int32Array(N * N), cost: new Float32Array(N * N), from: new Int32Array(N * N), y: new Float32Array(N * N), stamp: new Int32Array(N * N), n: 0 };
+    const pf = this.pf, tag = ++pf.n, heap = [], pr = [];
+    const push = (i, p) => { let k = heap.length; heap.push(i); pr.push(p); while (k > 0) { const q = (k - 1) >> 1; if (pr[q] <= pr[k]) break; [pr[q], pr[k]] = [pr[k], pr[q]]; [heap[q], heap[k]] = [heap[k], heap[q]]; k = q; } };
+    const pop = () => {
+      const r = heap[0], li = heap.pop(), lp = pr.pop();
+      if (heap.length) { heap[0] = li; pr[0] = lp; let k = 0; for (;;) { let c = k * 2 + 1; if (c >= heap.length) break; if (c + 1 < heap.length && pr[c + 1] < pr[c]) c++; if (pr[k] <= pr[c]) break; [pr[c], pr[k]] = [pr[k], pr[c]]; [heap[c], heap[k]] = [heap[k], heap[c]]; k = c; } }
+      return r;
+    };
+    this.startOcc = this.occ[s]; if (this.passCost(g, null, target) < 0) return null; this.passCost(s, null, target);
+    pf.cost[s] = 0; pf.stamp[s] = tag; pf.from[s] = -1; pf.y[s] = this._y;
+    push(s, 0);
+    const gx = g % N, gz = (g / N) | 0;
+    let guard = 0;
+    while (heap.length && guard++ < 9000) {
+      const i = pop();
+      if (i === g) {
+        const path = [];
+        for (let k = g; k !== s && k >= 0; k = pf.from[k]) path.push(k);
+        return path.reverse();
+      }
+      if (pf.done[i] === tag) continue; pf.done[i] = tag;
+      const x = i % N, z = (i / N) | 0, c0 = pf.cost[i], y0 = pf.y[i];
+      for (let k = 0; k < 8; k++) {
+        const dx = DX[k], dz = DZ[k];
+        const a = x + dx, b = z + dz;
+        if (a < 0 || b < 0 || a >= N || b >= N) continue;
+        const j = b * N + a, c = this.passCost(j, y0, target);
+        if (c < 0) continue;
+        const y = this._y;
+        if (k > 3 && (this.passCost(z * N + a, y0, target) < 0 || this.passCost(b * N + x, y0, target) < 0)) continue;
+        const nc = c0 + c * (k > 3 ? 1.41 : 1);
+        if (pf.stamp[j] === tag && pf.cost[j] <= nc) continue;
+        pf.stamp[j] = tag; pf.cost[j] = nc; pf.from[j] = i; pf.y[j] = y;
+        push(j, nc + 1.25 * Math.hypot(a - gx, b - gz));
+      }
+    }
+    return null;
+  }
+
+  dryRefuge() {
+    // Highest dry roof or, failing that, the hearth.
+    let best = this.hearth, by = -99;
+    for (const b of this.buildings) {
+      if (b.prog < 1 || b.kind === 'field' || b.kind === 'bridge' || b.kind === 'well') continue;
+      if (this.floodIn(b) > 0.05) continue;
+      const y = this.floor(b) + (BUILD[b.kind].house ? 0.4 : 0);
+      if (y > by) { by = y; best = b; }
+    }
+    return best;
+  }
+
+  /** What should this person be doing right now? */
+  think(p) {
+    const now = this.weather.now;
+    const night = this.isNight, shelter = this.bell || (night && !this.fires.length);
+    if (p.trip) {
+      const c = this.caravans.find(q => q.id === p.trip);
+      if (c) return { key: 'trip' + c.phase, x: c.ex, z: c.ez, act: 'trip', target: c.phase === 'home' ? this.hearth.id : 0 };
+      p.trip = 0;
+    }
+    if (shelter || p.hp < 0.35) {
+      let b = p.home && this.byId(p.home);
+      if (!b || this.floodIn(b) > 0.08) b = this.dryRefuge();
+      const c = this.center(b);
+      return { key: 'home' + b.id, x: c.x, z: c.z, target: b.id, act: 'home' };
+    }
+    const fire = this.fires.find(f => f.b);
+    if (fire && !p.job && fire.b) { const c = this.center(fire.b); return { key: 'fire' + fire.b.id, x: c.x, z: c.z, target: fire.b.id, act: 'douse', near: 2.6 }; }
+    const hungry = this.res.food < this.pop * 3;
+    if (p.job) {
+      const b = this.bmap.get(p.job) || this.byId(p.job);
+      if (b && this.res.food < this.pop * 0.7 && ['quarry', 'weaver', 'market', 'lumber'].includes(b.kind) && !(b.kind === 'lumber' && this.res.wood < 15)) { /* nobody cuts stone on an empty stomach */ }
+      else if (b) {
+        if (b.kind === 'lumber') {
+          if (!p.spot || !p.spot.alive) p.spot = this.nearestTree(b);
+          const t = p.spot;
+          if (t) return { key: 'tree' + t.x + ',' + t.z, x: t.x + 0.5, z: t.z + 0.5, act: 'work', near: 1.5, tool: 'chop' };
+        }
+        if (b.kind === 'quarry') { const o = this.rockSpot(b, p); return { key: 'rock' + b.id, x: o.x, z: o.z, act: 'work', near: 1.6, tool: 'pick' }; }
+        if (b.kind === 'field') { const k = (p.id + Math.floor(this.t * 14)) % 16; return { key: 'f' + b.id + k, x: b.x + (k % 4) + 0.5, z: b.z + (k >> 2) + 0.5, target: b.id, act: 'work', tool: 'hoe' }; }
+        return { key: 'w' + b.id, x: b.x + (p.id % b.w) + 0.5, z: b.z + b.d - 0.5, target: b.id, act: 'work', tool: 'stand' };
+      }
+      else p.job = 0;
+    }
+    const site = this.buildings.find(b => b.prog < 1) || this.buildings.find(b => b.hp < 0.92 && b.kind !== 'field' && this.res.wood >= 1 && this.floodIn(b) < 0.1);
+    const works = this.works.length ? this.works[p.id % Math.min(this.works.length, 6)] : null;
+    if (works && (!site || p.id % 2)) return { key: 'dig' + works.i, x: works.x + 0.5, z: works.z + 0.5, act: 'dig', near: 1.6, work: works, tool: 'hoe' };
+    if (site) { return { key: 'site' + site.id, x: site.x + (site.kind === 'bridge' ? 0 : p.id % site.w) + 0.5, z: site.z + site.d - 0.5, target: site.id, act: 'build', near: site.kind === 'bridge' ? 3 : 0.7, b: site, tool: 'chop' }; }
+    // nothing pressing: forage near home, or gather at the hearth in poor weather
+    const h = this.center(this.hearth);
+    if ((now.temp > 2 || (hungry && now.temp > -14 && now.snow < 0.5)) && now.rain < 0.5 && now.wind < 60) {
+      const k = Math.floor(this.t * 5 + p.id * 0.37), a = (p.id * 2.4 + k * 1.7) % 6.28, r = 8 + ((p.id * 7 + k * 5) % 9) + Math.min(14, this.pop * 0.05);
+      const fx = clamp(Math.floor(h.x + Math.cos(a) * r), 1, N - 2), fz = clamp(Math.floor(h.z + Math.sin(a) * r), 1, N - 2);
+      if (!this.occ[idx(fx, fz)] && this.water.h[idx(fx, fz)] < 0.2) return { key: 'forage' + k, x: h.x + Math.cos(a) * r, z: h.z + Math.sin(a) * r, act: 'forage', near: 1.5, tool: 'hoe' };
+    }
+    const a = p.id * 2.39; return { key: 'idle', x: h.x + Math.cos(a) * 2.7, z: h.z + Math.sin(a) * 2.7, act: 'idle', near: 1 };
+  }
+
+  nearestTree(b) {
+    let best = null, bd = 26;
+    for (const t of this.trees) if (t.alive && t.size > 0.6 && !t.fall) { const d = Math.hypot(t.x - b.x, t.z - b.z); if (d < bd) { bd = d; best = t; } }
+    return best;
+  }
+  rockSpot(b, p) {
+    if (!b.rocks) {
+      b.rocks = [];
+      for (let z = b.z - 4; z < b.z + b.d + 4; z++) for (let x = b.x - 4; x < b.x + b.w + 4; x++) if (inside(x, z) && !this.occ[idx(x, z)] && this.terrain.kind[idx(x, z)] === KIND.ROCK) b.rocks.push({ x: x + 0.5, z: z + 0.5 });
+      const c = this.center(b); b.rocks.sort((m, n) => Math.hypot(m.x - c.x, m.z - c.z) - Math.hypot(n.x - c.x, n.z - c.z)); b.rocks.length = Math.min(8, b.rocks.length);
+    }
+    return b.rocks.length ? b.rocks[p.id % b.rocks.length] : this.center(b);
+  }
+
+  movePeople(dt) {
+    const now = this.weather.now, vel = this._v || (this._v = { x: 0, z: 0 });
+    this.pathBudget = 3;
+    for (const p of this.people) {
+      const i = idx(clamp(p.x | 0, 0, N - 1), clamp(p.z | 0, 0, N - 1));
+      const o = this.occ[i], b = o && this.bmap.get(o);
+      const onDeck = b && b.kind === 'bridge' && b.prog >= 1;
+      let gy = onDeck ? b.y : this.terrain.bed[i];
+      const d = onDeck ? Math.max(0, this.terrain.bed[i] + this.water.h[i] - b.y) : this.water.h[i];
+      // swept away
+      const sp = d > 0.25 ? this.water.speed(i) : 0;
+      if (!p.inside && (d > 0.72 || (d > 0.42 && sp > 1.5))) {
+        if (!p.swept) { p.swept = true; p.path = null; this.emit('swept', { p }); this.say(`${p.name} is swept off by the current!`, 'bad', p); }
+      } else if (p.swept && d < 0.42) { p.swept = false; p.goalKey = ''; p.wait = 0.4; }
+      if (p.swept) {
+        this.water.velocity(i, vel);
+        p.x = clamp(p.x + (vel.x * 1.6 + Math.sin(this.real * 1.3 + p.id) * 0.8) * dt, 0.6, N - 0.6);
+        p.z = clamp(p.z + (vel.z * 1.6 + Math.cos(this.real * 1.1 + p.id) * 0.8) * dt, 0.6, N - 0.6);
+        // people swim for the nearest shallows
+        let bx = 0, bz = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, q = this.depth(p.x + Math.cos(a) * 3, p.z + Math.sin(a) * 3); if (q < 0.45) { bx += Math.cos(a); bz += Math.sin(a); } }
+        p.x += bx * 0.45 * dt; p.z += bz * 0.45 * dt;
+        p.y = this.terrain.bed[i] + d - 0.55; p.moving = true; p.at = '';
+        this.hurt(p, dt * 0.028, 'flood');
+        continue;
+      }
+      p.think = (p.think || 0) - dt;
+      if (p.think <= 0) {
+        p.think = 0.5 + (p.id % 7) * 0.06;
+        const g = this.think(p);
+        if (g.key !== p.goalKey) {
+          p.goal = g; p.goalKey = g.key; p.path = null; p.at = ''; p.wait = 0;
+          if (p.inside) { p.inside = false; }
+        }
+      }
+      const g = p.goal; if (!g) continue;
+      p.wait -= dt;
+      const near = Math.hypot(p.x - g.x, p.z - g.z);
+      const arrived = near < (g.near || 0.7) || (g.target && o === g.target);
+      if (arrived) {
+        p.moving = false; p.path = null;
+        if (g.act === 'home') p.inside = true;
+        p.at = g.act; p.tool = g.tool || '';
+        if (g.act === 'work' && g.near) p.face = Math.atan2(g.x - p.x, g.z - p.z);
+        if (g.act === 'trip') this.caravanStep(p);
+      } else {
+        p.at = '';
+        if (!p.path && p.wait <= 0 && this.pathBudget > 0) {
+          this.pathBudget--;
+          p.path = this.findPath(p.x, p.z, g.x, g.z, g.target || 0); p.pi = 0;
+          if (!p.path) { p.wait = 1.6 + (p.id % 5) * 0.3; if (g.act === 'work') p.spot = null; }
+        }
+        if (p.path && p.pi < p.path.length) {
+          const c = p.path[p.pi], tx = (c % N) + 0.5, tz = ((c / N) | 0) + 0.5;
+          // the road may have flooded since we set out
+          if (this.passCost(c, null, g.target || 0) < 0) { p.path = null; p.wait = 0.5; p.moving = false; }
+          else {
+            const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz) || 1;
+            const head = now.wind > 45 ? 1 - Math.min(0.45, (now.wind - 45) / 160) : 1;
+            const v = (this.bell ? 4.4 : 3.1) * (d > 0.1 ? 0.55 : 1) * (this.snow > 0.3 ? 0.75 : 1) * (this.ice > 0.3 ? 0.7 : 1) * head * (p.hp < 0.5 ? 0.75 : 1);
+            const m = Math.min(l, v * dt);
+            p.x += dx / l * m; p.z += dz / l * m; p.face = Math.atan2(dx, dz); p.moving = true;
+            if (l - m < 0.12) p.pi++;
+          }
+        } else { p.moving = false; if (p.path && p.pi >= p.path.length) { p.path = null; p.wait = 0.4; } }
+      }
+      p.y += (gy - p.y) * Math.min(1, dt * 12);
+      if (Math.abs(p.y - gy) > 3) p.y = gy;
+    }
+    if (this.people.some(p => p.dead)) {
+      for (const p of this.people) if (p.dead) this.emit('died', { p });
+      this.people = this.people.filter(p => !p.dead);
+      if (!this.people.length && !this.over) { this.over = true; this.emit('over', {}); }
+    }
+  }
+
+  // ---------------------------------------------------------------- trade
+  refreshOffers(f) {
+    const def = FOLK.find(q => q.id === f.id), r = this.rng;
+    f.offers = [];
+    const swing = f.rel * 0.35 + 0.75;
+    const scarce = { flood: 'food', drought: 'food', storm: 'wood', fine: null }[f.mood];
+    const make = (give, get, size) => {
+      const worth = size * RATE[get];
+      let a = worth / RATE[give] / swing;
+      if (give === scarce) a *= 0.62;             // they need this badly: good price for you
+      if (get === scarce) a *= 1.7;
+      return { give, get, a: Math.max(2, Math.round(a)), b: size, used: false };
+    };
+    const big = 1 + this.era * 0.5;
+    const pick = k => Math.round({ food: 26, wood: 24, stone: 14, cloth: 9 }[k] * big * r.range(0.8, 1.25));
+    f.offers.push(make(def.wants[0], def.gives[0], pick(def.gives[0])));
+    f.offers.push(make(def.wants[1], def.gives[0], pick(def.gives[0])));
+    f.offers.push(make(scarce && def.wants.includes(scarce) ? scarce : r.pick(def.wants), def.gives[1], pick(def.gives[1])));
+    f.offerT = this.t + 3;
+  }
+
+  exitFor(f) {
+    const e = this.terrain.exits[FOLK.find(q => q.id === f.id).side], h = this.center(this.hearth);
+    return this.findPath(h.x, h.z, e[0], e[1]) ? e : null;
+  }
+
+  sendCaravan(f, offer, gift = null) {
+    const market = this.buildings.find(b => b.kind === 'market' && b.prog >= 1);
+    if (!market) return 'You need a market first';
+    const k = gift ? gift.res : offer.give, n = gift ? gift.n : offer.a;
+    if (this.res[k] < n) return `Not enough ${k}`;
+    const free = this.people.filter(p => !p.trip && p.hp > 0.5).sort((a, b) => (a.job ? 1 : 0) - (b.job ? 1 : 0));
+    if (free.length < 3) return 'Nobody can be spared';
+    if (this.caravans.length >= 1 + this.era) return 'All your carriers are on the road';
+    const e = this.exitFor(f);
+    if (!e) return FOLK.find(q => q.id === f.id).side === 'east' ? 'No way across the river. Build a bridge.' : 'The road is cut off';
+    this.res[k] -= n;
+    if (offer) offer.used = true;
+    const c = { id: this.nextId++, to: f.id, phase: 'out', ex: e[0], ez: e[1], back: 0, load: gift ? null : { res: offer.get, n: offer.b }, gift: !!gift, held: 0, risk: 0 };
+    this.caravans.push(c);
+    for (const p of free.slice(0, 2)) { p.trip = c.id; p.job = 0; p.at = ''; p.path = null; p.goalKey = ''; }
+    this.say(`A caravan sets out for ${FOLK.find(q => q.id === f.id).name}`, 'info');
+    return '';
+  }
+
+  caravanStep(p) {
+    const c = this.caravans.find(q => q.id === p.trip); if (!c) return;
+    if (c.phase === 'out') {
+      p.away = true; p.inside = true;
+      const all = this.people.filter(q => q.trip === c.id);
+      if (all.every(q => q.away)) { c.phase = 'away'; c.back = this.t + FOLK.find(q => q.id === c.to).days; }
+    } else if (c.phase === 'home') {
+      p.trip = 0; p.at = ''; p.goalKey = '';
+      if (!this.people.some(q => q.trip === c.id)) this.finishCaravan(c);
+    }
+  }
+
+  updateCaravans(dt) {
+    const now = this.weather.now;
+    for (const c of [...this.caravans]) {
+      const crew = this.people.filter(p => p.trip === c.id), def = FOLK.find(f => f.id === c.to), f = this.folk.find(q => q.id === c.to);
+      if (!crew.length) { this.caravans.splice(this.caravans.indexOf(c), 1); this.say(`The caravan to ${def.name} is lost`, 'bad'); continue; }
+      if (c.phase === 'away') {
+        // Bad weather on the road holds them up and can cost part of the load.
+        const rough = now.wind > 70 || now.snow > 0.5 || now.rain > 0.7;
+        if (rough) { c.back += dt * 0.7; c.held += dt; if (c.held > 0.15 && !c.told) { c.told = true; this.say(`Caravan to ${def.name} is holed up by the weather`, 'warn'); } }
+        if (this.t >= c.back) {
+          c.phase = 'home'; const h = this.center(this.hearth);
+          for (const p of crew) { p.away = false; p.inside = false; p.x = c.ex; p.z = c.ez; p.goalKey = ''; p.y = this.ground(p.x, p.z); }
+          c.ex = h.x; c.ez = h.z + 2.6;
+          if (c.load && c.held > 0.2) { const lost = Math.round(c.load.n * Math.min(0.4, c.held * 0.6)); c.load.n -= lost; if (lost > 0) this.say(`The storm cost the caravan ${lost} ${c.load.res}`, 'warn'); }
+          this.stats.trades++; f.rel = clamp(f.rel + (c.gift ? 0.2 : 0.07)); f.met = true;
+        }
+      }
+    }
+  }
+  finishCaravan(c) {
+    this.caravans.splice(this.caravans.indexOf(c), 1);
+    const def = FOLK.find(f => f.id === c.to);
+    if (c.load) { this.gain(c.load.res, c.load.n); this.say(`The caravan is home from ${def.name} with ${c.load.n} ${c.load.res}`, 'good'); }
+    else { this.lore += 3; this.spirit = clamp(this.spirit + 0.08); this.say(`${def.name} will not forget your help. They shared their lore.`, 'good'); }
+    this.emit('trade', { c });
+  }
+
+  updateFolk() {
+    const r = this.rng, se = seasonOf(this.t);
+    for (const f of this.folk) {
+      if (this.t > f.moodT) {
+        const was = f.mood;
+        f.moodT = this.t + r.range(3, 6);
+        f.mood = r.chance(0.42) ? r.pick(se === 1 ? ['drought', 'storm'] : se === 3 ? ['storm'] : ['flood', 'storm', 'flood']) : 'fine';
+        if (f.mood !== 'fine' && f.mood !== was && this.count('market')) this.say(`Word from ${FOLK.find(q => q.id === f.id).name}: ${{ drought: 'their wells are dry', flood: 'floodwater stands in their fields', storm: 'a storm has torn their roofs' }[f.mood]}`, 'info');
+        f.offerT = 0;
+      }
+      if (this.t > f.offerT) this.refreshOffers(f);
+    }
+    if (this.count('market') && !this.request && this.t > this.requestT && !this.danger()) {
+      const f = r.pick(this.folk.filter(q => q.met));
+      const res = r.pick(['food', 'wood']), n = Math.round(r.range(12, 22) * (1 + this.era * 0.4));
+      const why = { flood: 'The river took our stores.', drought: 'Nothing grows here this season.', storm: 'The wind took our roofs.', fine: 'A hard month behind us.' }[f.mood];
+      this.request = { id: f.id, res, n, until: this.t + 1.5, why }; this.requestT = this.t + r.range(5, 9);
+      this.emit('request', this.request);
+    }
+    if (this.request && this.t > this.request.until) { const f = this.folk.find(q => q.id === this.request.id); f.rel = clamp(f.rel - 0.04); this.request = null; }
+  }
+
+  // ---------------------------------------------------------------- weather damage
+  shelterAt(x, z) {
+    // Trees upwind break the wind.
+    const dir = this.weather.now.dir, ux = -Math.cos(dir), uz = -Math.sin(dir);
+    let n = 0;
+    for (let k = 2; k <= 9; k++) for (let s = -2; s <= 2; s++) {
+      const a = Math.round(x + ux * k - uz * s), b = Math.round(z + uz * k + ux * s);
+      if (inside(a, b)) { const t = this.treeAt.get(idx(a, b)); if (t && t.alive) n += t.size; }
+    }
+    return Math.min(0.32, n * 0.035);
+  }
+
+  // ---------------------------------------------------------------- structure
+  // Every building stands on three things. The roof goes first in wind, hail and ice; water rots
+  // walls; a current scours footings. Lose the walls or the footings and it comes down.
+  batter(b, part, n, cause) {
+    if (b.kind === 'hearth') n *= 0.12;
+    if (part === 'roof' && b.kind !== 'bridge') {
+      const had = b.roof; b.roof -= n;
+      if (b.roof < 0) { b.wall += b.roof * 0.5; b.roof = 0; }
+      if (had > 0.08 && b.roof <= 0.08 && b.kind !== 'hearth') { this.emit('roofoff', { b, cause }); if (!this.warned.roof || this.t - this.warned.roof > 0.25) { this.warned.roof = this.t; this.say(`Roof gone: ${BUILD[b.kind].name.toLowerCase()}. The walls are next.`, 'bad', this.center(b)); } }
+    } else b[part] -= n;
+    this.sum(b);
+  }
+  sum(b) { b.roof = clamp(b.roof); b.wall = clamp(b.wall); b.base = clamp(b.base); b.hp = b.kind === 'bridge' ? b.base : Math.min(0.3 * b.roof + 0.4 * b.wall + 0.3 * b.base, 0.15 + b.wall, 0.15 + b.base); }
+  mendParts(b, n) { for (const k of ['base', 'wall', 'roof']) { const m = Math.min(1 - b[k], n * 2.4); b[k] += m; n -= m / 2.4; } this.sum(b); if (b.hp > 0.995) b.roof = b.wall = b.base = b.hp = 1; }
+  /** Bring down whatever can no longer stand. */
+  settle(b, cause) {
+    if (!this.buildings.includes(b) || (b.wall > 0 && b.base > 0)) return;
+    const def = BUILD[b.kind], c = this.center(b), rep = this.report;
+    if (b.kind === 'hearth') { b.wall = Math.max(b.wall, 0.1); b.base = Math.max(b.base, 0.1); this.sum(b); return; }
+    if (b.lv > 0 && b.base > 0) {
+      b.lv--; b.wall = 0.55; b.roof = 0.15; this.sum(b); b.want = Math.min(b.want, crew(b)); if (rep) rep.lost.push('a floor of a ' + def.name.toLowerCase());
+      this.say(`The top floor of a ${def.name.toLowerCase()} is gone`, 'bad', c); this.emit('damaged', { b, cause }); this.assignJobs(); return;
+    }
+    if (rep) rep.lost.push(def.name);
+    const how = { flood: b.base <= 0 ? 'undermined by the current and lost' : 'washed away', hail: 'beaten down by hail', ice: 'crushed under the ice', twister: 'torn apart by the twister', fire: 'burned down' }[cause] || 'torn down by the wind';
+    this.say(`${def.name} ${how}`, 'bad', c);
+    for (const p of this.people) if (p.inside && Math.hypot(p.x - c.x, p.z - c.z) < 3) { p.inside = false; p.goalKey = ''; this.hurt(p, 0.2 + this.rng.range(0, 0.35), cause === 'flood' ? 'flood' : cause === 'fire' ? 'fire' : 'wind'); }
+    if (cause !== 'fire' && cause !== 'flood') for (const k of ['wood', 'stone']) this.gain(k, Math.floor((def.cost[k] || 0) * 0.4)); // salvage
+    this.emit('wrecked', { b, cause }); this.remove(b, 'wrecked');
+  }
+
+  weatherDamage(dt) {
+    const now = this.weather.now, gust = this.weather.gust, r = this.rng, rep = this.report;
+    const cells = this.weather.cells || [];
+    for (const b of [...this.buildings]) {
+      const def = BUILD[b.kind], c = this.center(b);
+      const before = b.hp, solid = b.prog >= 1; let cause = '';
+      const hit = (part, n, why) => { if (n > 0 && solid) { cause = why; this.batter(b, part, n, why); } };
+      if (b.kind !== 'field' && b.kind !== 'well') {
+        const tw = this.weather.twistAt(c.x, c.z), g = gust * (1 - this.shelterAt(c.x, c.z)) * (1 + 0.012 * Math.max(0, b.y - 9)) + tw;
+        const over = g - resist(b);
+        if (b.kind !== 'bridge') {
+          if (over > 0) hit('roof', Math.pow(over / 28, 1.3) * 3.4 * dt * (tw > 40 ? 3 : 1), tw > 40 ? 'twister' : 'wind');
+          // with the roof gone the wind gets inside and works on the walls
+          if (b.roof < 0.2) hit('wall', Math.max(0, g - resist(b) * 0.6) / 28 * 2.2 * dt * (tw > 40 ? 3 : 1), tw > 40 ? 'twister' : 'wind');
+          const hail = this.weather.hailAt(c.x, c.z, now, cells); if (hail > def.hail) hit('roof', (hail - def.hail) * 2.6 * dt, 'hail');
+          if (this.ice > 0.5) hit('roof', (this.ice - 0.5) * 2.4 * dt * (b.brace ? 0.5 : 1), 'ice');
+        } else if (tw > 60) hit('base', tw / 60 * 2 * dt, 'twister');
+      } else if (b.kind === 'field') { const tw = this.weather.twistAt(c.x, c.z); if (tw > 60) b.health = Math.max(0, b.health - tw / 60 * 6 * dt); }
+      const wet = this.floodIn(b);
+      b.flood = wet;
+      if (b.kind === 'bridge') {
+        if (wet > 0) hit('base', (0.25 + this.water.speed(idx((b.x + b.w / 2) | 0, b.z)) * 0.35) * wet * 3 * dt, 'flood');
+      } else if (b.kind !== 'field' && b.kind !== 'well') {
+        // still water rots the walls; a current digs the footings out from under them
+        let v = 0, deep = 0; for (const [x, z] of [[b.x - 1, b.z - 1], [b.x + b.w, b.z - 1], [b.x - 1, b.z + b.d], [b.x + b.w, b.z + b.d]]) if (inside(x, z)) { const i = idx(x, z); if (this.water.h[i] > 0.12) { v = Math.max(v, this.water.speed(i)); deep = Math.max(deep, this.water.h[i]); } }
+        if (deep) hit('base', Math.max(0, v - 0.35) * Math.min(1.2, deep) * 2.6 * dt * (b.foot ? 0.3 : 1) * (b.stilts ? 0.5 : 1), 'flood');
+        if (wet > 0.04) {
+          hit('wall', wet * (0.6 + v) * 2.4 * dt * (b.foot ? 0.6 : 1), 'flood');
+          if (def.cap && wet > 0.1) {
+            const lose = this.res.food * Math.min(0.9, wet * 2.2) * dt * 1.6;
+            this.res.food -= lose; if (rep) rep.food += lose;
+            if (!b.toldWet) { b.toldWet = true; this.say('Floodwater is in the storehouse. Food is spoiling!', 'bad', c); }
+          }
+          if (!b.toldFlood) { b.toldFlood = true; this.emit('flooded', { b }); }
+        } else if (wet <= 0) b.toldWet = b.toldFlood = false;
+        // rain through an open roof ruins what is stored
+        if (def.cap && b.roof < 0.3 && now.rain > 0.1) this.res.food -= this.res.food * now.rain * 0.25 * dt;
+      }
+      if (cause) {
+        if (rep) rep.dmg += Math.max(0, before - b.hp) * 1.6;
+        if (Math.floor(before * 12) !== Math.floor(b.hp * 12)) this.emit('damaged', { b, cause });
+        this.settle(b, cause);
+      }
+    }
+    // people caught outside
+    for (const p of this.people) {
+      if (p.inside || p.away) continue;
+      const hail = this.weather.hailAt(p.x, p.z, now, cells);
+      if (hail > 1.4) this.hurt(p, (hail - 1.2) * 0.55 * dt * 1.4, 'hail');
+      if (gust > 98) this.hurt(p, (gust - 98) * 0.02 * dt, 'wind');
+      const tw = this.weather.twistAt(p.x, p.z); if (tw > 70) this.hurt(p, tw / 100 * 6 * dt, 'wind');
+      if (now.temp < -4) this.hurt(p, (-4 - now.temp) * 0.012 * dt * (1 + gust / 60), 'cold');
+    }
+    // ice brings limbs and whole trees down; a twister cuts a lane through them
+    const T = this.weather.twister;
+    if (this.ice > 0.6 || T) for (const t of this.trees) if (t.alive && !t.fall && t.size > 0.4) {
+      if ((T && this.weather.twistAt(t.x, t.z) > 85 && r.next() < 40 * dt) || (this.ice > 0.6 && r.next() < (this.ice - 0.6) * 0.35 * dt)) { t.fall = 0.001; t.dir = T ? Math.atan2(t.z - T.z, t.x - T.x) + 1.4 : r.range(0, 6); if (rep) rep.trees++; this.emit('treefall', { t }); }
+    }
+    // trees go over
+    if (gust > 82) {
+      const p = Math.pow((gust - 78) / 40, 2) * 0.16 * dt;
+      for (const t of this.trees) if (t.alive && !t.fall && t.size > 0.5 && r.next() < p) { t.fall = 0.001; t.dir = now.dir; if (rep) rep.trees++; this.emit('treefall', { t }); }
+    }
+    // lightning
+    if (now.bolt > 0.05 && r.next() < now.bolt * dt * 46) this.strike();
+  }
+
+  strike(at = null) {
+    const r = this.rng, now = this.weather.now, cells = this.weather.cells || [];
+    let best = null, bh = -1;
+    for (let k = 0; k < 7; k++) {
+      let x = r.range(2, N - 2), z = r.range(2, N - 2);
+      if (cells.length && r.chance(0.8)) { const c = r.pick(cells); x = clamp(c.x + r.range(-40, 40), 2, N - 3); z = clamp(c.z + r.range(-40, 40), 2, N - 3); }
+      const i = idx(x | 0, z | 0), t = this.treeAt.get(i), b = this.occ[i] ? this.bmap.get(this.occ[i]) : null;
+      const h = this.terrain.bed[i] + (t && t.alive ? 4 * t.size : 0) + (b ? 3 : 0) + r.range(0, 5);
+      if (h > bh) { bh = h; best = { x: (x | 0) + 0.5, z: (z | 0) + 0.5, t, b, y: this.terrain.bed[i] }; }
+    }
+    if (at) best = at;
+    this.emit('bolt', best);
+    const dry = 1 - this.water.soil[idx(best.x | 0, best.z | 0)];
+    if (best.t && best.t.alive) { if (r.chance(0.25 + dry * 0.5)) this.ignite({ t: best.t, x: best.x, z: best.z }); else if (r.chance(0.5)) { best.t.fall = 0.001; best.t.dir = r.range(0, 6); } }
+    if (best.b && best.b.kind !== 'field' && best.b.kind !== 'well' && best.b.prog >= 1) {
+      this.batter(best.b, 'roof', 0.4, 'fire'); this.emit('damaged', { b: best.b, cause: 'fire' });
+      if (r.chance(0.55)) { this.ignite({ b: best.b, x: best.x, z: best.z }); this.say(`Lightning set the ${BUILD[best.b.kind].name.toLowerCase()} alight!`, 'bad', best); }
+    }
+    for (const p of this.people) if (!p.inside && Math.hypot(p.x - best.x, p.z - best.z) < 1.8) this.hurt(p, 0.75, 'bolt');
+  }
+
+  ignite(f) {
+    if (this.fires.length > 28) return;
+    if (this.fires.some(q => (f.b && q.b === f.b) || (f.t && q.t === f.t))) return;
+    this.fires.push({ ...f, life: 0.22, heat: 0.3 }); this.emit('fire', f);
+  }
+
+  updateFires(dt) {
+    const now = this.weather.now, r = this.rng;
+    for (const f of [...this.fires]) {
+      const i = idx(clamp(f.x | 0, 0, N - 1), clamp(f.z | 0, 0, N - 1));
+      const wet = now.rain * 9 + now.snow * 5 + (this.water.h[i] > 0.2 ? 20 : 0);
+      let crew = 0; if (f.b) for (const p of this.people) if (p.at === 'douse' && Math.hypot(p.x - f.x, p.z - f.z) < 5) crew++;
+      f.heat = clamp(f.heat + (2.6 - wet - crew * 2.2) * dt * 2, 0, 1);
+      if (f.b) {
+        f.life = 1; if (!this.buildings.includes(f.b)) f.heat = 0;
+        else { this.batter(f.b, 'roof', f.heat * 3 * dt, 'fire'); this.batter(f.b, 'wall', f.heat * 1.7 * dt, 'fire'); this.settle(f.b, 'fire'); if (!this.buildings.includes(f.b)) f.heat = 0; }
+      }
+      else f.life -= dt * f.heat;
+      if (f.t && f.life <= 0) { f.t.alive = false; this.treeAt.delete(idx(f.t.x, f.t.z)); this.treesDirty = true; f.heat = 0; }
+      if (f.heat <= 0) { this.fires.splice(this.fires.indexOf(f), 1); if (f.b) this.emit('changed', { b: f.b }); continue; }
+      // sparks jump downwind when the land is dry
+      const dry = 1 - this.water.soil[i];
+      if (r.next() < f.heat * dt * dry * dry * (3 + this.weather.gust * 0.12)) {
+        const a = now.dir + r.range(-0.8, 0.8), d = r.range(1, 3.5 + this.weather.gust * 0.03);
+        const x = Math.floor(f.x + Math.cos(a) * d), z = Math.floor(f.z + Math.sin(a) * d);
+        if (inside(x, z)) {
+          const t = this.treeAt.get(idx(x, z)), b = this.occ[idx(x, z)] && this.bmap.get(this.occ[idx(x, z)]);
+          if (t && t.alive) this.ignite({ t, x: x + 0.5, z: z + 0.5 });
+          else if (b && b.kind !== 'field' && b.kind !== 'well' && b.kind !== 'hearth' && r.chance(0.4)) this.ignite({ b, x: x + 0.5, z: z + 0.5 });
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- economy
+  economy(dt) {
+    const now = this.weather.now, W = this.water, tools = (this.known.tools ? 1.25 : 1) * (1 + 0.08 * (this.known.craft || 0)), r = this.rng;
+    const cells = this.weather.cells || [];
+    const mood = 0.65 + this.spirit * 0.5;
+    const bad = clamp(1 - Math.max(0, this.weather.gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45 - Math.min(0.3, (this.ice || 0) * 0.3), 0.15, 1);
+    let season = now.temp > 8 ? 1 : now.temp > 1 ? 0.65 : 0.42;
+    // builders, diggers, menders
+    for (const p of this.people) {
+      if (p.at === 'build' && p.goal.b) {
+        const b = p.goal.b;
+        if (b.prog < 1) {
+          b.prog += dt * 2.6 * tools * mood * bad / BUILD[b.kind].work;
+          if (b.prog >= 1) { b.prog = 1; this.emit('built', { b }); this.say(`${BUILD[b.kind].name} finished`, 'good', this.center(b)); this.assignJobs(); }
+        } else if (b.hp < 1 && this.res.wood > 0) {
+          const fix = Math.min(1 - b.hp, dt * 0.9 * tools * bad / BUILD[b.kind].work);
+          const was = b.hp; this.mendParts(b, fix); this.res.wood = Math.max(0, this.res.wood - fix * (BUILD[b.kind].cost.wood || 6) * 0.45);
+          if (Math.floor(was * 12) !== Math.floor(b.hp * 12) || b.hp >= 1) this.emit('changed', { b });
+        }
+      } else if (p.at === 'dig' && p.goal.work) {
+        const w = p.goal.work;
+        if (this.works.includes(w)) { w.left -= dt * tools * mood * (this.bell ? 0 : 1); if (w.left <= 0) { this.works.splice(this.works.indexOf(w), 1); this.finishWork(w); this.emit('dug', w); } }
+      } else if (p.at === 'forage') { this.gain('food', 1.15 * season * bad * dt); if (r.chance(dt * 0.5)) this.gain('wood', 1); }
+      else if (p.at === 'douse') { /* counted in updateFires */ }
+    }
+    // workplaces
+    for (const b of this.buildings) {
+      if (b.prog < 1) continue;
+      const n = this.workersAt(b), k = n * tools * mood * dt, eff = (b.flood > 0.1 ? 0 : 1) * (0.4 + 0.6 * b.hp);
+      if (b.kind === 'lumber') {
+        b.idle = !this.nearestTree(b);
+        if (!b.idle && k) { b.cut = (b.cut || 0) + k * 32 * bad * eff; if (b.cut >= 8) { b.cut -= 8; const p = this.people.find(q => q.job === b.id && q.at === 'work' && q.spot && q.spot.alive); if (p) { const t = p.spot; t.fall = 0.001; t.dir = p.face; t.cut = true; p.spot = null; p.goalKey = ''; this.gain('wood', 8); this.emit('treefall', { t, cut: true }); this.emit('gain', { res: 'wood', n: 8, x: t.x, z: t.z }); } } }
+      } else if (b.kind === 'quarry') { b.cut = (b.cut || 0) + k * 8 * bad * eff; if (b.cut >= 2) { b.cut -= 2; this.gain('stone', 2); const c = this.center(b); this.emit('gain', { res: 'stone', n: 2, x: c.x, z: c.z }); } }
+      else if (b.kind === 'fisher') {
+        const high = clamp((this.weather.discharge - 16) / 22), ice = now.temp < -3 ? 0.45 : 1;
+        b.eff = eff * bad * (1 - 0.8 * high) * ice; this.gain('food', k * 4.6 * b.eff);
+      } else if (b.kind === 'weaver') this.gain('cloth', k * 2.6 * eff);
+      else if (b.kind === 'sky') this.lore += k * 0.75;
+      else if (b.kind === 'field') this.growField(b, dt, n * tools, cells);
+    }
+    // stomachs, hearth fires and spoilage
+    const eat = this.people.filter(p => !p.away).length * dt * 0.78;
+    this.res.food -= eat;
+    this.starving = this.res.food <= 0; if (this.starving) this.res.food = 0;
+    this.res.food -= this.res.food * dt * (this.known.smoke ? 0.006 : 0.018) * (now.temp > 26 ? 2 : now.temp < 2 ? 0.3 : 1);
+    const chill = Math.max(0, 7 - now.temp);
+    const burn = this.pop * chill * 0.017 * dt;
+    this.cold = burn > 0 && this.res.wood < burn;
+    this.res.wood = Math.max(0, this.res.wood - burn);
+    const healers = this.buildings.some(b => b.kind === 'healer' && b.prog >= 1 && this.workersAt(b));
+    for (const p of this.people) {
+      if (this.starving) this.hurt(p, (0.06 + (p.id % 7) * 0.03) * dt, 'hunger');
+      if (this.cold && now.temp < 2) this.hurt(p, 0.2 * dt, 'cold');
+      if ((!p.home || (this.bmap.get(p.home)?.roof ?? 1) < 0.25) && this.isNight && (now.temp < 4 || now.rain > 0.3)) this.hurt(p, 0.35 * dt, 'cold');
+      if (!this.starving && p.hp < 1 && !p.swept) p.hp = Math.min(1, p.hp + (healers ? 0.8 : 0.35) * dt * (p.inside ? 1.5 : 1));
+    }
+    // spirit drifts toward how life feels
+    const homeless = this.people.filter(p => !p.home).length / Math.max(1, this.pop);
+    let want = 0.62 + (this.res.food > this.pop * 4 ? 0.12 : this.res.food < this.pop ? -0.3 : 0) - homeless * 0.4 - (this.cold ? 0.2 : 0) + (healers ? 0.06 : 0) + Math.min(5, this.era) * 0.03;
+    if (this.bell && !this.danger()) want -= 0.25; // a bell with no storm frays nerves
+    this.spirit = clamp(this.spirit + (want - this.spirit) * dt * 0.5);
+    // a word of warning while there is still time to act
+    const se = seasonOf(this.t), yr = Math.floor(this.t / YEAR), left = YEAR * 0.75 - this.t % YEAR;
+    if (se === 2 && left < 4.5 && this.warned.winter !== yr) {
+      this.warned.winter = yr; const days = Math.floor(this.res.food / (this.pop * 0.78));
+      this.say(days < 8 ? `Winter in ${Math.ceil(left)} days, and food for only ${days}. Fish, trade and store more.` : `Winter in ${Math.ceil(left)} days. The stores look good.`, days < 8 ? 'bad' : 'good');
+    }
+    // newcomers follow good fires
+    if (this.t > this.arriveT) {
+      const calm = now.wind < 60 && !this.bell && !this.isNight;
+      this.arriveT = this.t + (calm ? r.range(0.7, 1.25) : 0.12);
+      const room = this.housing - this.pop;
+      if (room > 0 && this.spirit > 0.48 && this.res.food > this.pop * (se === 3 ? 5 : se === 2 ? 4 : 2.2) && calm) {
+        const n = Math.min(room, r.int(1, 3 + this.era) + Math.floor(this.pop * 0.05)), e = this.exitFor(this.folk[0]);
+        if (e) { for (let i = 0; i < n; i++) { const p = this.addPerson(e[0] + i * 0.4, e[1]); p.y = this.ground(e[0], e[1]); } this.say(n > 1 ? `${n} wanderers join the tribe` : `${this.people[this.people.length - 1].name} joins the tribe`, 'good'); this.emit('joined', { n }); }
+      } else if (calm && (this.spirit < 0.2 || (this.starving && this.pop > 6)) && this.pop > 4 && r.chance(0.5)) { const p = this.people.find(q => !q.trip); if (p) { p.dead = true; this.say(`${p.name} has lost hope and left`, 'bad'); } }
+      this.assignJobs();
+    }
+  }
+
+  growField(b, dt, workers, cells) {
+    const now = this.weather.now, W = this.water;
+    let soil = 0, wet = 0, silt = 0;
+    for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) { const i = idx(x, z); soil += W.soil[i]; wet = Math.max(wet, W.h[i]); silt += W.silt[i]; if (W.silt[i] > 0.02) W.silt[i] *= 1 - dt * 0.6; }
+    const n = b.w * b.d; soil /= n; silt /= n;
+    if (silt > 0.02) b.fert = Math.min(1.45, b.fert + silt * dt * 0.8); // river mud feeds the field
+    const well = this.buildings.some(q => q.kind === 'well' && q.prog >= 1 && Math.hypot(q.x - b.x - 2, q.z - b.z - 2) < 11.5);
+    if (well && soil < 0.4) { for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) W.soil[idx(x, z)] = Math.min(0.5, W.soil[idx(x, z)] + dt * 0.5); }
+    b.soil = soil; b.wet = wet;
+    const hardy = this.known.seed;
+    const fT = now.temp < 4 ? 0 : smooth(4, 14, now.temp) * (1 - 0.6 * smooth(30, 38, now.temp));
+    const fM = smooth(0.03, 0.28, soil) * (soil > 0.93 ? 0.75 : 1);
+    const tend = 0.35 + 0.65 * Math.min(1, workers / 2);
+    const light = 1 - 0.45 * now.cloud;
+    const before = b.health;
+    b.rate = 0.6 * fT * fM * tend * light * Math.min(1.25, b.fert);
+    if (b.grow < 1 && b.health > 0.05) b.grow = Math.min(1, b.grow + b.rate * dt);
+    if (wet > 0.1) b.health -= (wet > 0.35 ? 2.4 : 0.7) * dt;
+    if (soil < 0.08) b.health -= (hardy ? 0.12 : 0.4) * dt;
+    if (now.temp < -1.5 && b.grow > 0.08) b.health -= (hardy ? 0.12 : 0.45) * dt;
+    const hail = this.weather.hailAt(b.x + 2, b.z + 2, now, cells);
+    if (hail > 0.6) b.health -= (hail - 0.4) * (b.mats ? 0.35 : 2.6) * dt * 1.5;
+    if (now.dust > 0.2) b.health -= now.dust * (b.mats ? 0.15 : 0.55) * dt;
+    if (this.weather.gust > 85) b.health -= (this.weather.gust - 85) * 0.012 * dt;
+    if (wet < 0.05 && soil > 0.12 && now.temp > 5 && b.health < 1 && b.health > 0) b.health += 0.1 * dt * (0.5 + workers / 2);
+    b.health = clamp(b.health);
+    if (this.report) this.report.crop += Math.max(0, before - b.health) * b.grow;
+    if (b.health <= 0.05 && b.grow > 0.05) { b.grow = 0; b.health = 1; this.say('A field is ruined. It will be sown again.', 'bad', { x: b.x + 2, z: b.z + 2 }); }
+    if (b.grow >= 1 && workers > 0) {
+      b.reap = (b.reap || 0) + dt * workers * 3.4;
+      if (b.reap >= 1) {
+        const y = Math.round(58 * (1 + 0.08 * (this.known.craft || 0)) * b.health * clamp(b.fert, 0.5, 1.4));
+        this.gain('food', y); b.reap = 0; b.grow = 0; b.health = 1; b.fert = Math.max(0.45, b.fert - 0.05);
+        this.emit('gain', { res: 'food', n: y, x: b.x + 2, z: b.z + 2 }); this.emit('harvest', { b, y });
+      }
+    }
+  }
+
+  growTrees(dt) {
+    const r = this.rng, se = seasonOf(this.t);
+    for (const t of this.trees) {
+      if (t.fall && t.alive) { continue; }
+      if (t.alive && t.size < 0.95 && se !== 3) { t.size = Math.min(1, t.size + 0.07 * dt); this.treesDirty = true; }
+    }
+    if (se === 3) return;
+    const tries = 3;
+    for (let k = 0; k < tries; k++) if (r.chance(dt * 4) && this.treeAt.size < 1150) {
+      const t = this.trees[r.int(0, this.trees.length - 1)];
+      if (!t || !t.alive) continue;
+      const x = t.x + r.int(-3, 3), z = t.z + r.int(-3, 3);
+      if (x < 1 || z < 1 || x > N - 2 || z > N - 2) continue;
+      const i = idx(x, z);
+      if (this.occ[i] || this.treeAt.has(i) || this.terrain.kind[i] !== KIND.GRASS || this.water.h[i] > 0.05 || this.water.levee[i] > 0 || Math.hypot(x - this.hearth.x, z - this.hearth.z) < 10) continue;
+      const n = makeTree(x, z, t.type, 0.25); this.trees.push(n); this.treeAt.set(i, n); this.treesDirty = true;
+    }
+    if (this.trees.length > this.treeAt.size + 200) this.trees = this.trees.filter(t => t.alive);
+  }
+
+  // ---------------------------------------------------------------- goals and storm reports
+  danger() {
+    const s = this.weather.now;
+    return this.weather.gust > 58 || s.hail > 0.8 || s.bolt > 0.25 || s.snow > 0.65 || s.dust > 0.55 || !!this.weather.twister || this.weather.discharge > 34;
+  }
+
+  get goals() {
+    const g = this;
+    return [
+      { text: 'Sow a field near the river', hint: 'Dark soil grows more, but it floods first.', done: () => g.count('field') > 0 },
+      { text: 'Send out woodcutters', hint: 'Everything is made of wood. Build beside the trees.', done: () => g.count('lumber') > 0 },
+      { text: 'Ring the bell when the storm breaks', hint: 'Folk caught in hail and lightning get hurt. Ring it again when it passes.', done: () => g.stats.rang },
+      { text: 'Raise a levee, 8 paces long', hint: 'Build, then Earthworks. Dig ditches for earth.', done: () => g.stats.levee >= 8 },
+      { text: 'Build a sky watch', hint: 'It turns guesses into forecasts.', done: () => g.count('sky') > 0 },
+      { text: 'Give 14 people a home', hint: 'Huts beat tents when the wind gets up.', done: () => g.pop >= 14 && g.housing >= 14 },
+      { text: 'Learn two pieces of lore', hint: 'Every storm you live through teaches something.', done: () => Object.keys(g.known).length >= 2 },
+      { text: 'Open a market and finish a trade', hint: 'Time your caravan between storms.', done: () => g.stats.trades > 0 },
+      { text: 'Store 150 food before winter', hint: 'Nothing grows in the cold.', done: () => g.res.food >= 150 || g.t > YEAR },
+      { text: 'Live through a winter', hint: 'Keep wood for the hearths.', done: () => g.t > YEAR },
+      { text: 'Bridge the river', hint: 'Reedwick waits on the far side.', done: () => g.count('bridge') > 0 },
+      { text: 'Grow to 28 people', hint: 'Homes, food and good spirit draw wanderers.', done: () => g.pop >= 28 },
+      { text: 'Befriend all three villages', hint: 'Trade often, and answer when they ask for help.', done: () => g.folk.every(f => f.rel >= 0.55) },
+      { text: 'Come through a great flood', hint: 'When the river tops 70, only your banks stand between.', done: () => g.stats.crestSurvived >= 70 },
+      { text: 'Become a river town of 45', hint: 'Longhouses hold twelve. Add floors when land runs short.', done: () => g.pop >= 45 },
+    ];
+  }
+  /** After the first goals, new ones keep coming, each round larger than the last. */
+  goalAt(i) {
+    const list = this.goals, j = i - list.length; if (j < 0) return list[i];
+    const c = Math.floor(j / 5), s = this.stats, pop = eraPop(4 + c);
+    return [
+      { text: `Grow to ${pop} people`, hint: `That makes you a ${eraName(4 + c).toLowerCase()}. Add floors to homes when land runs short.`, done: () => this.pop >= pop },
+      { text: `Build ${3 + c * 5} floors upward`, hint: 'Tap a home or workshop and add a floor. Tall roofs catch more wind.', done: () => (s.floors || 0) >= 3 + c * 5 },
+      { text: `Live through ${14 + c * 12} storms`, hint: 'Every storm teaches something.', done: () => s.storms >= 14 + c * 12 },
+      { text: `Finish ${10 + c * 12} trades`, hint: 'More carriers can travel as you grow.', done: () => s.trades >= 10 + c * 12 },
+      { text: `Refine your craft ${1 + c * 2} times`, hint: 'In Lore. There is no last lesson.', done: () => (this.known.craft || 0) >= 1 + c * 2 },
+    ][j % 5];
+  }
+  checkGoals() {
+    for (let g; (g = this.goalAt(this.goal)).done();) { this.goal++; this.lore += 2; this.emit('goal', { g }); }
+    while (this.pop >= eraPop(this.era + 1) && this.housing >= eraPop(this.era + 1)) { this.era++; this.emit('era', { era: this.era, name: eraName(this.era) }); }
+  }
+
+  trackStorms() {
+    const now = this.weather.now, W = this.weather;
+    const s = now.storm;
+    if (!this.report && s && now.stormK > 0.12 && !['fog', 'heat', 'frost', 'rain', 'snow'].includes(s.type)) {
+      this.report = { type: s.type, p: s.power, wind: 0, hail: 0, crest: 0, dead: 0, dmg: 0, crop: 0, food: 0, trees: 0, lost: [], until: s.t0 + s.dur + (s.type === 'icejam' ? 0.45 : 0), t0: this.t };
+      this.emit('storm', { s });
+    }
+    const r = this.report;
+    if (r) {
+      if (s && s.type !== r.type && now.stormK > 0.4) { r.until = Math.max(r.until, s.t0 + s.dur); if ((severity(s.type, s.power).wind) > severity(r.type, r.p).wind) { r.type = s.type; r.p = s.power; } }
+      r.wind = Math.max(r.wind, W.gust); r.hail = Math.max(r.hail, now.hail); r.crest = Math.max(r.crest, W.discharge);
+      if (this.t > r.until && (W.discharge < 24 || W.discharge < r.crest * 0.55)) {
+        const hurt = r.dead * 3 + r.lost.length * 1.5 + r.dmg + r.crop * 1.5;
+        r.name = SYS[r.type].name;
+        const base = 1.5 + 4 * r.p;
+        r.lore = Math.max(1, Math.round(base * (hurt < 0.4 ? 1.4 : hurt < 3 ? 1 : 0.6)));
+        r.verdict = r.dead ? 'A bitter day' : hurt < 0.4 ? 'Hardly a scratch' : hurt < 3 ? 'The tribe holds' : 'Hard-won ground';
+        this.lore += r.lore; this.stats.storms++; this.stats.crest = Math.max(this.stats.crest, r.crest);
+        if (r.crest >= 70) this.stats.crestSurvived = Math.max(this.stats.crestSurvived || 0, r.crest);
+        this.spirit = clamp(this.spirit + (hurt < 0.4 ? 0.1 : hurt < 3 ? 0.02 : -0.08));
+        this.report = null; this.emit('report', r);
+      }
+    }
+  }
+
+  ring() {
+    this.bell = !this.bell;
+    if (this.bell && (this.danger() || this.weather.now.stormK > 0.08 || this.nearStorm())) this.stats.rang = true;
+    for (const p of this.people) p.think = 0;
+    this.emit('bell', { on: this.bell });
+  }
+  nearStorm() { return this.weather.warnings(this.t, 1).some(w => w.eta < 0.15 && BIG.includes(w.as)); }
+
+  // ---------------------------------------------------------------- the clock
+  /** dt: real seconds times game speed. */
+  update(dt) {
+    if (this.over) return;
+    const dd = dt / DAY, W = this.weather, w = this.water;
+    this.real += dt; this.t += dd;
+    this.bmap = new Map(this.buildings.map(b => [b.id, b]));
+    const now = W.update(this.t, dd, this.real);
+    // snow lying on the ground, and hail for a while
+    this.snow = clamp((this.snow || 0) + (now.snow * 2.6 - Math.max(0, now.temp) * 0.16 - now.rain * 1.5) * dd);
+    this.hailLie = clamp((this.hailLie || 0) + (now.hail > 0.4 ? now.hail * 3.2 * dd : -dd * (1.5 + Math.max(0, now.temp) * 0.3)));
+    // freezing rain glazes everything it lands on
+    this.ice = clamp((this.ice || 0) + (now.glaze * 2.1 - Math.max(0, now.temp) * 0.45 - 0.1) * dd, 0, 1.5);
+    if (now.glaze > 0.3 && this.ice > 0.45 && this.warned.ice !== now.storm?.id) { this.warned.ice = now.storm?.id; this.say('Ice is loading the roofs and trees', 'bad'); }
+    if (now.jam > 0.4 && this.warned.jam !== now.storm?.id) { this.warned.jam = now.storm?.id; this.say('The river has gone strangely quiet. Ice must be jammed upstream.', 'bad'); }
+    if (W.twister && this.warned.twist !== W.twister.sys.id) { this.warned.twist = W.twister.sys.id; this.say('Twister on the ground!', 'bad', { x: clamp(W.twister.x, 4, N - 4), z: clamp(W.twister.z, 4, N - 4) }); this.emit('twister', {}); }
+    // rain, river and flood
+    this.acc.rain += dt;
+    if (this.acc.rain > 0.2) {
+      const st = this.acc.rain * WATER_RATE; this.acc.rain = 0;
+      const melt = this.snow > 0 && now.temp > 1 ? now.temp * 0.000012 : 0;
+      if (now.rain > 0.01 || melt) w.rain((x, z) => W.rainAt(x, z, now, W.cells) * 0.00085 + melt, st);
+    }
+    w.inflow = W.discharge;
+    w.advance(dt * WATER_RATE, 24);
+    if (w.breaches.length) {
+      for (const i of w.breaches) this.terrainDirty.add(i);
+      if (!this.warned.breach || this.t - this.warned.breach > 0.3) { this.warned.breach = this.t; const i = w.breaches[0]; this.say('The levee is giving way!', 'bad', { x: i % N, z: (i / N) | 0 }); this.emit('breach', { i }); }
+      w.breaches.length = 0; this.syncLevees();
+    }
+    this.acc.evap += dd;
+    if (this.acc.evap > 0.02) { w.evaporate(this.acc.evap * 0.028 * Math.max(0.15, (now.temp + 2) / 16) * (1 - now.cloud * 0.5) * (1 + now.dust * 5) * (now.rain > 0.05 ? 0.1 : 1)); this.acc.evap = 0; }
+
+    this.movePeople(dt);
+    for (const t of this.trees) if (t.fall && t.alive) {
+      t.fall = Math.min(1, t.fall + dt * (0.25 + t.fall * 2.4)); this.treesDirty = true;
+      if (t.fall >= 1) { t.lie = (t.lie || 0) + dt; if (t.lie > (t.cut ? 1.2 : 9)) { t.alive = false; this.treeAt.delete(idx(t.x, t.z)); this.refreshGround(); } }
+      if (t.fall >= 1 && !t.cut && !t.lie2 && this.depth(t.x, t.z) > 0.35) { t.lie2 = true; t.alive = false; this.treeAt.delete(idx(t.x, t.z)); this.emit('float', { t }); }
+    }
+    this.acc.econ += dd;
+    if (this.acc.econ > 0.006) {
+      const e = this.acc.econ; this.acc.econ = 0;
+      this.weatherDamage(e); this.updateFires(e); this.economy(e); this.updateCaravans(e); this.trackStorms(); this.checkGoals();
+      this.acc.tree += e; if (this.acc.tree > 0.05) { this.growTrees(this.acc.tree); this.acc.tree = 0; this.updateFolk(); this.assignJobs(); }
+    }
+    if (this.autoBell) {
+      const want = this.danger() || (this.skill > 0 && W.warnings(this.t, this.skill).some(q => q.eta < 0.04 && BELL.includes(q.as)));
+      if (want) this.calm = 0; else this.calm = (this.calm || 0) + dd;
+      if (want && !this.bell) { this.ring(); this.autoRang = true; }
+      else if (!want && this.bell && this.autoRang && this.calm > 0.04) { this.ring(); this.autoRang = false; }
+    }
+    this.snowMelt = 0;
+  }
+
+  // ---------------------------------------------------------------- save and load
+  save() {
+    const T = this.terrain, W = this.water, n = N * N;
+    const q = (src, k, off = 0) => { const a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = clamp(Math.round((src[i] + off) * k), 0, 255); return packBytes(a); };
+    const db = new Float32Array(n), orig = new Terrain(this.seed);
+    for (let i = 0; i < n; i++) db[i] = T.base[i] - orig.base[i];
+    const cut = new Float32Array(n); for (let i = 0; i < n; i++) cut[i] = T.bed[i] - T.base[i];
+    const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
+    return {
+      v: 1, seed: this.seed, t: this.t, real: this.real, rs: this.rng.s, weather: this.weather.save(),
+      ...pick(this, ['res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie']),
+      buildings: this.buildings.map(b => ({ ...b, rocks: undefined })),
+      people: this.people.map(p => pick(p, ['id', 'name', 'x', 'z', 'hp', 'job', 'home', 'tint', 'skin', 'face', 'inside', 'trip', 'away'])),
+      trees: this.trees.filter(t => t.alive && !t.fall).map(t => [idx(t.x, t.z), t.type, Math.round(t.size * 100)]).flat(),
+      works: this.works, base: q(db, 4, 20), cut: q(cut, 8, 10), h: q(W.h, 50), soil: q(W.soil, 100), silt: q(W.silt, 100), hp: q(W.leveeHp, 60), levee: q(W.levee, 8),
+    };
+  }
+
+  static load(d) {
+    const g = Object.create(Game.prototype);
+    g.seed = d.seed; g.listeners = []; g.rng = new Rng(1); g.rng.s = d.rs;
+    g.setup();
+    const T = g.terrain, W = g.water, n = N * N;
+    const u = (s, k, off, fn) => { const a = unpackBytes(s, n); for (let i = 0; i < n; i++) fn(i, a[i] / k - off); };
+    u(d.base, 4, 20, (i, v) => { T.base[i] += v; });
+    u(d.cut, 8, 10, (i, v) => { T.bed[i] = T.base[i] + v; });
+    u(d.h, 50, 0, (i, v) => { W.h[i] = v; }); u(d.soil, 100, 0, (i, v) => { W.soil[i] = v; });
+    u(d.silt, 100, 0, (i, v) => { W.silt[i] = v; }); u(d.hp, 60, 0, (i, v) => { W.leveeHp[i] = v; }); u(d.levee, 8, 0, (i, v) => { W.levee[i] = v; });
+    g.weather = Weather.load(d.weather);
+    for (const k of ['t', 'real', 'res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'buildings', 'works']) g[k] = d[k];
+    g.fires = []; g.debris = []; g.log = []; g.report = null; g.over = false;
+    g.trees = T.trees = []; g.treeAt.clear();
+    for (let i = 0; i < d.trees.length; i += 3) { const c = d.trees[i], t = makeTree(c % N, (c / N) | 0, d.trees[i + 1], d.trees[i + 2] / 100); g.trees.push(t); g.treeAt.set(c, t); }
+    for (const b of g.buildings) for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) g.occ[idx(x, z)] = b.id;
+    g.hearth = g.buildings.find(b => b.kind === 'hearth');
+    g.people = d.people.map(p => ({ ...p, y: g.ground(p.x, p.z), at: '', path: null, wait: 0, goalKey: '', swept: false, moving: false }));
+    W.touch(); g.syncLevees(); g.refreshGround(); g.weather.update(g.t, 0.0001, g.real); g.bmap = new Map(g.buildings.map(b => [b.id, b]));
+    return g;
+  }
+}

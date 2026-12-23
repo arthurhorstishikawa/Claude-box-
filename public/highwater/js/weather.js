@@ -1,0 +1,326 @@
+// Weather over the valley: seasons, passing systems, travelling storm cells and the
+// upstream catchment that turns distant rain into river.
+//
+// Everything is a pure function of time and the list of scheduled systems, so a forecast is
+// simply the same function evaluated ahead with an honest amount of error mixed in.
+import { Rng, clamp, lerp, smooth, wobble } from './util.js';
+
+export const SEASON = 6, YEAR = 24;
+export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
+export const seasonOf = t => Math.floor((((t % YEAR) + YEAR) % YEAR) / SEASON);
+export const yearOf = t => Math.floor(t / YEAR);
+
+export const SYS = {
+  rain:     { name: 'Rain', dur: [0.5, 0.9], cloud: 0.95 },
+  deluge:   { name: 'Great rain', dur: [1.0, 1.6], cloud: 1 },
+  thunder:  { name: 'Thunderstorm', dur: [0.45, 0.65], cloud: 0.75, cells: [1, 3] },
+  hail:     { name: 'Hailstorm', dur: [0.45, 0.6], cloud: 0.8, cells: [1, 2] },
+  gale:     { name: 'Gale', dur: [0.6, 1.0], cloud: 0.75 },
+  heat:     { name: 'Heatwave', dur: [1.6, 2.8], cloud: 0.02 },
+  frost:    { name: 'Hard frost', dur: [0.8, 1.3], cloud: 0.1 },
+  snow:     { name: 'Snowfall', dur: [0.6, 1.1], cloud: 0.95 },
+  blizzard: { name: 'Blizzard', dur: [0.7, 1.1], cloud: 1 },
+  fog:      { name: 'Fog', dur: [0.4, 0.7], cloud: 0.4 },
+  squall:   { name: 'Squall', dur: [0.2, 0.3], cloud: 0.95, sly: true },
+  twister:  { name: 'Twister', dur: [0.7, 0.9], cloud: 0.9, cells: [1, 1], sly: true },
+  icestorm: { name: 'Ice storm', dur: [0.8, 1.3], cloud: 1 },
+  dust:     { name: 'Dust storm', dur: [0.4, 0.8], cloud: 0.35 },
+  dry:      { name: 'Dry lightning', dur: [0.35, 0.6], cloud: 0.6 },
+  icejam:   { name: 'Ice jam', dur: [0.7, 0.95], cloud: 0.4 },
+};
+/** Worth a warning, and worth ringing the bell for. */
+export const BIG = ['thunder', 'hail', 'gale', 'blizzard', 'deluge', 'squall', 'twister', 'icestorm', 'dust', 'dry', 'icejam'];
+export const BELL = BIG.filter(k => k !== 'deluge' && k !== 'icejam');
+/** Skies that look alike from far off. */
+const ALIKE = {
+  rain: ['deluge', 'fog'], deluge: ['rain', 'gale'], thunder: ['hail', 'squall', 'rain'], hail: ['thunder', 'squall'], gale: ['squall', 'deluge'], heat: ['dust', 'dry'], frost: ['snow', 'fog'],
+  snow: ['icestorm', 'blizzard', 'rain'], blizzard: ['snow', 'gale', 'icestorm'], fog: ['rain'], squall: ['thunder', 'gale'], twister: ['thunder', 'hail'], icestorm: ['snow', 'rain'], dust: ['gale', 'heat'], dry: ['thunder', 'heat'], icejam: ['frost', 'snow'],
+};
+/** How many days ahead a watcher of each skill can see, and how badly they misjudge it. */
+export const HORIZON = [0.6, 1.7, 2.4, 3.2];
+const ERR = [0.6, 0.36, 0.25, 0.17], GHOSTS = 0.17;
+
+const WEIGHTS = [
+  { rain: 3, thunder: 2, deluge: 1.1, gale: 0.9, fog: 0.7, frost: 0.4, squall: 0.9, twister: 0.6 },
+  { thunder: 2.6, hail: 2.2, heat: 1.7, rain: 1.6, gale: 0.4, deluge: 0.5, squall: 1.1, twister: 1, dust: 1.1, dry: 1 },
+  { rain: 2.4, gale: 2.4, deluge: 1.4, fog: 0.9, thunder: 0.8, squall: 0.8, twister: 0.2 },
+  { snow: 2.8, blizzard: 1.6, frost: 1.4, gale: 0.9, rain: 0.4, icestorm: 1.6 },
+];
+
+// The opening days teach each kind of weather in turn, gently.
+const OPENING = [
+  { type: 'rain', t0: 2.05, dur: 0.5, power: 0.3 },
+  { type: 'thunder', t0: 3.45, dur: 0.6, power: 0.5 },
+  { type: 'deluge', t0: 5.0, dur: 1.0, power: 0.5 },
+];
+
+export class Weather {
+  constructor(seed) {
+    this.seed = seed;
+    this.rng = new Rng(seed * 31 + 7);
+    this.systems = [];
+    this.nextId = 1;
+    this.head = 0;
+    for (const o of OPENING) Object.assign(this.add(o.type, o.t0, o.dur, o.power), { eA: 0, sly: false });
+    this.head = 6.6;
+    // upstream catchment
+    this.quick = 3; this.wet = 0.35; this.pack = 0.5; this.dam = 0;
+    this.discharge = 7;
+    this.gust = 0; this.now = null;
+    this.demo = null;
+  }
+
+  add(type, t0, dur, power) {
+    const r = this.rng, def = SYS[type];
+    const s = {
+      id: this.nextId++, type, t0, dur, power: clamp(power, 0.15, 1),
+      dir: r.range(-0.6, 0.6) + (r.chance(0.8) ? 0 : Math.PI), // mostly from the west
+      eT: r.range(-1, 1), eP: r.range(-1, 1), cells: null, done: false,
+      alt: r.pick(ALIKE[type]), eA: r.next(), ghost: false, sly: !!def.sly || r.chance(0.12),
+    };
+    if (type === 'twister') s.side = r.range(-34, 34);
+    if (def.cells) {
+      const n = r.int(def.cells[0], def.cells[1]);
+      s.cells = [];
+      for (let i = 0; i < n; i++) s.cells.push({
+        side: i === 0 ? r.range(-10, 10) : r.range(-55, 55), lag: i === 0 ? 0 : r.range(-70, 70),
+        rad: r.range(42, 56) * (i ? 0.8 : 1), k: i ? 0.75 : 1,
+      });
+    }
+    this.systems.push(s);
+    return s;
+  }
+
+  ensure(t) {
+    const r = this.rng;
+    while (this.head < t + 6) {
+      const at = this.head + r.range(0.45, 1.5);
+      const season = seasonOf(at), year = yearOf(at);
+      const w = WEIGHTS[season];
+      let total = 0; for (const k in w) total += w[k];
+      let pick = r.next() * total, type = 'rain';
+      for (const k in w) { pick -= w[k]; if (pick <= 0) { type = k; break; } }
+      // Never two years without a real flood.
+      const lastBig = this.systems.filter(s => s.type === 'deluge').pop();
+      if (season !== 3 && season !== 1 && (!lastBig || at - lastBig.t0 > 15)) type = 'deluge';
+      let power = r.range(0.28, 0.78) + Math.min(0.32, year * 0.1);
+      if (type === 'deluge') power += 0.12;
+      if (year === 0 && ['squall', 'gale', 'twister', 'hail'].includes(type)) power = Math.min(power, 0.45); // the first year is hard enough
+      const yr = ((at % YEAR) + YEAR) % YEAR;
+      if (type === 'twister' && at < 9) type = 'thunder';
+      // the thaw: river ice breaks up, jams, and lets go all at once
+      if ((yr > 21.4 || yr < 1) && at > 12 && !this.systems.some(s => s.type === 'icejam')) type = 'icejam';
+      const span = SYS[type].dur, len = r.range(span[0], span[1]);
+      this.add(type, at, len, power);
+      // some storms the watchers see never come at all
+      if (r.chance(GHOSTS / (1 - GHOSTS))) { const g = r.pick(Object.keys(w).filter(k => BIG.includes(k) && !SYS[k].sly)); if (g) Object.assign(this.add(g, at + r.range(-0.6, 1.2), r.range(0.5, 0.9), r.range(0.3, 0.9)), { ghost: true, sly: false }); }
+      this.head = at + len;
+    }
+    // forget the distant past
+    while (this.systems.length && this.systems[0].t0 + this.systems[0].dur < t - 2) this.systems.shift();
+  }
+
+  /** How strongly a system is felt over the valley at time t, 0..1. */
+  static envelope(s, t, shift = 0) {
+    const u = (t - s.t0 - shift) / s.dur;
+    if (u <= 0 || u >= 1) return 0;
+    if (s.cells) { const g = (u - 0.52) / 0.2; return Math.exp(-g * g); }
+    return smooth(0, 0.22, u) * (1 - smooth(0.74, 1, u));
+  }
+
+  baseTemp(t) {
+    const yr = ((t % YEAR) + YEAR) % YEAR;
+    return 11 + 13 * Math.cos((yr - 8) / YEAR * Math.PI * 2);
+  }
+
+  /** Weather at the centre of the valley. `warp` lets forecasts bend timing and strength. */
+  sample(t, warp = null) {
+    const day = t - Math.floor(t);
+    const o = {
+      t, temp: this.baseTemp(t) + 4.5 * Math.sin((day - 0.36) * Math.PI * 2) + wobble(t * 0.45, this.seed) * 3,
+      wind: 9 + 7 * (wobble(t * 1.7, this.seed + 5) + 0.6), dir: wobble(t * 0.4, this.seed + 9) * 0.9,
+      cloud: clamp(0.28 + wobble(t * 1.3, this.seed + 13) * 0.38), rain: 0, snow: 0, hail: 0,
+      bolt: 0, fog: 0, dust: 0, glaze: 0, jam: 0, up: 0, storm: null, stormK: 0, pressure: 1018,
+    };
+    for (const s of this.systems) {
+      if (t < s.t0 - 1 || t > s.t0 + s.dur + 1) continue;
+      let shift = 0, scale = 1, type = s.type;
+      if (warp) { const w = warp(s); if (!w) continue; shift = w.shift; scale = w.scale; type = w.as; }
+      if (s.ghost && !warp) { // a storm that breaks up on the hills: the glass drops, the sky greys, and that is all
+        const g = Weather.envelope({ ...s, cells: null }, t); o.pressure -= g * 9; o.cloud = lerp(o.cloud, 0.7, g * 0.7); o.wind += g * 9; continue;
+      }
+      const p = clamp(s.power * scale, 0.05, 1), def = SYS[type];
+      const k = Weather.envelope(s, t, shift);
+      // the glass falls before the storm does
+      const lead = smooth(s.t0 + shift - 0.6, s.t0 + shift + s.dur * 0.4, t) * (1 - smooth(s.t0 + shift + s.dur * 0.6, s.t0 + shift + s.dur + 0.3, t));
+      if (!['heat', 'frost', 'icejam'].includes(type)) o.pressure -= lead * (8 + 24 * p); else o.pressure += lead * 9;
+      if (k <= 0) continue;
+      if (k * p > o.stormK) { o.stormK = k * p; o.storm = s; }
+      const near = smooth(0, 0.35, k);
+      o.cloud = lerp(o.cloud, def.cloud, near);
+      o.dir = lerp(o.dir, s.dir, near);
+      switch (type) {
+        case 'rain': o.rain += k * (0.14 + 0.36 * p); o.up += k * (0.12 + 0.34 * p); o.wind += k * (8 + 22 * p); o.temp -= 3 * k; break;
+        case 'deluge': o.rain += k * (0.34 + 0.46 * p); o.up += k * (0.3 + 0.72 * p); o.wind += k * (14 + 26 * p); o.temp -= 4 * k; if (p > 0.6) o.bolt += k * 0.12; break;
+        case 'thunder': o.rain += k * (0.45 + 0.5 * p); o.up += k * (0.2 + 0.4 * p); o.wind += k * (30 + 48 * p); o.bolt += k * (0.35 + 0.65 * p); o.temp -= 6 * k; if (p > 0.42) o.hail += k * k * p * 1.9; break;
+        case 'hail': o.rain += k * (0.4 + 0.4 * p); o.up += k * (0.15 + 0.35 * p); o.wind += k * (38 + 52 * p); o.bolt += k * (0.5 + 0.5 * p); o.temp -= 9 * k; o.hail += k * k * (1.2 + 4.2 * p); break;
+        case 'gale': o.wind += k * (44 + 56 * p); o.rain += k * 0.12; o.temp -= 2 * k; break;
+        case 'heat': o.temp += k * (6 + 6 * p); o.wind *= 1 - 0.4 * k; break;
+        case 'frost': o.temp -= k * (7 + 6 * p); o.wind *= 1 - 0.5 * k; break;
+        case 'snow': o.snow += k * (0.3 + 0.4 * p); o.wind += k * (4 + 14 * p); o.temp = Math.min(o.temp, -1) - k * 2; break;
+        case 'blizzard': o.snow += k * (0.6 + 0.4 * p); o.wind += k * (42 + 46 * p); o.temp = Math.min(o.temp, -3) - k * 5; break;
+        case 'squall': o.wind += k * (58 + 62 * p); o.rain += k * 0.65; o.up += k * 0.25; o.bolt += k * 0.3; o.temp -= 5 * k; break;
+        case 'twister': o.rain += k * (0.3 + 0.3 * p); o.up += k * 0.25; o.wind += k * (26 + 26 * p); o.bolt += k * (0.4 + 0.4 * p); o.hail += k * k * 1.4 * p; o.temp -= 5 * k; break;
+        case 'icestorm': o.temp = Math.min(o.temp, -0.6) - k * 1.2; o.rain += k * (0.3 + 0.3 * p); o.glaze += k * (0.45 + 0.55 * p); o.wind += k * (6 + 18 * p); break;
+        case 'dust': o.dust += k * (0.45 + 0.55 * p); o.wind += k * (34 + 40 * p); o.temp += k * 4; break;
+        case 'dry': o.bolt += k * (0.3 + 0.5 * p); o.wind += k * (16 + 26 * p); o.temp += k * 2; break;
+        case 'icejam': o.jam += k * (0.4 + 0.6 * p); break;
+        case 'fog': o.fog += k * (0.5 + 0.5 * p); o.wind *= 1 - 0.75 * k; break;
+      }
+    }
+    if (o.temp < 0.5 && o.rain > 0 && o.glaze < 0.05) { o.snow += o.rain * 0.8; o.rain = 0; o.up *= 0.15; }
+    o.rain = clamp(o.rain); o.snow = clamp(o.snow); o.up = clamp(o.up, 0, 1.1); o.dust = clamp(o.dust); o.glaze = clamp(o.glaze); o.jam = clamp(o.jam);
+    if (this.demo) Object.assign(o, this.demo);
+    return o;
+  }
+
+  /** Storm cells near the map: where the towers stand right now. */
+  cellsAt(t) {
+    const out = [];
+    for (const s of this.systems) {
+      if (!s.cells || s.ghost || t < s.t0 - 0.35 || t > s.t0 + s.dur + 0.3) continue;
+      const travel = (t - (s.t0 + s.dur * 0.52)) / s.dur * 330;
+      const cx = Math.cos(s.dir), cz = Math.sin(s.dir);
+      for (const c of s.cells) {
+        const a = travel - c.lag;
+        out.push({ x: 64 + cx * a - cz * c.side, z: 64 + cz * a + cx * c.side, rad: c.rad, k: c.k, p: s.power, sys: s, c });
+      }
+    }
+    return out;
+  }
+
+  /** A twister's foot, if one is on the ground: it wanders across the valley in its own time. */
+  twisterAt(t) {
+    for (const s of this.systems) {
+      if (s.type !== 'twister' || s.ghost) continue;
+      const u = ((t - s.t0) / s.dur - 0.3) / 0.45; if (u <= 0 || u >= 1) continue;
+      const a = lerp(-78, 78, u), side = s.side + 9 * wobble(u * 5, s.id * 3.7), cx = Math.cos(s.dir), cz = Math.sin(s.dir);
+      return { x: 64 + cx * a - cz * side, z: 64 + cz * a + cx * side, rad: 2.4 + 2.6 * s.power, k: smooth(0, 0.12, u) * (1 - smooth(0.88, 1, u)), p: s.power, sys: s };
+    }
+    return null;
+  }
+  /** Wind the twister adds at a spot, km/h. */
+  twistAt(x, z) {
+    const w = this.twister; if (!w) return 0;
+    const d = Math.hypot(x - w.x, z - w.z); if (d > w.rad * 6) return 0;
+    return (130 + 130 * w.p) * w.k * (d < w.rad ? 1 : Math.exp(-(d - w.rad) / w.rad * 1.1));
+  }
+
+  /** Rain rate 0..1 at a spot on the map. */
+  rainAt(x, z, now, cells) {
+    if (!now.rain) return 0;
+    if (!cells.length || !(now.storm && now.storm.cells)) return now.rain;
+    let r = now.rain * 0.15;
+    for (const c of cells) {
+      const d2 = ((x - c.x) ** 2 + (z - c.z) ** 2) / (c.rad * c.rad * 0.55);
+      if (d2 < 9) r += Math.exp(-d2) * c.k * (0.5 + 0.5 * c.p);
+    }
+    return Math.min(1, r);
+  }
+  hailAt(x, z, now, cells) {
+    if (now.hail < 0.05) return 0;
+    let r = 0;
+    for (const c of cells) {
+      const d2 = ((x - c.x) ** 2 + (z - c.z) ** 2) / (c.rad * c.rad * 0.34);
+      if (d2 < 9) r = Math.max(r, Math.exp(-d2) * c.k);
+    }
+    return this.demo ? now.hail : now.hail * Math.min(1, r * 1.25);
+  }
+
+  /** Rain far upstream fills the river: a fast store, soil that saturates, and a snowpack. */
+  static catchment(st, s, dt) {
+    const runoff = s.up * (0.42 + 0.58 * st.wet);
+    let melt = 0;
+    if (s.temp > 1 && st.pack > 0) { melt = Math.min(st.pack / dt, (s.temp - 1) * 0.022 + s.up * 0.25); st.pack -= melt * dt; }
+    st.pack = Math.min(2.2, st.pack + s.snow * dt * 1.4);
+    st.quick += (runoff * 235 + melt * 62) * dt - st.quick * dt / 0.36;
+    st.wet = clamp(st.wet + (s.up * 1.7 - 0.13 * (0.6 + Math.max(0, s.temp) / 20)) * dt);
+    st.discharge = 4 + 2.5 * st.wet + st.quick * (1 / 0.36) * 0.36;
+    // ice across the river holds it back, then goes all at once
+    if (s.jam > 0.15) { st.dam = (st.dam || 0) + (3 + 7 * s.jam) * dt; st.discharge *= 1 - 0.75 * smooth(0.1, 0.5, s.jam); }
+    else if (st.dam > 0.02) { const out = Math.min(st.dam / dt, st.dam / 0.11); st.dam -= out * dt; st.discharge += out; }
+    return st.discharge;
+  }
+
+  update(t, dtDays, realT) {
+    this.ensure(t);
+    const s = this.now = this.sample(t);
+    Weather.catchment(this, s, dtDays);
+    // gusts: a couple of octaves of noise, wilder as the wind rises
+    const g = 1 + (0.22 + s.wind * 0.0022) * (wobble(realT * 0.55, 3) * 0.7 + wobble(realT * 1.7, 5) * 0.5);
+    this.gust = s.wind * Math.max(0.3, g);
+    this.cells = this.cellsAt(t); this.twister = this.twisterAt(t);
+    return s;
+  }
+
+  /** How a forecaster of the given skill (0..3) sees a coming system. */
+  warp(now, skill) {
+    const err = ERR[skill];
+    return s => {
+      const lead = Math.max(0, s.t0 - now);
+      if (lead > HORIZON[skill] * (s.sly ? 0.1 + 0.05 * skill : 1)) return null;
+      const settled = 0.16 + 0.09 * skill;                    // by now a false alarm has shown itself
+      if (s.ghost && lead < settled) return null;
+      const e = Math.min(1, lead) * err + lead * err * 0.25, sure = clamp(0.97 - err * 0.25 - e * 1.1, 0.35, 0.97);
+      const as = lead > 0 && s.eA > sure ? s.alt : s.type;
+      return { shift: s.eT * e * 0.8, scale: 1 + s.eP * e * 1.3, lead, err: e, as, chance: lead <= 0 ? 1 : sure * (lead < settled ? 1 : 1 - GHOSTS) };
+    };
+  }
+
+  forecast(now, skill, days = 3, per = 12) {
+    const warp = this.warp(now, skill), out = [];
+    const st = { quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge };
+    for (let i = 0; i <= days * per; i++) {
+      const s = this.sample(now + i / per, warp);
+      Weather.catchment(st, s, 1 / per);
+      s.discharge = st.discharge;
+      out.push(s);
+    }
+    return out;
+  }
+
+  /** Named systems the watchers can see coming, soonest first. */
+  warnings(now, skill) {
+    const warp = this.warp(now, skill), out = [];
+    for (const s of this.systems) {
+      if (s.t0 + s.dur < now) continue;
+      const w = warp(s);
+      if (!w) continue;
+      out.push({ s, as: w.as, alt: w.as === s.type ? s.alt : s.type, chance: w.chance, eta: Math.max(0, s.t0 + w.shift - now), on: s.t0 <= now, p: clamp(s.power * w.scale, 0.1, 1), err: w.err, });
+    }
+    return out.sort((a, b) => a.eta - b.eta);
+  }
+
+  save() { return { seed: this.seed, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge }; }
+  static load(d) { const w = new Weather(d.seed); w.rng.s = d.rs; delete d.rs; Object.assign(w, d); return w; }
+}
+
+/** Plain-language severity numbers for one system, for warnings and reports. */
+export function severity(type, p) {
+  const o = { wind: 0, hail: 0, rain: 0, flood: 0, cold: 0 };
+  if (type === 'thunder') { o.wind = 45 + 48 * p; o.hail = p > 0.42 ? p * 1.9 : 0; o.rain = 0.6; }
+  if (type === 'hail') { o.wind = 52 + 52 * p; o.hail = 1.2 + 4.2 * p; o.rain = 0.5; }
+  if (type === 'gale') o.wind = 60 + 60 * p;
+  if (type === 'blizzard') { o.wind = 56 + 46 * p; o.cold = 1; }
+  if (type === 'deluge') { o.wind = 28 + 26 * p; o.rain = 1; o.flood = p; }
+  if (type === 'rain') o.rain = 0.4;
+  if (type === 'squall') { o.wind = 72 + 64 * p; o.rain = 0.6; }
+  if (type === 'twister') { o.wind = 150 + 130 * p; o.hail = 1.2 * p; o.rain = 0.5; }
+  if (type === 'icestorm') o.cold = 1;
+  if (type === 'dust') o.wind = 46 + 42 * p;
+  if (type === 'dry') o.wind = 28 + 28 * p;
+  if (type === 'icejam') o.flood = 0.4 + 0.6 * p;
+  if (type === 'frost') o.cold = 1;
+  if (type === 'snow') o.cold = 0.5;
+  return o;
+}

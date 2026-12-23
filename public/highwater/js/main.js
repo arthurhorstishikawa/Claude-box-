@@ -1,0 +1,187 @@
+// Highwater: boot, input, saving and the frame loop.
+import { Game } from './village.js';
+import { World } from './render.js';
+import { Fx } from './fx.js';
+import { Sound } from './audio.js';
+import { UI } from './ui.js';
+import { BUILD, BUILD_ORDER } from './defs.js';
+import { N, idx } from './terrain.js';
+import { clamp } from './util.js';
+import { icon } from './icons.js';
+import { risk, forecast } from './floodworker.js';
+
+const $ = s => document.querySelector(s), KEY = 'highwater.save.v1';
+
+class App {
+  constructor() {
+    this.sound = new Sound(); this.world = new World($('#view')); this.fx = new Fx(this.world); this.fx.audio = this.sound;
+    this.shots = this.world.portraits(BUILD_ORDER); this.ui = new UI(this); this.speed = 1; this.playing = false; this.time = 0; this.last = 0;
+    this.input(); addEventListener('resize', () => this.resize()); this.resize();
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.playing) this.save(); this.sound.ctx?.suspend?.().catch(() => {}); } else if (this.sound.ctx) this.sound.start(); });
+    addEventListener('pagehide', () => { if (this.playing) this.save(); });
+    this.worker = null;
+    try { this.worker = new Worker(new URL('./floodworker.js', import.meta.url), { type: 'module' }); this.worker.onmessage = e => this.fromWorker(e.data); this.worker.onerror = () => { const w = this.worker; this.worker = null; w?.terminate(); if (!this.game?.risk) this.askRisk(); if (this.job) this.sliceFlood(this.job); }; } catch { this.worker = null; }
+  }
+
+  resize() { this.world.resize(window.innerWidth, window.innerHeight); if (this.game && this.time) this.world.draw(); }
+
+  use(game) {
+    this.game = game; this.stage = null; this.world.overlay = null; this.replay = null; this.floodBusy = false; this.job = null;
+    this.world.attach(game); this.fx.attach(game); this.askRisk();
+  }
+  askRisk() { const seed = this.game.seed; if (this.worker) this.worker.postMessage({ type: 'risk', seed }); else setTimeout(() => { if (this.game.seed === seed && !this.game.risk) this.fromWorker({ type: 'risk', seed, ...risk(seed) }); }, 1200); }
+  fromWorker(m) {
+    if (m.type === 'risk' && m.seed === this.game.seed) { this.game.risk = m.map; this.stage = m.stage; }
+    if (m.type === 'forecast' && m.id === this.job?.id) { this.job = null; this.floodBusy = false; this.playFlood(m.frames, m.breaks); }
+  }
+
+  // ---------------------------------------------------------------- title and saves
+  title() {
+    this.playing = false; document.body.classList.add('titled'); $('#title').classList.remove('gone');
+    const saved = this.saved, b = $('#tbtn');
+    b.innerHTML = (saved ? '<button class="btn go" data-t="go">Continue</button><button class="btn" data-t="new">New valley</button>' : '<button class="btn go" data-t="new">Light the first fire</button>');
+    b.onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (!t) return; this.sound.start(); if (t === 'go') { try { this.use(Game.load(JSON.parse(JSON.stringify(this.saved)))); } catch (err) { console.error(err); this.use(new Game(this.seed())); } this.begin(); } else this.newGame(); };
+    // a storm to look at while you decide
+    this.game.weather.demo = { rain: 0.75, wind: 78, cloud: 0.96, hail: 0, bolt: 0.45, snow: 0, fog: 0, temp: 12, up: 0.5, dir: 0.4 };
+    Object.assign(this.world.rig, { tpitch: 0.27, tdist: 27, pitch: 0.27, dist: 27 });
+  }
+  toTitle() { this.ui.close(); this.saved = this.game.save(); this.title(); }
+  seed() { return 1 + Math.floor(Math.random() * 99999); }
+  newGame() {
+    const fresh = new Game(this.seed()); this.use(fresh); this.begin();
+    this.ui.card('<h2>Eight people, one river</h2><p>The river feeds your fields and one day it will come for your homes. Watch the sky strip at the top: storms show there first.</p><p>Drag to move, pinch to zoom, twist to turn. Start with a field.</p><div class="row"><button class="btn go" data-act="hide">Begin</button></div>');
+  }
+  begin() {
+    this.playing = true; this.game.weather.demo = null; this.game.weather.update(this.game.t, 1e-6, this.game.real); document.body.classList.remove('titled'); $('#title').classList.add('gone');
+    this.ui.attach(this.game); this.ui.bell(); this.setSpeed(1); const r = this.world.rig; r.tlift = 0; r.tpitch = 0.62; r.tdist = 36; r.tyaw = 0.55;
+  }
+  save() {
+    if (this.game.over) { this.saved = null; try { localStorage.removeItem(KEY); } catch {} this.cloud(null); return; }
+    const d = this.game.save(); d.at = Date.now(); this.saved = d; const s = JSON.stringify(d); try { localStorage.setItem(KEY, s); } catch {} this.cloud(s);
+  }
+  /** Keep a copy with the artifact, so a village survives a new phone. Quietly optional. */
+  cloud(s) {
+    if (!this.doc || this.cloudBusy) return; const now = Date.now(); if (s && now - (this.cloudAt || 0) < 40000) return; this.cloudAt = now; this.cloudBusy = true;
+    Promise.resolve(s ? this.doc.set({ save: s, at: now }) : this.doc.delete()).catch(() => {}).finally(() => { this.cloudBusy = false; });
+  }
+  async findCloud() {
+    try {
+      if (!window.claude?.use) return; const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return;
+      const doc = db.doc(`data/users/${id}/highwater`), snap = await doc.get(); const v = snap.exists ? snap.data() : null;
+      if (v?.save && (!this.saved || v.at > (this.saved.at || 0) + 5000)) { this.saved = JSON.parse(v.save); if (!this.playing) this.title(); }
+      this.doc = doc;
+    } catch (e) { console.warn('No cloud save', e); }
+  }
+
+  setSpeed(v) { this.speed = v; document.querySelectorAll('#speed button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v)); }
+  ring() { if (!this.playing || this.game.over) return; this.game.ring(); this.game.autoRang = false; if (!this.game.bell) this.sound.play('good'); }
+  goTo(x, z) { const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.5); r.tx = x; r.tz = z; r.tdist = Math.min(r.tdist, 30); }
+  /** Turn the eye to the coming storm. */
+  look(s) { const r = this.world.rig, g = this.game, h = g.terrain.home; const T = g.weather.twister; if (T) { r.tyaw = Math.atan2(h.x - T.x, h.z - T.z); r.tpitch = 0.24; r.tdist = 46; r.tlift = 14; r.tx = h.x; r.tz = h.z; return; } if (s) { let a = Math.PI / 2 - s.dir; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.2; r.tdist = 44; r.tlift = 19; r.tx = h.x; r.tz = h.z; } else { r.tx = g.terrain.riverX(h.z) - 6; r.tz = h.z; r.tpitch = 0.45; r.tdist = 38; r.tlift = 0; } }
+  select(o) { this.sel = o; }
+
+  // ---------------------------------------------------------------- placing
+  startPlace(k) {
+    const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.6); const h = this.world.pick(window.innerWidth / 2, window.innerHeight * 0.45); this.mode = { kind: 'place', what: k, x: h ? h.x : r.tx, z: h ? h.z : r.tz, rot: 0 };
+    if (k === 'bridge') { const c = this.game.terrain.crossing; this.mode.x = c.x; this.mode.z = c.z; this.goTo(c.x, c.z); }
+    else { // begin somewhere sensible
+      let best = null, bd = 1e9; for (let b = -22; b <= 22; b++) for (let a = -22; a <= 22; a++) { const d = a * a + b * b; if (d < bd && this.game.canPlace(k, this.mode.x + a, this.mode.z + b, 0).ok) { bd = d; best = [this.mode.x + a, this.mode.z + b]; } } if (best) { [this.mode.x, this.mode.z] = best; r.tx = best[0]; r.tz = best[1]; }
+    }
+    this.moveGhost();
+  }
+  moveGhost() {
+    const m = this.mode, g = this.game, f = g.canPlace(m.what, m.x, m.z, m.rot); m.f = f; this.world.ghost(m.what, f, m.rot, f.ok); const d = BUILD[m.what], risk = f.ok ? g.floodRisk(f) : null; let note = f.why;
+    if (f.ok) { const s = g.shelterAt(f.x + f.w / 2, f.z + f.d / 2); if (m.what === 'field') { let q = 0; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) q += g.terrain.fert[idx(x, z)] / (f.w * f.d); note = `<b>${q > 0.95 ? 'Rich soil.' : q > 0.75 ? 'Fair soil.' : 'Thin soil.'}</b> `; } else note = s > 0.12 ? `<b>Sheltered by trees.</b> ` : ''; note += risk === null ? '' : risk > 0.9 ? 'Floods in most wet years.' : risk > 0.6 ? 'A big flood would reach here.' : risk > 0.3 ? 'Only a great flood reaches here.' : 'Above every flood we remember.'; }
+    this.ui.tool(`<p class="${f.ok ? '' : 'no'}"><b>${d.name}.</b> ${note}</p><div class="row"><button class="btn" id="tx" aria-label="Cancel">${icon('x')}</button><button class="btn" id="tr" aria-label="Turn" ${m.what === 'bridge' ? 'disabled' : ''}>${icon('turn')}</button><button class="btn go grow" id="tok" ${f.ok ? '' : 'disabled'}>${icon('ok')}Build here</button></div>`);
+    $('#tx').onclick = () => { this.endMode(); this.sound.play('tap'); }; $('#tr').onclick = () => { m.rot = (m.rot + 1) % 2; this.moveGhost(); this.sound.play('tap'); }; $('#tok').onclick = () => { const b = g.place(m.what, m.x, m.z, m.rot); if (b) { this.sound.play('place'); this.endMode(); } else this.sound.play('no'); };
+  }
+  startDig() { this.ui.close(); this.mode = { kind: 'dig', what: 'levee' }; const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.85); this.drawDig(); }
+  drawDig() {
+    const m = this.mode, g = this.game, T = { levee: ['Levee', 'Drag to raise a bank. Paint again to go higher.'], ditch: ['Ditch', 'Drag to dig. Water follows it, and you get earth for levees.'], clear: ['Level', 'Drag to put the ground back as it was.'] };
+    this.ui.tool(`<div class="row">${Object.keys(T).map(k => `<button class="btn grow" data-w="${k}" aria-pressed="${m.what === k}">${T[k][0]}</button>`).join('')}</div><p>${T[m.what][1]} Use two fingers to move the view.</p><div class="row"><p class="grow"><b id="earth"></b></p><button class="btn go" id="tdone">Done</button></div>`);
+    $('#tool').onclick = e => { const w = e.target.closest('[data-w]')?.dataset.w; if (w) { m.what = w; this.sound.play('tap'); this.drawDig(); } }; $('#tdone').onclick = () => this.endMode(); this.earthNote();
+  }
+  earthNote() { const e = $('#earth'), g = this.game; if (e) e.textContent = `Earth ${g.earth}${g.works.length ? `, ${g.works.length} to dig` : ''}`; }
+  paint(px, py) {
+    const h = this.world.pick(px, py), m = this.mode; if (!h) return; const x = Math.floor(h.x), z = Math.floor(h.z), a = m.last || [x, z], n = Math.max(Math.abs(x - a[0]), Math.abs(z - a[1]), 1);
+    for (let k = 0; k <= n; k++) { const cx = Math.round(a[0] + (x - a[0]) * k / n), cz = Math.round(a[1] + (z - a[1]) * k / n), key = cz * N + cx; if (m.done.has(key)) continue; m.done.add(key); const r = this.game.earthwork(cx, cz, m.what); if (r === 'ok') this.sound.play('tap'); if (r === 'earth' && !m.told) { m.told = true; this.ui.toast('Out of earth. Dig a ditch to get more.', 'warn'); this.sound.play('no'); } if (r === 'deep' && !m.told) { m.told = true; this.ui.toast('Too deep to bank up here', 'warn'); } }
+    m.last = [x, z]; this.earthNote();
+  }
+  endMode() { this.mode = null; this.world.ghost(null); $('#tool').onclick = null; this.ui.tool(''); }
+
+  // ---------------------------------------------------------------- flood reading
+  readFlood() {
+    if (this.floodBusy) return; const g = this.game, w = g.water, fc = g.weather.forecast(g.t, g.skill, 2, 6);
+    const d = { secs: 2 * 55 * 8, q: fc.map(s => s.discharge), rain: fc.map(s => s.rain), inCells: w.inCells, leveeCells: w.leveeCells.slice() }; for (const k of ['bed', 'h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) d[k] = w[k].slice();
+    this.floodBusy = true; this.job = { id: Math.random(), data: d }; if (this.worker) this.worker.postMessage({ type: 'forecast', id: this.job.id, data: d }); else this.sliceFlood(this.job); this.ui.toast('The elders study the river', 'info');
+  }
+  sliceFlood(job) { const it = forecast(job.data); this.slice = () => { const t = performance.now(); let s; do s = it.next(); while (!s.done && performance.now() - t < 7); if (s.done) { this.slice = null; this.fromWorker({ type: 'forecast', id: job.id, ...s.value }); } }; }
+  playFlood(frames, breaks) {
+    const g = this.game, base = frames[0]; let wet = 0; const hit = new Set();
+    for (const f of frames) for (let i = 0; i < N * N; i++) if (f[i] > 0.15 && g.occ[i]) { const b = g.byId(g.occ[i]); if (b && b.kind !== 'bridge' && !(b.stilts && f[i] < 1.2)) hit.add(b); }
+    this.replay = { frames, t: 0, k: -1 }; this.ui.close(); const r = this.world.rig; r.tlift = 0; r.tdist = 62; r.tpitch = 0.95; r.tx = (g.terrain.home.x + g.terrain.riverX(g.terrain.home.z)) / 2; r.tz = g.terrain.home.z;
+    const names = {}; for (const b of hit) names[BUILD[b.kind].name] = (names[BUILD[b.kind].name] || 0) + 1;
+    this.ui.card(`<h2>${hit.size ? 'Water will reach us' : 'We should stay dry'}</h2><p>${hit.size ? 'In the next two days the river looks set to reach: ' + Object.entries(names).map(([k, n]) => `${n > 1 ? n + ' ' : ''}${k.toLowerCase()}${n > 1 ? 's' : ''}`).join(', ') + '.' : 'Nothing you have built is in the way of the water over the next two days.'}${breaks ? ' A levee may give way.' : ''}</p><div class="row"><button class="btn go" data-act="hide">I see it</button></div>`);
+  }
+  overlayTick(dt) {
+    const w = this.world, U = w.U.uOverlay; let on = 0;
+    if (this.replay) { const p = this.replay; p.t += dt; const k = Math.min(p.frames.length - 1, Math.floor(p.t / 0.8)); if (k !== p.k) { p.k = k; const f = p.frames[k], o = w.overlay = new Float32Array(N * N); for (let i = 0; i < o.length; i++) o[i] = f[i] > 0.06 ? clamp(0.25 + f[i] * 0.55) : 0; } on = 1; if (p.t > p.frames.length * 0.8 + 5) this.replay = null; }
+    else if (this.mode && this.game.risk) { w.overlay = this.game.risk; on = 0.8; }
+    U.value += (on - U.value) * Math.min(1, dt * 5); if (U.value < 0.01 && !on) { U.value = 0; w.overlay = null; }
+  }
+
+  // ---------------------------------------------------------------- touch, mouse, keys
+  input() {
+    const c = $('#view'), P = new Map(); let moved = 0, start = null, two = null, dragGhost = false;
+    const pan = (dx, dy) => { const r = this.world.rig; if (r.tlift) { r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.5); } const k = r.dist / this.world.h * (2 * Math.tan(this.world.cam.fov * Math.PI / 360)), s = Math.sin(r.yaw), q = Math.cos(r.yaw), f = 1 / Math.max(0.35, Math.sin(r.pitch)); r.tx -= (dx * q + dy * f * s) * k; r.tz -= (-dx * s + dy * f * q) * k; };
+    c.addEventListener('pointerdown', e => {
+      if (!this.playing) return; try { c.setPointerCapture(e.pointerId); } catch {} P.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button }); this.sound.start();
+      if (P.size === 1) { moved = 0; start = { x: e.clientX, y: e.clientY, t: performance.now() }; const m = this.mode; dragGhost = false; if (m?.kind === 'place' && e.button === 0) { const s = this.world.screen(m.f.x + m.f.w / 2, this.game.ground(m.x, m.z) + 0.6, m.f.z + m.f.d / 2); dragGhost = Math.hypot(s.x - e.clientX, s.y - e.clientY) < 64; } if (m?.kind === 'dig') { m.done = new Set(); m.last = null; m.told = false; } }
+      if (P.size === 2) { const [a, b] = [...P.values()]; two = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; moved = 99; }
+    });
+    c.addEventListener('pointermove', e => {
+      const p = P.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; const r = this.world.rig, m = this.mode;
+      if (P.size === 2 && two) { const [a, b] = [...P.values()], d = Math.hypot(a.x - b.x, a.y - b.y), an = Math.atan2(b.y - a.y, b.x - a.x), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; r.tdist *= two.d / Math.max(20, d); let da = an - two.a; if (da > 3.14) da -= 6.283; if (da < -3.14) da += 6.283; r.tyaw += da; if (m?.kind === 'dig') pan(x - two.x, y - two.y); else { pan(x - two.x, 0); r.tpitch += (y - two.y) * 0.005; } two = { d, a: an, x, y }; return; }
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (p.b === 2 || p.b === 1) { r.tyaw -= dx * 0.006; r.tpitch += dy * 0.005; return; }
+      if (P.size !== 1 || moved < 7) return; if (m?.kind === 'dig') { this.paint(e.clientX, e.clientY); return; }
+      if (dragGhost) { const h = this.world.pick(e.clientX, e.clientY - (e.pointerType === 'touch' ? 34 : 0)); if (h && (Math.round(h.x) !== Math.round(m.x) || Math.round(h.z) !== Math.round(m.z))) { m.x = h.x; m.z = h.z; this.moveGhost(); } return; }
+      pan(dx, dy);
+    });
+    const up = e => { const p = P.get(e.pointerId); if (!p) return; P.delete(e.pointerId); if (P.size < 2) two = null; if (P.size === 0 && moved < 9 && e.type === 'pointerup' && p.b === 0) this.tap(e.clientX, e.clientY); };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('contextmenu', e => e.preventDefault());
+    c.addEventListener('wheel', e => { e.preventDefault(); if (this.playing) this.world.rig.tlift = 0, this.world.rig.tdist *= Math.exp(clamp(e.deltaY, -120, 120) * 0.0016); }, { passive: false });
+    document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('dblclick', e => e.preventDefault());
+    this.keys = new Set(); addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => this.keys.clear());
+    addEventListener('keydown', e => { if (!this.playing || e.ctrlKey || e.metaKey) return; const k = e.key.toLowerCase(); this.keys.add(k); if (k === 'escape') { if (this.mode) this.endMode(); else this.ui.close(); } if (e.target.closest?.('button')) return; if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : 1); } if (k === 'b') this.ring(); if (k === 'r' && this.mode?.kind === 'place') { this.mode.rot ^= 1; this.moveGhost(); } if (k === 'enter' && this.mode?.kind === 'place') $('#tok')?.click(); });
+  }
+  tap(x, y) {
+    const h = this.world.pick(x, y), m = this.mode, g = this.game; if (m?.kind === 'dig') { this.paint(x, y); return; } if (!h) return; if (m?.kind === 'place') { m.x = h.x; m.z = h.z; this.moveGhost(); return; }
+    let who = null, wd = 26; for (const p of g.people) if (!p.inside) { const s = this.world.screen(p.x, p.y + 0.5, p.z), d = Math.hypot(s.x - x, s.y - y); if (d < wd) { wd = d; who = p; } }
+    let what = null, bd = 1e9; for (const b of g.buildings) { const c = g.center(b), s = this.world.screen(c.x, b.y + 0.9, c.z), e = this.world.screen(b.x + b.w, b.y + 0.9, b.z + b.d), r = Math.max(24, Math.hypot(e.x - s.x, e.y - s.y)), d = Math.hypot(s.x - x, s.y - y); if (d < r && d < bd) { bd = d; what = b; } }
+    const o = g.occ[idx(clamp(h.x | 0, 0, N - 1), clamp(h.z | 0, 0, N - 1))]; if (o) what = g.byId(o) || what;
+    if (who && (!what || what.kind === 'field' || wd < 14)) { this.sel = who; this.ui.show('person', who); this.sel = who; this.sound.play('tap'); } else if (what) { this.ui.sure = 0; this.ui.show('building', what); this.sound.play('tap'); } else this.ui.close();
+  }
+
+  // ---------------------------------------------------------------- frame
+  frame(t) {
+    requestAnimationFrame(q => this.frame(q)); const raw = this.last ? (t - this.last) / 1000 : 0.016; this.last = t; const dt = clamp(raw, 0.001, 0.1); this.time += dt; const g = this.game; if (!g) return;
+    let gdt = this.playing ? dt * this.speed : dt; if (this.playing) for (const k of this.keys) { const r = this.world.rig, v = r.dist * dt * 0.9, s = Math.sin(r.yaw), c = Math.cos(r.yaw), f = { w: [-s, -c], arrowup: [-s, -c], s: [s, c], arrowdown: [s, c], a: [-c, s], arrowleft: [-c, s], d: [c, -s], arrowright: [c, -s] }[k]; if (f) { r.tx += f[0] * v; r.tz += f[1] * v; } if (k === 'q') r.tyaw -= dt * 1.4; if (k === 'e') r.tyaw += dt * 1.4; }
+    if (!this.playing) { this.world.rig.tyaw += dt * 0.045; const f = g.t; g.t = 1.62; g.water.inflow = 12; g.real += dt; const now = g.weather.update(1.62, 0, g.real); g.weather.discharge = 12; g.bmap = new Map(g.buildings.map(b => [b.id, b])); g.water.advance(dt * 8, 6); if (Math.random() < dt * 0.42) { const a = Math.random() * 6.28, d = 24 + Math.random() * 34, x = clamp(64 + Math.cos(a) * d, 3, 124), z = clamp(64 + Math.sin(a) * d, 3, 124); this.fx.bolt({ x, z, y: g.ground(x, z) }); } g.t = f; }
+    else if (this.speed > 0) { const n = Math.max(1, Math.ceil(gdt / 0.06)); for (let i = 0; i < n; i++) g.update(gdt / n); } else g.weather.cells = g.weather.cellsAt(g.t);
+    if (this.slice) this.slice(); this.overlayTick(dt); this.world.update(dt, gdt, this.time); this.fx.update(dt, gdt, this.time); this.world.adapt(raw * 1000); this.world.draw();
+    const W = g.weather, r = this.world.rig; this.sound.update(dt, { rain: this.fx.localRain || 0, hail: this.fx.localHail || 0, gust: W.gust + W.twistAt(r.x, r.z) * 0.7 + (W.twister ? 40 * clamp(1 - Math.hypot(W.twister.x - r.x, W.twister.z - r.z) / 90) : 0), q: W.discharge, nearRiver: clamp(1.3 - Math.abs(r.x - g.terrain.riverX(r.z)) / 50) * clamp(1.4 - r.dist / 80), night: g.isNight, temp: W.now.temp });
+    const sel = this.sel, ring = this.world.ring; ring.visible = !!(sel && g.people.includes(sel) && !sel.inside && this.ui.open === 'person'); if (ring.visible) { ring.position.set(sel.x, sel.y + 0.05, sel.z); this.world.rig.tx = sel.x; this.world.rig.tz = sel.z; }
+    if (this.playing) { this.uiT = (this.uiT || 0) - dt; if (this.uiT <= 0) { this.uiT = 0.25; this.ui.tick(); if (this.mode?.kind === 'dig') this.earthNote(); if (this.mode?.kind === 'place' && !BUILD[this.mode.what]) this.endMode(); } this.saveT = (this.saveT || 0) + dt; if (this.saveT > 25) { this.saveT = 0; this.save(); } }
+  }
+}
+
+function boot(data) {
+  const app = window.highwater = new App();
+  try { const s = localStorage.getItem(KEY); if (s) app.saved = JSON.parse(s); } catch {}
+  if (data?.save) app.saved = data.save;
+  app.use(new Game(app.saved?.seed || 7)); app.title(); requestAnimationFrame(t => app.frame(t)); app.findCloud();
+  window.claude?.hot?.snapshot?.(() => (app.playing && !app.game.over ? { save: app.game.save() } : {}));
+}
+const start = d => { try { boot(d); } catch (e) { console.error(e); const l = $('#load'); if (l) l.textContent = 'This browser could not start the 3D view. Try an up-to-date browser with WebGL 2.'; } };
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});

@@ -128,6 +128,21 @@ civilization industrialize — and watch the climate respond.
   raise it again when there is headroom. Light metering for the eye reads back the frame
   without stalling the GPU.
 
+## Highwater
+
+`public/highwater/` holds a separate mobile game, served at `/highwater/`: lead a tribe through
+storms and floods, trade with three neighbouring villages and grow without limit. It is plain
+JavaScript with a vendored three.js, so it needs no build step.
+
+- **Flooding** is a shallow-water solver (local-inertia, 128 x 128 cells) with exact mass
+  conservation, soil that soaks and saturates, silt, scouring levees and an upstream catchment
+  (`js/water.js`, `js/weather.js`).
+- **Weather** includes hail, squalls, twisters, ice storms, dust storms, dry lightning and
+  river ice jams. Forecasts carry honest odds: storms can arrive early, change kind or never come.
+- **Buildings** have a roof, walls and footings that fail separately.
+
+Tests: `npx vitest run tests/highwater.test.ts`.
+
 ## Scenarios
 
 The Solar System today, Earth & Moon, TRAPPIST-1, a Proxima b eyeball world, twin suns,

@@ -1,0 +1,251 @@
+// Heads-up display, sheets and cards. Phone first, thumbs first.
+import { BUILD, BUILD_ORDER, FOLK, LORE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, resist, rooms } from './defs.js';
+import { BELL, BIG, HORIZON, SEASON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf } from './weather.js';
+import { N, idx } from './terrain.js';
+import { clamp, lerp } from './util.js';
+import { icon, iconImage } from './icons.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hours = d => { const h = d * 24; return h < 1 ? 'any moment' : h < 30 ? `in ${Math.round(h)} h` : `in ${(d).toFixed(1)} days`; };
+const odds = c => Math.max(1, Math.min(9, Math.round(c * 10)));
+/** An honest arrival time: a window, not a moment. */
+const when = u => { const a = Math.max(0, u.eta - u.err * 0.7), b = u.eta + u.err * 0.7; return b - a < 0.12 ? hours(u.eta) : `${Math.max(1, Math.round(a * 24))} to ${Math.round(b * 24)} h`; };
+const cost = (c, have) => `<span class="cost">${Object.keys(c).length ? Object.entries(c).map(([k, v]) => `<span class="${have && have[k] < v ? 'no' : ''}">${icon(k)}${v}</span>`).join('') : 'Free'}</span>`;
+const meter = (v, c) => `<div class="meter"><i style="width:${Math.round(clamp(v) * 100)}%${c ? `;background:${c}` : ''}"></i></div>`;
+
+export class UI {
+  constructor(app) {
+    this.app = app; this.open = null; this.speed = 1; this.toasts = [];
+    $('#sclose').innerHTML = icon('x'); $('#sclose').onclick = () => this.close();
+    $('#speed').innerHTML = [[0, 'pause', 'Pause'], [1, 'play', 'Normal speed'], [3, 'fast', 'Triple speed']].map(([v, i, n]) => `<button data-v="${v}" aria-label="${n}">${icon(i)}</button>`).join('');
+    $('#speed').onclick = e => { const b = e.target.closest('button'); if (b) { app.setSpeed(+b.dataset.v); app.sound.play('tap'); } };
+    $('#bell').onclick = () => app.ring();
+    $('#bar').innerHTML = [['build', 'Build'], ['dig', 'Earthworks'], ['people', 'Tribe'], ['trade', 'Trade'], ['lore', 'Lore']].map(([k, n]) => `<button data-k="${k}">${icon(k)}<span>${n}</span></button>`).join('');
+    $('#bar').onclick = e => { const b = e.target.closest('button'); if (!b) return; app.sound.play('tap'); const k = b.dataset.k; if (k === 'dig') app.startDig(); else this.show(k); };
+    $('#sky').onclick = () => { app.sound.play('tap'); this.show('sky'); };
+    $('#goal').onclick = () => { const g = app.game.goalAt(app.game.goal); if (g) this.toast(g.hint, 'info'); };
+    $('#res').onclick = () => this.show('people');
+    $('#sbody').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) this.act(b.dataset.act, b.dataset); });
+    $('#card').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act, b.dataset); });
+    this.res = $('#res'); this.fcT = 0;
+  }
+
+  get g() { return this.app.game; }
+
+  attach(g) {
+    this.close(); this.hideCard(); $('#toasts').innerHTML = ''; this.warnedFor = null;
+    g.on((t, d) => {
+      const s = this.app.sound;
+      if (t === 'say') this.toast(d.text, d.tone, d.at);
+      if (t === 'say' && d.tone === 'bad') s.play('bad');
+      if (t === 'wrecked') s.play('crash'); if (t === 'goal') { s.play('good'); this.toast(`Done: ${d.g.text}. +2 lore`, 'good'); }
+      if (t === 'era') { s.play('era'); this.card(`<h2>${{ Hamlet: 'The camp is a hamlet', Village: 'A village stands here', 'River town': 'A river town' }[d.name] || `${d.name}`}</h2><p>${{ Hamlet: 'Smoke from many roofs. You can now build longhouses and a healer, add floors to homes and workshops, and send a second caravan.', Village: 'Folk along the valley speak of you. Traders bring bigger loads.', 'River town': 'You have beaten the river, the hail and the wind, and there is no end to how far you can grow. When land runs short, build upward.' }[d.name] || `${g.pop} people now live behind your banks. Another caravan can take the road, and more wanderers will come.`}</p><div class="row"><button class="btn go" data-act="hide">Carry on</button></div>`); }
+      if (t === 'report') this.report(d);
+      if (t === 'request') this.request(d);
+      if (t === 'over') this.over();
+      if (t === 'bell') { if (d.on) s.bell(); this.bell(); }
+    });
+    this.tick(true);
+  }
+
+  // ---------------------------------------------------------------- always-on
+  tick(force) {
+    const g = this.g, now = g.weather.now, cap = g.capacity;
+    const chip = (k, v, sub, low, label) => `<button aria-label="${label}" class="${low ? 'low' : ''}">${icon(k)}<span>${v}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
+    const html = RES.map(k => chip(k, Math.floor(g.res[k]), '', k === 'food' ? g.res.food < g.pop * 1.5 : k === 'wood' && now.temp < 5 && g.res.wood < 6, RES_NAME[k])).join('') + chip('people', g.pop, `/${g.housing}`, g.pop > g.housing, 'People and homes') + chip('spirit', Math.round(g.spirit * 100), '', g.spirit < 0.3, 'Spirit');
+    if (html !== this._res) { this._res = html; this.res.innerHTML = html; }
+    const cond = this.condition(now), nh = `${icon(cond[0])}<b>${Math.round(now.temp)}°</b><span>${Math.round(g.weather.gust / 5) * 5} km/h</span>`;
+    if (nh !== this._now) { this._now = nh; $('#now').innerHTML = nh; $('#sky').setAttribute('aria-label', `${cond[1]}, ${Math.round(now.temp)} degrees. Open the weather almanac`); }
+    this.fcT -= 1; if (this.fcT <= 0 || force) { this.fcT = 4; this.fc = g.weather.forecast(g.t, g.skill, 3, 12); this.drawStrip(); }
+    this.drawGauge(); this.alert();
+    const goal = g.goalAt(g.goal), gh = goal ? `<b>${esc(goal.text)}</b><span>${eraName(g.era)}, ${SEASONS[seasonOf(g.t)].toLowerCase()} of year ${yearOf(g.t) + 1}</span>` : `<b>${eraName(g.era)}</b><span>${SEASONS[seasonOf(g.t)]}, year ${yearOf(g.t) + 1}</span>`;
+    if (gh !== this._goal) { this._goal = gh; $('#goal').innerHTML = gh; }
+    const n = Object.keys(LORE).filter(k => !g.known[k] && LORE[k].cost <= g.lore).length; const lb = $('#bar [data-k=lore]'); lb.querySelector('i')?.remove(); if (n) lb.insertAdjacentHTML('beforeend', `<i>${n}</i>`);
+    if (this.open && this.live.includes(this.open)) this.render(true);
+  }
+  live = ['sky', 'building'];
+
+  condition(n) {
+    if (this.g.weather.twister) return ['twister', 'Twister on the ground']; if (n.hail > 0.6) return ['hail', 'Hail']; if (n.glaze > 0.2) return ['icestorm', 'Freezing rain']; if (n.dust > 0.25) return ['dust', 'Dust storm']; if (n.jam > 0.3) return ['icejam', 'Ice jam upstream']; if (n.bolt > 0.2 && n.rain < 0.1) return ['dry', 'Dry lightning']; if (n.bolt > 0.2) return ['thunder', 'Thunderstorm']; if (n.snow > 0.6 && n.wind > 45) return ['blizzard', 'Blizzard']; if (n.snow > 0.05) return ['snow', 'Snow'];
+    if (n.rain > 0.5) return ['deluge', 'Heavy rain']; if (n.rain > 0.04) return ['rain', 'Rain']; if (n.wind > 55) return ['gale', 'Gale']; if (n.fog > 0.3) return ['fog', 'Fog']; if (n.temp > 30) return ['heat', 'Heat']; if (n.temp < -6) return ['frost', 'Bitter cold'];
+    if (n.cloud > 0.62) return ['cloud', 'Overcast']; return this.g.isNight ? ['moon', 'Clear night'] : ['sun', 'Fair'];
+  }
+
+  canvas(c) { const r = Math.min(window.devicePixelRatio || 1, 2), w = c.clientWidth, h = c.clientHeight; if (!w) return null; if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); } const x = c.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h); return [x, w, h]; }
+
+  /** Three days of sky: light and dark, cloud, rain, wind and the storms the watchers can see. */
+  drawStrip() { const q = this.canvas($('#strip')); if (q) this.paintSky(q[0], q[1], q[2], 0, q[2], true); }
+
+  paintSky(x, w, h, top, bh, small) {
+    const g = this.g, f = this.fc, n = f.length, X = i => i / (n - 1) * w;
+    for (let i = 0; i < n - 1; i++) {
+      const s = f[i], d = s.t - Math.floor(s.t), day = clamp(1 - Math.abs(d - 0.53) / 0.36) ** 0.5, c = s.cloud;
+      const mix = (a, b, k) => a.map((v, j) => Math.round(lerp(v, b[j], k))); let col = mix([18, 38, 58], [92, 160, 198], day); col = mix(col, mix([28, 40, 48], [112, 130, 138], day), c * 0.85); if (s.rain > 0.3 || s.snow > 0.3 || s.hail > 0.3) col = mix(col, [44, 60, 70], 0.55);
+      x.fillStyle = `rgb(${col})`; x.fillRect(X(i), top, w / (n - 1) + 1, bh);
+    }
+    const base = top + bh;
+    for (let i = 0; i < n - 1; i++) { const s = f[i], r = Math.max(s.rain, s.snow); if (r > 0.02) { x.fillStyle = s.snow > s.rain ? '#f2f7fb' : '#8fd3e8'; x.fillRect(X(i) + 0.5, base - r * bh * 0.55, w / (n - 1) - 1, r * bh * 0.55); } }
+    x.beginPath(); for (let i = 0; i < n; i++) x.lineTo(X(i), base - clamp(f[i].wind / 130) * bh * 0.92); x.strokeStyle = '#f3efe2'; x.lineWidth = small ? 1.5 : 2; x.stroke();
+    const size = small ? 20 : 26;
+    for (const u of g.weather.warnings(g.t, g.skill)) {
+      const at = (u.eta + (u.on ? 0 : u.s.dur / 2)) / 3 * w; if (at > w - 6) continue; const blur = u.on ? 0 : u.err * 0.8 / 3 * w;
+      if (blur > 3) { const gr = x.createLinearGradient(at - blur, 0, at + blur, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,.3)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(at - blur, top, blur * 2, bh); }
+      const known = g.skill > 0 || u.eta < 0.2, im = iconImage(known ? u.as : 'cloud', '#ffffff'); x.globalAlpha = 0.35 + 0.65 * u.chance; if (im) x.drawImage(im, clamp(at - size / 2, 1, w - size - 1), top + 3, size, size); x.globalAlpha = 1;
+    }
+    // what lies beyond the watchers' sight
+    const seen = HORIZON[g.skill] / 3; if (seen < 1) { x.fillStyle = 'rgba(14,33,31,.62)'; x.fillRect(seen * w, top, w, bh); x.fillStyle = '#b9cbc3'; x.font = `${small ? 12 : 13}px "Atkinson Hyperlegible", sans-serif`; x.textAlign = 'center'; if (w * (1 - seen) > 60) x.fillText(small ? 'unseen' : 'beyond sight', w * (1 + seen) / 2, top + bh / 2 + 4); }
+    x.fillStyle = 'rgba(243,239,226,.75)'; for (let d = Math.ceil(g.t); d < g.t + 3; d++) x.fillRect((d - g.t) / 3 * w, top, 1, bh);
+  }
+
+  stage(q) {
+    const s = this.app.stage; if (!s) return -1.15 + 1.5 * Math.pow(clamp((q - 5) / 75), 0.55);
+    for (let i = 1; i < s.length; i++) if (q <= s[i][0] || i === s.length - 1) return lerp(s[i - 1][1], s[i][1], (q - s[i - 1][0]) / (s[i][0] - s[i - 1][0]));
+  }
+  drawGauge() {
+    const c = this.canvas($('#gauge')); if (!c) return; const [x, w, h] = c, g = this.g, st = this.stage(g.weather.discharge), Y = v => h * (0.36 - v * 0.36);
+    x.fillStyle = '#0e2422'; x.fillRect(0, 0, w, h); x.fillStyle = '#6b4c37'; x.beginPath(); x.moveTo(0, h); x.lineTo(0, Y(0)); x.lineTo(9, Y(0)); x.lineTo(14, Y(-1.4)); x.lineTo(w - 14, Y(-1.4)); x.lineTo(w - 9, Y(0)); x.lineTo(w, Y(0)); x.lineTo(w, h); x.fill();
+    const y = Y(st), hot = st > -0.05; x.globalAlpha = 0.88; x.fillStyle = hot ? '#ff5b3d' : st > -0.45 ? '#f0c457' : '#8fd3e8'; x.beginPath(); const over = y < Y(0), k = over ? 0 : 9 + (y - Y(0)) / (Y(-1.4) - Y(0)) * 5; x.moveTo(k, y); x.lineTo(w - k, y); if (over) { x.lineTo(w, Y(0)); x.lineTo(w - 9, Y(0)); } x.lineTo(w - 14, Y(-1.4)); x.lineTo(14, Y(-1.4)); if (over) { x.lineTo(9, Y(0)); x.lineTo(0, Y(0)); } x.fill(); x.globalAlpha = 1;
+    const up = this.fc && this.fc[4] ? this.fc[4].discharge - g.weather.discharge : 0; if (Math.abs(up) > 2.5) { x.fillStyle = '#f3efe2'; x.beginPath(); const s = up > 0 ? -1 : 1, m = w / 2, q = h - 9; x.moveTo(m - 6, q - s * 4); x.lineTo(m + 6, q - s * 4); x.lineTo(m, q + s * 4); x.fill(); }
+  }
+
+  /** The storm banner: what is coming, how bad, and the one button that matters. */
+  alert() {
+    const g = this.g, el = $('#alert'), now = g.weather.now; let html = '', cls = '';
+    const list = g.weather.warnings(g.t, g.skill).filter(u => BIG.includes(u.as) && (u.on ? g.t < u.s.t0 + u.s.dur * 0.75 : u.eta < (g.skill ? 0.5 : 0.28)));
+    const u = list.find(q => q.on) || list[0], q12 = this.fc ? Math.max(...this.fc.slice(0, 14).map(s => s.discharge)) : 0;
+    if (u) {
+      const s = severity(u.as, u.p), bits = []; if (!u.on) bits.push(`${odds(u.chance)} in 10`); if (s.wind > 50) bits.push(`wind to ${Math.round(s.wind * 1.1 / 5) * 5} km/h`); if (s.hail > 0.8) bits.push(`hail ${s.hail.toFixed(0)} cm`); if (u.as === 'deluge') bits.push('river will rise'); if (s.cold >= 1 && u.as !== 'icestorm') bits.push('deep cold'); if (u.as === 'icestorm') bits.push('ice loads the roofs'); if (u.as === 'icejam') bits.push('river blocked, then a surge'); if (u.as === 'dry') bits.push('fires likely'); if (u.as === 'dust') bits.push('soil will dry out');
+      html = `<div><b>${u.on ? `${SYS[u.as].name} ${u.as === 'icejam' ? 'upstream' : u.as === 'twister' && !g.weather.twister ? 'forming' : u.as === 'twister' ? 'on the ground' : 'overhead'}` : `${u.chance > 0.6 ? '' : 'Perhaps '}${u.chance > 0.6 ? SYS[u.as].name : SYS[u.as].name.toLowerCase()} ${hours(u.eta)}`}</b><span>${bits.join(', ')}</span></div>`; cls = u.on ? '' : 'watch';
+    } else if (g.weather.discharge > 34 || q12 > 38) { html = `<div><b>${g.weather.discharge > 34 ? 'River over its banks' : 'Flood on the way'}</b><span>${g.weather.discharge > q12 - 3 ? 'The crest is passing.' : 'Still rising. Check your levees.'}</span></div>`; cls = g.weather.discharge > 34 ? '' : 'watch'; }
+    if (html) html += '<button data-look>Look</button>';
+    if (html !== this._alert) { this._alert = html; el.hidden = !html; el.className = cls; el.innerHTML = html; const b = el.querySelector('[data-look]'); if (b) b.onclick = () => this.app.look(u ? u.s : null); if (u && this.warnedFor !== u.s.id) { this.warnedFor = u.s.id; this.app.sound.play('bad'); } }
+    $('#bell').classList.toggle('urge', !g.bell && g.danger() && BELL.includes(now.storm?.type));
+  }
+  bell() { const b = $('#bell'), on = this.g.bell; b.setAttribute('aria-pressed', on); b.innerHTML = icon('bell') + (on ? 'All clear' : 'Shelter'); }
+
+  toast(text, tone = 'info', at) {
+    const b = document.createElement('button'); b.className = tone; b.textContent = text; b.onclick = () => { if (at) this.app.goTo(at.x, at.z); b.remove(); };
+    const box = $('#toasts'); box.prepend(b); while (box.children.length > 4) box.lastChild.remove(); setTimeout(() => b.remove(), tone === 'bad' ? 8000 : 5500);
+  }
+  card(html) { const c = $('#card'); c.innerHTML = html; c.hidden = false; clearTimeout(this.cardT); }
+  hideCard() { $('#card').hidden = true; clearTimeout(this.cardT); }
+
+  report(r) {
+    const facts = [[`${Math.round(r.wind)} km/h`, 'strongest gust'], r.hail > 0.4 ? [`${r.hail.toFixed(1)} cm`, 'hail'] : [`${this.stage(r.crest) >= 0 ? '+' : ''}${(this.stage(r.crest) * 2).toFixed(1)} m`, 'river at the bank'], [`+${r.lore}`, 'lore learned']];
+    const lost = []; if (r.dead) lost.push(`${r.dead} dead`); if (r.lost.length) lost.push(`lost: ${r.lost.join(', ').toLowerCase()}`); if (r.food > 1) lost.push(`${Math.round(r.food)} food spoiled`); if (r.crop > 0.3) lost.push('crops beaten down'); if (r.trees > 3) lost.push(`${r.trees} trees down`); if (r.dmg > 0.5) lost.push('roofs need mending');
+    this.card(`<h2>${r.verdict}</h2><p>The ${r.name.toLowerCase()} has passed. ${lost.length ? esc(lost.join('; ').replace(/^./, c => c.toUpperCase())) + '.' : 'Nothing was lost.'}</p><div class="facts">${facts.map(f => `<div><b>${f[0]}</b>${f[1]}</div>`).join('')}</div><div class="row"><button class="btn go" data-act="hide">Carry on</button></div>`);
+    this.cardT = setTimeout(() => this.hideCard(), 14000);
+  }
+  request(q) {
+    const f = FOLK.find(v => v.id === q.id);
+    this.card(`<h2>${f.name} asks for help</h2><p>"${q.why} Could you spare ${q.n} ${q.res}?" Your carriers would take it over. They will remember it, and share their lore.</p><div class="row"><button class="btn" data-act="deny">Not now</button><button class="btn go" data-act="aid">Send ${q.n} ${q.res}</button></div>`);
+  }
+  over() { const g = this.g; this.card(`<h2>The fires are out</h2><p>The tribe lasted ${Math.floor(g.t - 1)} days and came through ${g.stats.storms} storms. The river keeps the rest.</p><div class="row"><button class="btn go" data-act="new">Start again</button></div>`); clearTimeout(this.cardT); }
+
+  // ---------------------------------------------------------------- sheets
+  show(k, data) { if (this.app.mode) this.app.endMode(); this.open = k; this.data = data; $('#sheet').hidden = false; $('#sbody').scrollTop = 0; $('#sheet').style.animation = ''; this.render(); }
+  close() { this.open = null; $('#sheet').hidden = true; this.app.select && this.app.select(null); }
+  render(soft) {
+    const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', building: 'vBuilding', person: 'vPerson' }[this.open]]; if (!v) return;
+    const [t, h] = v.call(this); $('#shead h2').textContent = t; if (h !== this._body || !soft) { this._body = h; $('#sbody').innerHTML = h; } if (this.open === 'sky') this.drawChart();
+  }
+
+  vBuild() {
+    const g = this.g;
+    return ['Build', `<div class="items">${BUILD_ORDER.map(k => { const d = BUILD[k], lock = (d.era || 0) > g.era, can = g.afford(d.cost) && !lock; return `<button class="item ${can ? '' : 'off'}" data-act="place" data-k="${k}" ${lock ? 'disabled' : ''}><img src="${this.app.shots[k] || ''}" alt=""><b>${d.name}</b>${cost(d.cost, g.res)}<p>${lock ? `Needs a ${eraName(d.era).toLowerCase()}.` : d.desc}</p></button>`; }).join('')}</div>`];
+  }
+
+  vTribe() {
+    const g = this.g, jobs = {}; for (const p of g.people) { const b = p.job && g.byId(p.job); const k = p.trip ? 'On the road' : b ? BUILD[b.kind].name : 'Free hands'; jobs[k] = (jobs[k] || 0) + 1; }
+    const hurt = g.people.filter(p => p.hp < 0.7);
+    return [`${eraName(g.era)} of ${g.pop}`, `
+      <div class="panel"><div class="line"><span>Spirit</span><b>${Math.round(g.spirit * 100)}</b></div>${meter(g.spirit, '#f0c457')}<p>Homes for <b>${g.housing}</b>, storage for <b>${g.capacity}</b> of each good. ${g.pop < g.housing ? 'Wanderers will come if food and spirit hold.' : 'Build homes and more will come.'}</p></div>
+      <div class="panel"><h3>Work</h3>${Object.entries(jobs).map(([k, n]) => `<div class="line"><span>${k}</span><b>${n}</b></div>`).join('')}<p>Free hands build, dig, mend and forage. Tap any workplace on the map to change its crew.</p></div>
+      ${hurt.length ? `<div class="panel"><h3>Hurt</h3>${hurt.map(p => `<div class="line"><span>${esc(p.name)}</span><div style="width:45%">${meter(p.hp, '#ff5b3d')}</div></div>`).join('')}</div>` : ''}
+      <div class="panel"><button class="switch" data-act="autobell" aria-pressed="${g.autoBell}">Let the watcher ring the storm bell</button><button class="switch" data-act="sound" aria-pressed="${this.app.sound.on}">Sound</button></div>
+      <div class="panel"><h3>Lately</h3><div class="logs">${g.log.slice(0, 12).map(l => `<div><span>Day ${Math.floor(l.t)}</span>${esc(l.text)}</div>`).join('') || '<p>Nothing yet.</p>'}</div></div>
+      <div class="row"><button class="btn" data-act="title">Save and leave</button></div>`];
+  }
+
+  vTrade() {
+    const g = this.g, m = g.count('market');
+    const word = r => r > 0.75 ? 'Close friends' : r > 0.5 ? 'Friends' : r > 0.25 ? 'Friendly enough' : 'Wary';
+    const mood = { fine: 'All is well there.', flood: 'Flooded. They need food.', drought: 'Drought. They need food.', storm: 'Storm-torn. They need wood.' };
+    return ['Trade', `${m ? '' : '<div class="panel"><p><b>You need a market to send caravans.</b> Meanwhile, here is what your neighbours would swap.</p></div>'}
+      ${g.caravans.length ? `<div class="panel"><h3>On the road</h3>${g.caravans.map(c => `<div class="line"><span>${FOLK.find(f => f.id === c.to).name}</span><b>${c.phase === 'out' ? 'Setting out' : c.phase === 'home' ? 'Nearly home' : `Back ${hours(Math.max(0.05, c.back - g.t))}`}</b></div>`).join('')}</div>` : ''}
+      ${g.folk.map(f => { const d = FOLK.find(q => q.id === f.id); return `<div class="panel"><div class="line"><h3>${d.name}</h3><b>${word(f.rel)}</b></div>${meter(f.rel, d.hue)}<p>${d.note} ${mood[f.mood]} ${d.days === 1 ? 'A day' : d.days + ' days'} each way.</p>${f.offers.map((o, i) => `<div class="offer"><div class="swap"><span class="${g.res[o.give] < o.a ? 'no' : ''}">${icon(o.give)}${o.a}</span>${icon('arrow')}<span>${icon(o.get)}${o.b}</span></div><button class="btn go" data-act="send" data-f="${f.id}" data-i="${i}" ${o.used || !m || g.res[o.give] < o.a ? 'disabled' : ''}>${o.used ? 'Sent' : 'Send'}</button></div>`).join('')}</div>`; }).join('')}`];
+  }
+
+  vLore() {
+    const g = this.g;
+    return [`Lore: ${Math.floor(g.lore)}`, `<div class="panel"><p>Every storm you live through teaches something. Come through unhurt and you learn more. A watcher in the sky watch adds a little each day.</p></div><div class="items">${Object.entries(LORE).map(([k, l]) => `<button class="item ${g.known[k] || g.lore >= l.cost ? '' : 'off'}" data-act="learn" data-k="${k}" ${g.known[k] || g.lore < l.cost ? 'disabled' : ''}><b>${l.name}</b><span class="cost">${g.known[k] ? 'Known' : `<span>${icon('lore')}${l.cost}</span>`}</span><p>${l.desc}</p></button>`).join('')}${(n => `<button class="item ${g.lore >= craftCost(n) ? '' : 'off'}" data-act="learn" data-k="craft" ${g.lore < craftCost(n) ? 'disabled' : ''}><b>Finer craft ${n + 1}</b><span class="cost"><span>${icon('lore')}${craftCost(n)}</span></span><p>All work and every harvest 8% better. There is always more to learn.</p></button>`)(g.known.craft || 0)}</div>`];
+  }
+
+  signs() {
+    const g = this.g, n = g.weather.now, a = g.weather.sample(g.t + 0.35), fall = n.pressure - a.pressure;
+    if (fall > 12) return 'Swallows skim the grass and the air tastes of iron. Something big is close.'; if (fall > 5) return 'The smoke lies flat and the cattle bunch together. A change is coming.'; if (n.pressure < 1002) return 'The air is heavy and the ears pop. The storm is on us.'; if (fall < -5) return 'The smoke climbs straight again. It is clearing.'; if (n.temp > 27) return 'The soil cracks and the leaves curl. The fields want water.'; return 'High larks and lazy smoke. The weather holds.';
+  }
+  vSky() {
+    const g = this.g, n = g.weather.now, W = g.weather, c = this.condition(n), st = this.stage(W.discharge), w = W.warnings(g.t, g.skill);
+    const crest = this.fc.reduce((m, s) => s.discharge > m.discharge ? s : m, this.fc[0]), cs = this.stage(crest.discharge);
+    const tip = { hail: 'Cover fields with mats and ring the bell.', thunder: 'Ring the bell when it breaks.', gale: 'Rope down the roofs. Tents will not stand.', blizzard: 'Stock wood and keep folk in.', deluge: 'Look to your levees and move food uphill.', frost: 'Young crops may die back.', heat: 'Fields will dry. A well or a ditch helps.', snow: 'Roads slow down.', rain: 'Good for the fields.', fog: 'Harmless.', squall: 'A wall of wind, over fast. Get folk inside.', twister: 'Nothing stands in its path. Shelter everyone.', icestorm: 'Ice will load roofs until they fail. Rope them and mend early.', dust: 'It strips the soil and chokes the fields. Mats and wells help.', dry: 'Fire weather. Keep free hands ready to douse.', icejam: 'The river drops, then comes down in one surge. Leave the low ground.' };
+    const canRun = g.known.river && g.count('sky');
+    return [c[1], `
+      <div class="panel"><p>${this.signs()}</p><div class="line"><span>River</span><b>${st >= 0 ? `${(st * 2).toFixed(1)} m over the bank` : `${(-st * 2).toFixed(1)} m below the bank`}</b></div><div class="line"><span>Likely crest in three days</span><b>${cs >= 0 ? `${(cs * 2).toFixed(1)} m over` : `${(-cs * 2).toFixed(1)} m below`}</b></div></div>
+      <div class="panel"><h3>Next three days</h3><canvas id="chart"></canvas><div class="key"><span><i style="background:#8fd3e8"></i>rain</span><span><i style="background:#f3efe2"></i>wind</span><span><i style="background:#ff5b3d"></i>river level, shaded where unsure</span><span><i style="background:#a08050"></i>river bank</span></div></div>
+      <div class="panel"><h3>What the watchers see</h3>${w.length ? w.map(u => { const s = severity(u.as, u.p), clear = u.on || g.skill > 0 || u.eta < 0.2, b = [], sp = u.err * 0.9; if (s.wind > 50) b.push(`${Math.round(s.wind * (1 - sp) / 5) * 5} to ${Math.round(s.wind * (1.1 + sp) / 5) * 5} km/h`); if (s.hail > 0.7) b.push(`hail to ${Math.max(1, s.hail * (1 + sp)).toFixed(0)} cm`); return `<div class="warn">${icon(clear ? u.as : 'cloud')}<div><em>${clear ? SYS[u.as].name + (!u.on && u.chance < 0.62 ? `, or ${SYS[u.alt].name.toLowerCase()}` : '') : 'Something unsettled'}</em><p>${clear ? (u.on ? '' : `About ${odds(u.chance)} in 10. `) + (b.length ? b.join(', ') + '. ' : '') + tip[u.as] : 'Too far off to read. A sky watch would tell you more.'}</p></div><b>${u.on ? 'Now' : when(u)}</b></div>`; }).join('') : `<p>Nothing within sight${g.skill === 0 ? ', though without a sky watch you barely see half a day ahead' : ''}.</p>`}<p>Watchers are often wrong. Far-off storms can change their kind, come early or late, or never come. Squalls and twisters give almost no warning.</p></div>
+      <div class="panel"><h3>Flood reading</h3><p>${canRun ? 'Runs the coming river over your land as it stands now, banks and ditches included, and plays it on the map.' : 'With a sky watch and the lore of river reading, you can watch a coming flood before it comes. Until then, blue shading while you build shows where floods have reached before.'}</p><button class="btn go" data-act="flood" ${canRun && !this.app.floodBusy ? '' : 'disabled'}>${this.app.floodBusy ? 'Reading the river' : 'Show the coming flood'}</button></div>`];
+  }
+  drawChart() {
+    const c = $('#chart'); if (!c) return; const q = this.canvas(c); if (!q) return; const [x, w, h] = q, f = this.fc, n = f.length, top = h * 0.56; this.paintSky(x, w, h, 0, top, false);
+    x.fillStyle = '#0e2422'; x.fillRect(0, top + 3, w, h); const Y = s => top + 3 + (h - top - 20) * (0.42 - s * 0.42), X = i => i / (n - 1) * w;
+    x.strokeStyle = '#a08050'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, Y(0)); x.lineTo(w, Y(0)); x.stroke(); const err = [0.8, 0.5, 0.35, 0.22][this.g.skill], off = i => Math.min(1.6, i / 12) * err; x.beginPath(); f.forEach((s, i) => x.lineTo(X(i), Y(this.stage(s.discharge * (1 + off(i)) + 9 * off(i))))); for (let i = n - 1; i >= 0; i--) x.lineTo(X(i), Y(this.stage(Math.max(4, f[i].discharge * (1 - off(i) * 0.6))))); x.fillStyle = 'rgba(255,91,61,.28)'; x.fill();
+    x.beginPath(); f.forEach((s, i) => x.lineTo(X(i), Y(this.stage(s.discharge)))); x.strokeStyle = '#ff5b3d'; x.lineWidth = 3; x.stroke();
+    x.fillStyle = '#b9cbc3'; x.font = '13px "Atkinson Hyperlegible", sans-serif'; const g = this.g; x.textAlign = 'left'; x.fillText('Now', 4, h - 4); x.textAlign = 'center'; for (let d = Math.ceil(g.t); d < g.t + 3; d++) { const p = (d + 0.5 - g.t) / 3 * w; if (p > 50 && p < w - 24) x.fillText(`Day ${d}`, p, h - 4); }
+  }
+
+  vBuilding() {
+    const g = this.g, b = this.data, d = BUILD[b.kind]; if (!g.buildings.includes(b)) { setTimeout(() => this.close()); return ['', '']; }
+    const rows = []; const c = g.center(b);
+    if (b.prog < 1) rows.push(`<p>Being built.</p>${meter(b.prog, '#f0c457')}`); else if (b.kind !== 'field') rows.push(`${(b.kind === 'bridge' ? [['Piles', b.base]] : b.kind === 'well' ? [] : [['Roof', b.roof], ['Walls', b.wall], ['Footings', b.base]]).map(([k, v]) => `<div class="line"><span>${k}</span><b>${v < 0.1 && k === 'Roof' ? 'Gone' : Math.round(v * 100) + '%'}</b></div>${meter(v, v < 0.5 ? '#ff5b3d' : '')}`).join('')}${b.hp < 0.92 && b.kind !== 'well' ? `<p>${b.roof < 0.1 ? 'Open to the sky: wind now works on the walls.' : b.base < 0.5 ? 'The river has undercut it and it leans.' : 'Free hands will mend it, using wood.'}</p>` : ''}`);
+    if (b.kind === 'field' && b.prog >= 1) rows.push(`<div class="line"><span>Growth</span><b>${Math.round(b.grow * 100)}%</b></div>${meter(b.grow, '#f0c457')}<div class="line"><span>Crop health</span><b>${Math.round(b.health * 100)}%</b></div>${meter(b.health)}<p>${b.wet > 0.1 ? 'Standing water is drowning the roots.' : b.soil < 0.12 ? 'The soil is parched.' : b.soil > 0.9 ? 'The soil is soaked.' : 'The soil is good and damp.'} ${b.fert > 1.1 ? 'River mud has made it rich.' : b.fert > 0.85 ? 'Rich ground.' : 'Thin ground.'}</p>`);
+    if (b.kind === 'lumber' && b.idle) rows.push('<p><b>No grown trees within reach.</b></p>'); if (b.kind === 'fisher' && b.eff !== undefined) rows.push(`<p>${b.eff < 0.4 ? 'Little to catch in this weather.' : 'The fishing is good.'}</p>`);
+    if (b.kind === 'hearth') rows.push('<p>Folk with nowhere drier to go shelter here. The bell calls everyone in.</p>');
+    if (d.resist < 200 && b.kind !== 'bridge') rows.push(`<p>Stands wind to <b>${resist(b)} km/h</b>${d.hail < 9 ? `, hail to <b>${d.hail} cm</b>` : ''}. Trees upwind here cut the wind by <b>${Math.round(g.shelterAt(c.x, c.z) * 100)}%</b>.</p>`);
+    const r = g.floodRisk(b); if (r !== null && b.kind !== 'bridge') rows.push(`<p>${b.stilts ? 'Raised above most floods.' : r > 0.9 ? 'Floods here in most wet years.' : r > 0.6 ? 'A big flood would reach it.' : r > 0.3 ? 'Only a great flood would reach it.' : 'High and dry.'}</p>`);
+    const crew = d.slots && b.prog >= 1 ? `<div class="panel line"><span>Crew (${g.assigned(b)} at it)</span><div class="step"><button data-act="less" aria-label="Fewer">−</button><b>${b.want}/${crewOf(b)}</b><button data-act="more" aria-label="More">+</button></div></div>` : '';
+    const up = []; const U = (k, n, can) => up.push(`<button class="btn" data-act="up" data-k="${k}" ${can ? '' : 'disabled'}>${n}</button>`);
+    if (g.canRise(b)) { const c = floorCost(b), gain = d.house ? `room for ${d.house} more` : d.cap ? `holds ${d.cap} more` : 'one more worker'; U('floor', `${b.kind === 'quarry' ? 'Dig another terrace' : 'Add a floor'}, ${gain}${cost(c, g.res)}`, g.afford(c)); }
+    if (d.house && b.prog >= 1) rows.push(`<p>Room for <b>${rooms(b, 'house')}</b>${b.lv ? ` on ${b.lv + 1} floors` : ''}.</p>`);
+    if (b.prog >= 1) { if (g.known.stilts && !b.stilts && !['field', 'well', 'bridge', 'hearth', 'market', 'quarry', 'sky'].includes(b.kind)) U('stilts', 'Raise on stilts, 14 wood', g.res.wood >= 14); if (g.era >= 1 && !b.foot && !['field', 'well', 'bridge', 'hearth', 'market', 'quarry', 'sky', 'tent'].includes(b.kind)) U('foot', 'Stone footings against scour, 12 stone', g.res.stone >= 12); if (g.known.brace && !b.brace && !['field', 'well', 'bridge', 'hearth', 'market', 'quarry'].includes(b.kind)) U('brace', 'Rope the roof, 8 wood 2 stone', g.res.wood >= 8 && g.res.stone >= 2); if (g.known.mats && b.kind === 'field' && !b.mats) U('mats', 'Hail mats, 4 cloth', g.res.cloth >= 4); }
+    return [d.name, `<div class="panel">${rows.join('')}</div>${crew}${up.length ? `<div class="panel">${up.join('')}</div>` : ''}${b.kind === 'hearth' ? '' : `<div class="row"><button class="btn" data-act="raze">${this.sure === b.id ? 'Tap again to take it down' : 'Take down'}</button></div>`}`];
+  }
+
+  vPerson() {
+    const p = this.data, g = this.g; if (!g.people.includes(p)) { setTimeout(() => this.close()); return ['', '']; } const b = p.job && g.byId(p.job);
+    return [esc(p.name), `<div class="panel"><div class="line"><span>Health</span><b>${Math.round(p.hp * 100)}%</b></div>${meter(p.hp, p.hp < 0.5 ? '#ff5b3d' : '')}<p>${p.swept ? '<b>In the water!</b>' : p.trip ? 'Carrying goods.' : b ? `Works at the ${BUILD[b.kind].name.toLowerCase()}.` : 'Free to build, dig and forage.'} ${p.home ? '' : 'Has no home yet.'}</p></div>`];
+  }
+
+  // ---------------------------------------------------------------- actions
+  act(a, d) {
+    const g = this.g, app = this.app, s = app.sound;
+    if (a === 'hide') { this.hideCard(); s.play('tap'); }
+    if (a === 'place') { if (!g.afford(BUILD[d.k].cost)) { s.play('no'); this.toast(`Not enough for a ${BUILD[d.k].name.toLowerCase()} yet`, 'warn'); return; } this.close(); app.startPlace(d.k); }
+    if (a === 'learn') { if (g.learn(d.k)) s.play('good'); this.render(); }
+    if (a === 'send') { const f = g.folk.find(q => q.id === d.f), r = g.sendCaravan(f, f.offers[d.i]); if (r) { s.play('no'); this.toast(r, 'warn'); } else s.play('place'); this.render(); }
+    if (a === 'aid') { const q = g.request; this.hideCard(); if (q) { const r = g.sendCaravan(g.folk.find(f => f.id === q.id), null, q); if (r) { this.toast(r, 'warn'); s.play('no'); } else g.request = null; } }
+    if (a === 'deny') { this.hideCard(); if (g.request) { const f = g.folk.find(q => q.id === g.request.id); f.rel = clamp(f.rel - 0.05); g.request = null; } }
+    if (a === 'more' || a === 'less') { const b = this.data; b.want = clamp(b.want + (a === 'more' ? 1 : -1), 0, crewOf(b)); g.assignJobs(); s.play('tap'); this.render(); }
+    if (a === 'up') { if (g.upgrade(this.data, d.k)) s.play('place'); else s.play('no'); this.render(); }
+    if (a === 'raze') { if (this.sure === this.data.id) { g.remove(this.data); this.sure = 0; this.close(); s.play('crash'); } else { this.sure = this.data.id; this.render(); } }
+    if (a === 'autobell') { if (!g.count('sky') && !g.autoBell) { this.toast('Build a sky watch first', 'warn'); s.play('no'); } else g.autoBell = !g.autoBell; this.render(); }
+    if (a === 'sound') { app.sound.toggle(); this.render(); }
+    if (a === 'flood') { app.readFlood(); this.render(); }
+    if (a === 'title') { app.save(true); app.toTitle(); }
+    if (a === 'new') { this.hideCard(); app.newGame(); }
+  }
+
+  // ---------------------------------------------------------------- placing and digging
+  tool(html) { const t = $('#tool'); t.hidden = !html; $('#bar').hidden = !!html; $('#side').hidden = !!html && this.app.mode?.kind !== 'dig'; t.innerHTML = html || ''; }
+}
