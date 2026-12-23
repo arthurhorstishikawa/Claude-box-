@@ -518,7 +518,7 @@ export class World {
     this.scene.fog.color.copy(fc); this.scene.fog.density = S.fog; this.scene.background = null;
     const t = g.t % YEAR, green = C('#83a94c'), sum = C('#7f9d45'), aut = C('#a99850'), win = C('#8b8a60');
     const gr = t < 6 ? win.lerp(green, smooth(0, 3, t)) : t < 12 ? green.lerp(sum, smooth(7, 10, t)) : t < 18 ? sum.lerp(aut, smooth(12.5, 17, t)) : aut.lerp(win, smooth(18, 20, t));
-    if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
+    if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); gr.lerp(C('#c9ad62'), 0.22 * g.weather.arid + 0.5 * smooth(0.4, 1, g.weather.dryness)); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
     U.uLeaf.value.set('#6b9a40').lerp(C('#5f8f38'), smooth(4, 9, t)); U.uAutumn.value = smooth(13, 16.5, t) * (1 - smooth(22.5, 24, t)); U.uBare.value = 0.62 * smooth(16.5, 18.6, t) * (1 - smooth(22.6, 24, t)) + 0.62 * (1 - smooth(-1, 1.6, t)) * (t < 2 ? 1 : 0);
     const spin = g.weather.gust / 100; S.gust = lerp(S.gust, spin, Math.min(1, dt * 1.6));
     U.uGust.value = S.gust; U.uWind.value.set(Math.cos(now.dir), Math.sin(now.dir));

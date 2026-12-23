@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped module
 import { Water } from '../public/highwater/js/water.js';
 // @ts-expect-error untyped module
-import { Weather } from '../public/highwater/js/weather.js';
+import { Weather, YEAR, seasonOf } from '../public/highwater/js/weather.js';
 // @ts-expect-error untyped module
 import { Game } from '../public/highwater/js/village.js';
 // @ts-expect-error untyped module
@@ -93,7 +93,33 @@ describe('Highwater weather', () => {
     }
     expect(ghosts / n).toBeGreaterThan(0.06); expect(swapped / n).toBeGreaterThan(0.1);
     expect(Math.abs(right / n - said / n)).toBeLessThan(0.12);
-    for (const k of ['squall', 'twister', 'icestorm', 'dust', 'dry', 'icejam']) expect(kinds.has(k), k).toBe(true);
+    for (const k of ['squall', 'icestorm', 'dust', 'icejam']) expect(kinds.has(k), k).toBe(true);
+  });
+  it('storms have causes: dust needs parched ground, ice storms need near-freezing air, twisters are rare', () => {
+    let years = 0, twisters = 0, dusty = 0, desertDust = 0, plainDust = 0, desert = 0, plain = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const w = new Weather(seed), seen = new Set<number>(); if (w.arid) desert += 10; else plain += 10;
+      for (let t = 0; t < YEAR * 10; t += 0.05) {
+        const now = w.update(t, 0.05, t * 55);
+        if (now.dust > 0.2) { dusty++; if (w.dryness < 0.25) throw new Error(`dust over damp ground, seed ${seed} day ${t}`); }
+        for (const s of w.systems) {
+          if (s.ghost || seen.has(s.id) || s.t0 > t) continue;
+          seen.add(s.id);
+          if (s.type === 'twister') { twisters++; expect(s.t0).toBeGreaterThan(YEAR); expect(seasonOf(s.t0)).not.toBe(3); }
+          if (s.type === 'icestorm') expect(Math.abs(w.baseTemp(s.t0))).toBeLessThan(6);
+          if (s.type === 'dust' || s.front > 0.2) { if (w.arid) desertDust++; else plainDust++; }
+        }
+      }
+      years += 10;
+    }
+    expect(dusty).toBeGreaterThan(0); expect(twisters).toBeGreaterThan(0);
+    expect(twisters / years).toBeLessThan(0.2);
+    expect(desertDust / desert).toBeGreaterThan(2 * plainDust / plain);
+  });
+  it('a squall over dry ground drives its dust ahead of the rain', () => {
+    const w = new Weather(3); w.systems.length = 0; w.head = 99; w.add('squall', 34, 0.25, 0.7).front = 0.9;
+    const at = (k: 'dust' | 'rain') => { let best = 0, when = 0; for (let t = 33.7; t < 34.3; t += 0.002) { const v = w.sample(t)[k]; if (v > best) { best = v; when = t; } } return { best, when }; };
+    expect(at('dust').best).toBeGreaterThan(0.6); expect(at('dust').when).toBeLessThan(at('rain').when);
   });
   it('a storm that breaks up brings no rain, and an ice jam holds the river back then lets it go', () => {
     const w = new Weather(3); w.systems.length = 0; w.head = 99;

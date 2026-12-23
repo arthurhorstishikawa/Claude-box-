@@ -3,7 +3,7 @@
 //
 // Everything is a pure function of time and the list of scheduled systems, so a forecast is
 // simply the same function evaluated ahead with an honest amount of error mixed in.
-import { Rng, clamp, lerp, smooth, wobble } from './util.js';
+import { Rng, clamp, hash2, lerp, smooth, wobble } from './util.js';
 
 export const SEASON = 6, YEAR = 24;
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
@@ -41,11 +41,15 @@ export const HORIZON = [0.6, 1.7, 2.4, 3.2];
 const ERR = [0.6, 0.36, 0.25, 0.17], GHOSTS = 0.17;
 
 const WEIGHTS = [
-  { rain: 3, thunder: 2, deluge: 1.1, gale: 0.9, fog: 0.7, frost: 0.4, squall: 0.9, twister: 0.6 },
-  { thunder: 2.6, hail: 2.2, heat: 1.7, rain: 1.6, gale: 0.4, deluge: 0.5, squall: 1.1, twister: 1, dust: 1.1, dry: 1 },
-  { rain: 2.4, gale: 2.4, deluge: 1.4, fog: 0.9, thunder: 0.8, squall: 0.8, twister: 0.2 },
-  { snow: 2.8, blizzard: 1.6, frost: 1.4, gale: 0.9, rain: 0.4, icestorm: 1.6 },
+  { rain: 3, thunder: 2, deluge: 1.1, gale: 0.9, fog: 0.7, frost: 0.4, squall: 0.9 },
+  { thunder: 2.6, hail: 1.9, heat: 1.7, rain: 1.6, gale: 0.4, deluge: 0.5, squall: 1 },
+  { rain: 2.4, gale: 2.4, deluge: 1.4, fog: 0.9, thunder: 0.8, squall: 0.6 },
+  { snow: 2.8, blizzard: 1.6, frost: 1.4, gale: 0.9, rain: 0.4 },
 ];
+/** How much each kind of weather wets the ground. */
+const SOAK = { rain: 0.4, deluge: 1, thunder: 0.32, hail: 0.3, squall: 0.2, twister: 0.25, snow: 0.35, blizzard: 0.4, icestorm: 0.4, fog: 0.05 };
+/** Ground dries with warmth, and faster beside the desert. */
+const drying = (temp, arid) => Math.max(0, temp - 3) * 0.0068 * (1 + 0.7 * arid);
 
 // The opening days teach each kind of weather in turn, gently.
 const OPENING = [
@@ -59,6 +63,10 @@ export class Weather {
     this.seed = seed;
     this.rng = new Rng(seed * 31 + 7);
     this.systems = [];
+    this.arid = hash2(seed, 17, 4) < 0.28 ? 1 : 0;   // about one valley in four has desert to the west
+    this.parch = 0.2;                                // dryness of the ground as the schedule sees it, 0 wet to 1.3
+    this.dryness = 0.2;                              // and as it is right now
+    this.lastTwist = 0;
     this.nextId = 1;
     this.head = 0;
     for (const o of OPENING) Object.assign(this.add(o.type, o.t0, o.dur, o.power), { eA: 0, sly: false });
@@ -79,6 +87,7 @@ export class Weather {
       alt: r.pick(ALIKE[type]), eA: r.next(), ghost: false, sly: !!def.sly || r.chance(0.12),
     };
     if (type === 'twister') s.side = r.range(-34, 34);
+    if (type === 'dust') s.dir = r.range(-0.3, 0.3); // off the dry country to the west
     if (def.cells) {
       const n = r.int(def.cells[0], def.cells[1]);
       s.cells = [];
@@ -91,12 +100,32 @@ export class Weather {
     return s;
   }
 
+  /** Some summers the rains simply fail. */
+  drought(t) { return seasonOf(t) === 1 && hash2(this.seed, yearOf(t), 23) < 0.28; }
+
+  /** What the sky could plausibly do, given season, warmth and how dry the ground has become. */
+  odds(at) {
+    const w = { ...WEIGHTS[seasonOf(at)] }, T = this.baseTemp(at), dry = this.parch, fail = this.drought(at), scale = (k, n) => { if (w[k]) w[k] *= n; };
+    for (const k of ['rain', 'deluge', 'thunder', 'hail']) scale(k, (fail ? 0.3 : 1) * (this.arid ? 0.7 : 1));
+    scale('heat', (fail ? 2 : 1) * (this.arid ? 1.5 : 1)); scale('fog', 1 - clamp(dry * 1.4));
+    // thunder, hail and squalls need warm air; snow needs cold
+    scale('thunder', smooth(5, 11, T)); scale('hail', smooth(12, 18, T)); scale('squall', smooth(8, 14, T)); scale('blizzard', smooth(4, 0, T));
+    // bare dry ground is the one thing a dust storm cannot do without
+    w.dust = (this.arid ? 2.2 * smooth(0.4, 0.75, dry) : 3 * smooth(0.68, 0.95, dry)) * smooth(6, 12, T);
+    w.dry = 2 * smooth(0.55, 0.85, dry) * smooth(13, 18, T);
+    // freezing rain falls only in the narrow band around zero
+    w.icestorm = 1.7 * Math.exp(-(((T - 0.5) / 2.2) ** 2));
+    for (const k in w) if (w[k] < 0.02) delete w[k];
+    return w;
+  }
+
   ensure(t) {
     const r = this.rng;
     while (this.head < t + 6) {
       const at = this.head + r.range(0.45, 1.5);
       const season = seasonOf(at), year = yearOf(at);
-      const w = WEIGHTS[season];
+      this.parch = clamp(this.parch + (at - this.head) * drying(this.baseTemp(at) + 2, this.arid), 0, 1.3);
+      const w = this.odds(at);
       let total = 0; for (const k in w) total += w[k];
       let pick = r.next() * total, type = 'rain';
       for (const k in w) { pick -= w[k]; if (pick <= 0) { type = k; break; } }
@@ -105,13 +134,21 @@ export class Weather {
       if (season !== 3 && season !== 1 && (!lastBig || at - lastBig.t0 > 15)) type = 'deluge';
       let power = r.range(0.28, 0.78) + Math.min(0.32, year * 0.1);
       if (type === 'deluge') power += 0.12;
-      if (year === 0 && ['squall', 'gale', 'twister', 'hail'].includes(type)) power = Math.min(power, 0.45); // the first year is hard enough
+      if (year === 0 && ['squall', 'gale', 'hail'].includes(type)) power = Math.min(power, 0.45); // the first year is hard enough
       const yr = ((at % YEAR) + YEAR) % YEAR;
-      if (type === 'twister' && at < 9) type = 'thunder';
+      // A twister is a rare thing: a violent storm, in warm moist air, and even then seldom.
+      const T = this.baseTemp(at);
+      if ((type === 'thunder' || type === 'hail') && power > 0.66 && T > 12 && this.parch < 0.6 && at > 26 && at - (this.lastTwist || 0) > YEAR * 2 && r.chance(0.17)) { type = 'twister'; this.lastTwist = at; }
       // the thaw: river ice breaks up, jams, and lets go all at once
       if ((yr > 21.4 || yr < 1) && at > 12 && !this.systems.some(s => s.type === 'icejam')) type = 'icejam';
       const span = SYS[type].dur, len = r.range(span[0], span[1]);
-      this.add(type, at, len, power);
+      if (type === 'dust') power = clamp(0.3 + this.parch * 0.5, 0.3, 0.95);
+      const made = this.add(type, at, len, power);
+      // the outflow of a squall over dry ground lifts a wall of dust and drives it ahead of the rain
+      const lift = this.arid ? smooth(0.42, 0.75, this.parch) : smooth(0.55, 0.85, this.parch);
+      if (lift > 0.1 && T > 8 && (type === 'squall' || (type === 'thunder' && power > 0.6))) made.front = lift * (0.5 + 0.5 * power);
+      if (this.parch < 0.45 && (made.alt === 'dust' || made.alt === 'dry')) made.alt = 'thunder';
+      this.parch = clamp(this.parch - (SOAK[type] || 0) + len * drying(T + (type === 'heat' ? 10 : 0), this.arid) * (SOAK[type] ? 0 : 1), 0, 1.3);
       // some storms the watchers see never come at all
       if (r.chance(GHOSTS / (1 - GHOSTS))) { const g = r.pick(Object.keys(w).filter(k => BIG.includes(k) && !SYS[k].sly)); if (g) Object.assign(this.add(g, at + r.range(-0.6, 1.2), r.range(0.5, 0.9), r.range(0.3, 0.9)), { ghost: true, sly: false }); }
       this.head = at + len;
@@ -151,6 +188,10 @@ export class Weather {
       }
       const p = clamp(s.power * scale, 0.05, 1), def = SYS[type];
       const k = Weather.envelope(s, t, shift);
+      if (s.front && (type === 'squall' || type === 'thunder')) { // the dust wall arrives before the rain and is washed out by it
+        const v = (t - s.t0 - shift) / (type === 'squall' ? s.dur : s.dur * 0.6), f = smooth(-0.6, -0.25, v) * (1 - smooth(0.2, 0.5, v)) * s.front;
+        if (f > 0) { o.dust += f; o.wind += f * 34; o.dir = lerp(o.dir, s.dir, f); if (f * 0.6 > o.stormK) { o.stormK = f * 0.6; o.storm = s; } }
+      }
       // the glass falls before the storm does
       const lead = smooth(s.t0 + shift - 0.6, s.t0 + shift + s.dur * 0.4, t) * (1 - smooth(s.t0 + shift + s.dur * 0.6, s.t0 + shift + s.dur + 0.3, t));
       if (!['heat', 'frost', 'icejam'].includes(type)) o.pressure -= lead * (8 + 24 * p); else o.pressure += lead * 9;
@@ -179,7 +220,7 @@ export class Weather {
       }
     }
     if (o.temp < 0.5 && o.rain > 0 && o.glaze < 0.05) { o.snow += o.rain * 0.8; o.rain = 0; o.up *= 0.15; }
-    o.rain = clamp(o.rain); o.snow = clamp(o.snow); o.up = clamp(o.up, 0, 1.1); o.dust = clamp(o.dust); o.glaze = clamp(o.glaze); o.jam = clamp(o.jam);
+    o.rain = clamp(o.rain); o.snow = clamp(o.snow); o.up = clamp(o.up, 0, 1.1); o.dust = clamp(o.dust) * (1 - 0.85 * smooth(0.1, 0.5, o.rain)); o.glaze = clamp(o.glaze); o.jam = clamp(o.jam);
     if (this.demo) Object.assign(o, this.demo);
     return o;
   }
@@ -206,6 +247,16 @@ export class Weather {
       const u = ((t - s.t0) / s.dur - 0.3) / 0.45; if (u <= 0 || u >= 1) continue;
       const a = lerp(-78, 78, u), side = s.side + 9 * wobble(u * 5, s.id * 3.7), cx = Math.cos(s.dir), cz = Math.sin(s.dir);
       return { x: 64 + cx * a - cz * side, z: 64 + cz * a + cx * side, rad: 2.4 + 2.6 * s.power, k: smooth(0, 0.12, u) * (1 - smooth(0.88, 1, u)), p: s.power, sys: s };
+    }
+    return null;
+  }
+  /** The leading edge of a dust storm: how far it still has to come, in cells (negative is upwind). */
+  dustFront(t) {
+    if (this.dryness < 0.3) return null;
+    for (const s of this.systems) {
+      if (s.ghost || !(s.front > 0.15 || s.type === 'dust')) continue;
+      const v = s.type === 'dust' ? (t - s.t0) - 0.08 : (t - s.t0) + 0.32 * (s.type === 'squall' ? s.dur : s.dur * 0.6), a = v * 900;
+      if (a > -190 && a < 0) return { a, dir: s.dir, k: s.front || s.power, id: s.id };
     }
     return null;
   }
@@ -259,6 +310,8 @@ export class Weather {
     // gusts: a couple of octaves of noise, wilder as the wind rises
     const g = 1 + (0.22 + s.wind * 0.0022) * (wobble(realT * 0.55, 3) * 0.7 + wobble(realT * 1.7, 5) * 0.5);
     this.gust = s.wind * Math.max(0.3, g);
+    this.dryness = clamp((this.dryness ?? 0.2) + (drying(s.temp, this.arid) * (1 - s.cloud * 0.5) * 1.25 - s.rain * 1.3 - s.snow * 0.6) * dtDays, 0, 1.3);
+    if (!this.demo) s.dust *= smooth(0.25, 0.45, this.dryness); // damp ground gives up no dust, whatever the wind
     this.cells = this.cellsAt(t); this.twister = this.twisterAt(t);
     return s;
   }
@@ -301,8 +354,11 @@ export class Weather {
     return out.sort((a, b) => a.eta - b.eta);
   }
 
-  save() { return { seed: this.seed, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge }; }
-  static load(d) { const w = new Weather(d.seed); w.rng.s = d.rs; delete d.rs; Object.assign(w, d); return w; }
+  save() { return { seed: this.seed, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge, parch: this.parch, dryness: this.dryness, lastTwist: this.lastTwist }; }
+  static load(d) { const w = new Weather(d.seed); w.rng.s = d.rs; delete d.rs; const old = d.parch === undefined; Object.assign(w, d);
+    if (old) for (const s of w.systems) { if (s.type === 'twister') s.type = 'thunder'; if (s.type === 'dust' || s.type === 'dry') s.type = 'heat'; } // saves from before storms had causes
+    return w;
+  }
 }
 
 /** Plain-language severity numbers for one system, for warnings and reports. */

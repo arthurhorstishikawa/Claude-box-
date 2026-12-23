@@ -9,7 +9,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const BASE = 46; // cloud base height
 
 const SKY_VS = 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
-const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uTime, uCover, uNight, uFlash, uGloom, uStorm; uniform vec2 uOff, uStormDir; uniform sampler2D uNoise;
+const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uTime, uCover, uNight, uFlash, uGloom, uStorm; uniform float uDusty; uniform vec2 uOff, uStormDir; uniform sampler2D uNoise;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){ vec3 d = normalize(vD); float y = max(d.y, 0.0);
     vec3 c = mix(uHor, uZen, pow(smoothstep(0.0, 0.75, y), 0.65));
@@ -23,7 +23,7 @@ const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform
     c = mix(c, lit, cov * 0.94);
     // the dark wall a storm pushes ahead of it
     float toward = dot(normalize(d.xz + 1e-4), uStormDir); float wall = smoothstep(0.25, 0.95, toward) * smoothstep(0.42, 0.02, d.y) * uStorm;
-    c = mix(c, vec3(0.10, 0.135, 0.15) * (1.0 - uNight * 0.75), wall * 0.72);
+    c = mix(c, mix(vec3(0.10, 0.135, 0.15), vec3(0.42, 0.27, 0.13), uDusty) * (1.0 - uNight * 0.75), wall * 0.72);
     c += vec3(0.55, 0.65, 0.95) * uFlash * (0.25 + 0.75 * cov) * (0.35 + wall);
     if (d.y < 0.0) c = mix(c, uHor * 0.9, smoothstep(0.0, -0.05, d.y));
     gl_FragColor = vec4(c, 1.0);
@@ -35,11 +35,11 @@ export class Fx {
   constructor(world) {
     this.w = world; this.U = world.U; this.grp = new THREE.Group(); world.scene.add(this.grp);
     this.flash = 0; this.bolts = []; this.queue = [];
-    this.makeSky(); this.makeClouds(); this.makePrecip(); this.makeParticles(); this.makeDebris(); this.makeShafts(); this.makeFunnel();
+    this.makeSky(); this.makeClouds(); this.makePrecip(); this.makeParticles(); this.makeDebris(); this.makeShafts(); this.makeFunnel(); this.makeWall();
   }
 
   makeSky() {
-    const u = this.sky = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: this.U.uSun, uSunCol: { value: new THREE.Color() }, uTime: this.U.uTime, uCover: this.U.uCover, uNight: this.U.uNight, uFlash: this.U.uFlash, uGloom: { value: 0 }, uStorm: { value: 0 }, uOff: this.U.uCloudOff, uStormDir: { value: new THREE.Vector2(-1, 0) }, uNoise: this.U.uNoise };
+    const u = this.sky = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: this.U.uSun, uSunCol: { value: new THREE.Color() }, uTime: this.U.uTime, uCover: this.U.uCover, uNight: this.U.uNight, uFlash: this.U.uFlash, uGloom: { value: 0 }, uStorm: { value: 0 }, uDusty: { value: 0 }, uOff: this.U.uCloudOff, uStormDir: { value: new THREE.Vector2(-1, 0) }, uNoise: this.U.uNoise };
     const m = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({ uniforms: u, vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false }));
     m.frustumCulled = false; m.renderOrder = -10; this.grp.add(m);
   }
@@ -205,6 +205,24 @@ export class Fx {
     if (dist < 40) this.w.shake = Math.max(this.w.shake || 0, 0.35 * (1 - dist / 50));
     for (let k = 0; k < 16; k++) this.puff({ x: at.x, y: at.y + 0.6, z: at.z, vx: Math.random() * 7 - 3.5, vy: 2 + Math.random() * 6, vz: Math.random() * 7 - 3.5, g: -11, s: 0.1, c: '#ffd9a0', glow: 1, life: 0.7, wind: 0.2 });
   }
+  /** A wall of dust rolling over the land: blocky billows, tallest in the middle, that break into haze on arrival. */
+  makeWall() {
+    const n = 1300, m = this.wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8, depthWrite: true }), n); m.frustumCulled = false; m.visible = false; m.setColorAt(0, new THREE.Color()); this.grp.add(m);
+    this.wseed = Array.from({ length: n }, (_, i) => ({ s: hash2(i, 1, 8) * 2 - 1, y: Math.pow(hash2(i, 2, 8), 1.3), d: hash2(i, 3, 8), z: hash2(i, 4, 8), c: hash2(i, 5, 8) }));
+  }
+  updateWall(time) {
+    const F = this.g.weather.dustFront(this.g.t), m = this.wall; m.visible = !!F; if (!F) return;
+    const M = this._m || (this._m = new THREE.Matrix4()), Q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), dim = 1 - this.w.night * 0.75, cx = Math.cos(F.dir), cz = Math.sin(F.dir), cam = this.w.cam.position;
+    const come = smooth(-190, -165, F.a) * (1 - smooth(-24, 0, F.a) * 0.7);
+    this.wseed.forEach((q, i) => {
+      const side = q.s * 125, tall = (20 + 18 * F.k) * (0.7 + 0.3 * Math.sin(side * 0.045 + F.id) + 0.18 * Math.sin(side * 0.13 + time * 0.25)), y = q.y * tall;
+      const a = F.a - q.d * 20 * (1 - q.y * 0.4) + 7 * Math.sin(q.y * 3) + 4 * Math.sin(side * 0.16 + q.y * 5) + Math.sin(time * 0.9 + i) * 0.8, x = 64 + cx * a - cz * side, z = 64 + cz * a + cx * side, near = Math.hypot(x - cam.x, z - cam.z);
+      const s = (1.9 + 2.8 * q.z * q.z + 1.6 * (1 - q.y)) * come * smooth(14, 40, near) + 0.001; e.set(0, -F.dir + Math.sin(time * 0.3 + i) * 0.12, 0); Q.setFromEuler(e);
+      M.compose(V(x, this.g.ground(clamp(x, 1, N - 2), clamp(z, 1, N - 2)) - 1 + y + Math.sin(time * 0.6 + i * 1.7) * 0.7, z), Q, V(s, s * 0.85, s)); m.setMatrixAt(i, M); m.setColorAt(i, c.set(q.c > 0.5 ? '#c08a50' : '#a87340').lerp(this.w.air.hor, 0.12).multiplyScalar((0.62 + 0.4 * q.y + 0.16 * q.z) * dim));
+    });
+    m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
+  }
+
   /** The twister: rings of spinning blocks, narrow at the foot and lost in the cloud above. */
   makeFunnel() {
     const n = this.fn = 620, m = this.funnel = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.9 }), n); m.frustumCulled = false; m.visible = false; m.setColorAt(0, new THREE.Color()); this.grp.add(m);
@@ -237,7 +255,7 @@ export class Fx {
     this.sky.uZen.value.copy(S.zen); this.sky.uHor.value.copy(S.hor); this.sky.uSunCol.value.copy(S.sun); this.sky.uGloom.value = lerp(this.sky.uGloom.value, w.gloom, Math.min(1, dt * 2));
     let next = null; for (const s of W.systems) if (BIG.includes(s.type) && s.type !== 'icejam' && !(s.ghost && s.t0 < g.t) && s.t0 + s.dur > g.t && s.t0 - g.t < 0.4) { next = s; break; }
     const near = next ? smooth(0.4, -0.05, next.t0 - g.t) * (1 - smooth(next.t0 + next.dur * 0.6, next.t0 + next.dur, g.t)) : 0;
-    this.sky.uStorm.value = lerp(this.sky.uStorm.value, near, Math.min(1, dt)); if (next) this.sky.uStormDir.value.set(-Math.cos(next.dir), -Math.sin(next.dir));
+    this.sky.uStorm.value = lerp(this.sky.uStorm.value, near, Math.min(1, dt)); this.sky.uDusty.value = lerp(this.sky.uDusty.value, next && (next.type === 'dust' || next.front) ? 1 : 0, Math.min(1, dt)); if (next) this.sky.uStormDir.value.set(-Math.cos(next.dir), -Math.sin(next.dir));
     // flash decays with a flicker
     this.flash *= Math.exp(-dt * 7.5); w.flash = this.flash > 0.02 ? this.flash * (0.6 + 0.4 * Math.sin(time * 70)) : 0;
     for (const b of [...this.bolts]) { b.t += dt; b.m.material.opacity = b.t < 0.05 ? 1 : b.t < 0.09 ? 0.25 : Math.max(0, 1 - (b.t - 0.09) * 3.2); if (b.t > 0.42) { this.grp.remove(b.m); b.m.geometry.dispose(); b.m.material.dispose(); this.bolts.splice(this.bolts.indexOf(b), 1); } }
@@ -271,7 +289,7 @@ export class Fx {
     this.gu.uSize.value = 0.03 + r.dist * 0.0012; this.wind.visible = this.leaves.visible = ease(this.gu.uDens, smooth(26, 95, W.gust));
     this.gu.uLeafC.value.set(g.t % 24 > 12 && g.t % 24 < 18 ? '#c47a2e' : now.temp < 1 ? '#dfe8f0' : '#7f8a3a');
     this.updateParticles(dt, gdt, dx * W.gust * 0.12, dz * W.gust * 0.12, li);
-    this.updateDebris(gdt); this.updateFunnel(gdt, time);
+    this.updateDebris(gdt); this.updateFunnel(gdt, time); this.updateWall(time);
     if (now.dust > 0.15) for (let k = 0; k < 2; k++) { const a = Math.random() * 60 - 30, d = Math.random() * 50 - 40, x = r.x + dx * d - dz * a, z = r.z + dz * d + dx * a; this.puff({ x, y: g.ground(x, z) + Math.random() * 5, z, vx: dx * W.gust * 0.15, vz: dz * W.gust * 0.15, vy: 0.4, s: 0.5, grow: 1.1, c: k ? '#c49a62' : '#a87c48', life: 1.8, wind: 1 }); }
   }
 
