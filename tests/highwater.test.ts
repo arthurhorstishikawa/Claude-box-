@@ -106,6 +106,13 @@ describe('Highwater weather', () => {
           if (s.ghost || seen.has(s.id) || s.t0 > t) continue;
           seen.add(s.id);
           if (s.type === 'twister') { twisters++; expect(s.t0).toBeGreaterThan(YEAR); expect(seasonOf(s.t0)).not.toBe(3); }
+          const warm = { squall: 16, thunder: 13, hail: 16, twister: 18 }[s.type as string];
+          if (warm && s.t0 > 7) { // the first days are scripted
+            expect(w.airTemp(s.t0), `${s.type} on day ${s.t0}`).toBeGreaterThanOrEqual(warm);
+            const hour = (s.t0 + s.dur / 2) % 1; expect(hour).toBeGreaterThan(0.5); expect(hour).toBeLessThan(0.82);
+          }
+          if (s.t0 > 7) { expect(w.plausible(s.type, s.t0), `${s.type} at ${w.airTemp(s.t0)}C`).toBe(true); expect(w.plausible(s.alt, s.t0), `guess of ${s.alt} for ${s.type}`).toBe(true); }
+          if (['blizzard', 'snow', 'icestorm'].includes(s.type)) expect(w.airTemp(s.t0)).toBeLessThan(3.01);
           if (s.type === 'icestorm') expect(Math.abs(w.baseTemp(s.t0))).toBeLessThan(6);
           if (s.type === 'dust' || s.front > 0.2) { if (w.arid) desertDust++; else plainDust++; }
         }
@@ -115,6 +122,22 @@ describe('Highwater weather', () => {
     expect(dusty).toBeGreaterThan(0); expect(twisters).toBeGreaterThan(0);
     expect(twisters / years).toBeLessThan(0.2);
     expect(desertDust / desert).toBeGreaterThan(2 * plainDust / plain);
+  });
+  it('summer heat builds past 30C and breaks in a violent storm that sends the temperature crashing', () => {
+    let n = 0, hot = 0, squalls35 = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const w = new Weather(seed), seen = new Set<number>();
+      for (let t = 7; t < YEAR * 6; t += 0.25) {
+        w.ensure(t);
+        for (const s of w.systems) if (s.breaks && !seen.has(s.id)) {
+          seen.add(s.id); n++; expect(seasonOf(s.t0) === 1 || seasonOf(s.t0) === 2).toBe(true);
+          const before = w.sample(s.t0).temp, during = w.sample(s.t0 + s.dur * 0.5).temp;
+          if (before > 30) hot++; if (before >= 35 && s.type === 'squall') squalls35++;
+          expect(before - during).toBeGreaterThan(6);
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(40); expect(hot / n).toBeGreaterThan(0.6); expect(squalls35).toBeGreaterThan(5);
   });
   it('a squall over dry ground drives its dust ahead of the rain', () => {
     const w = new Weather(3); w.systems.length = 0; w.head = 99; w.add('squall', 34, 0.25, 0.7).front = 0.9;
