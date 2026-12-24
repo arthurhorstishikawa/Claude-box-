@@ -17,22 +17,30 @@ export const latitude = raw => { const d = (((raw + 90) % 360) + 360) % 360; ret
 export const latText = l => (Math.abs(l) < 0.5 ? 'The equator' : `${Math.round(Math.abs(l))}° ${l > 0 ? 'north' : 'south'}`);
 const key = (x, z) => x + ',' + z;
 
+/**
+ * A first valley somewhere in the world: any kind of land, from the tropics to the edge of the cold, where eight people
+ * could make a start, and of another kind than `not`. High ground is left out of the far north, and dry country lies mostly where deserts do.
+ */
+export function firstLand(rnd = Math.random, not = -1) {
+  const lat = 6 + Math.floor(rnd() * 48), odds = [2.2, lat > 47 ? 0 : 2, 2.4, lat > 14 && lat < 38 ? 3 : lat < 47 ? 0.8 : 0, lat < 14 || lat > 40 ? 2.4 : 1.4]; if (not >= 0) odds[not] = 0; let q = rnd() * odds.reduce((a, b) => a + b, 0), site = 0;
+  while (q > odds[site]) q -= odds[site++]; return codeSeed(1 + Math.floor(rnd() * 99998), site, lat, false);
+}
 export class Globe {
   /** home: the seed of the first valley, which everything else is laid out around. */
   constructor(clim, home = clim) {
     this.clim = clim; this.lands = new Map(); this.fixed = new Map(); this.grounds = new Map(); this.shift = 0;
-    this.fixed.set('0,0', home);
+    this.fixed.set('0,0', home); this.mid = latOf(home);
     // a world worth walking: open sea, mountains and good valleys all within a few days of the first fire
     for (let k = 0; k < 60; k++) {
       this.shift = k * 37; let sea = 0, high = 0, green = 0; for (let z = -4; z <= 4; z++) for (let x = -4; x <= 4; x++) { const t = this.lay(x, z).kind; if (t === 'sea') sea++; else if (t === 'range') high++; else if (t === 'valley' && Math.abs(x) + Math.abs(z) < 5) green++; }
       if (sea > 12 && sea < 34 && high > 7 && green > 12) break;
     }
   }
-  lat(cz) { return latitude(45 - cz * STEP_LAT); }
+  lat(cz) { return latitude(this.mid - cz * STEP_LAT); }
   /** What lies in a land, before anybody has settled it. */
   lay(cx, cz) {
     const s = (this.clim * 7 + this.shift) & 0xffff, lat = this.lat(cz), h = k => hash2(cx * 7 + k, cz * 5 - k, s + 9);
-    if (!cx && !cz) return { kind: 'valley', site: 0, lat };
+    if (!cx && !cz) return { kind: 'valley', site: siteOf(this.fixed.get('0,0')), lat };
     if (cx === -1 && !cz) return { kind: 'valley', site: 1, lat, folk: 'hollin' }; if (!cx && cz === 1) return { kind: 'valley', site: 2, lat, folk: 'saltmere', coast: true }; if (cx === 1 && !cz) return { kind: 'valley', site: 2, lat, folk: 'reedwick' };
     if (Math.abs(lat) >= 70) return { kind: 'ice', site: 1, lat };
     if (!cx && cz === 2) return { kind: 'sea', site: 0, lat }; if (cx === -2 && !cz) return { kind: 'range', site: 1, lat };

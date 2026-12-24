@@ -51,7 +51,7 @@ export const WILDS = {
 };
 /** Which character a land has. Neighbours of the same kind are kept from being twins. */
 export function wildOf(L, r) {
-  const A = Math.abs(L.lat), of = (...k) => k[Math.floor(r * k.length) % k.length]; if (L.folk) return { hollin: 'crags', saltmere: 'fen', reedwick: 'lakes' }[L.folk]; if (!L.cx && !L.cz) return 'meadow';
+  const A = Math.abs(L.lat), of = (...k) => k[Math.floor(r * k.length) % k.length]; if (L.folk) return { hollin: 'crags', saltmere: 'fen', reedwick: 'lakes' }[L.folk]; if (!L.cx && !L.cz && L.site === 0 && L.lat > 30) return 'meadow';
   if (L.kind === 'ice') return of('icefield', 'nunatak', 'springs'); if (L.kind === 'sea') return A > 57 ? of('bergs', 'bergs', 'stacks') : A < 36 ? of('reef', 'isles', 'reef', 'isles') : of('isles', 'stacks', 'open', 'isles'); if (L.kind === 'range') return A < 42 ? of('spires', 'alps', 'spires') : of('alps', 'alps', 'spires');
   if (L.site === 3) return A < 36 ? of('mesa', 'dunes', 'oasis', 'mesa', 'savanna') : of('mesa', 'steppe', 'mesa'); if (A > 58) return of('tundra', 'lakes', 'tundra', 'heather'); if (A < 23) return of('karst', 'jungle', 'savanna', 'jungle', 'karst');
   return [of('meadow', 'downs', 'lakes', 'autumn', 'blossom'), of('crags', 'heather', 'lakes'), of('steppe', 'fen', 'meadow', 'lakes'), 0, of('giants', 'autumn', 'blossom', 'giants')][L.site];

@@ -152,6 +152,8 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **People** (`js/people.js`): everyone has an age, a nature, trades that improve with practice, a
   partner, parents, children and a short story. A person ages ten years to each valley year.
   Children play and eat less, the old bring lore, and heat, cold and hunger are hardest on both.
+- **A new start each time**: the first valley is drawn at random, from river valley, high valley, low
+  country, dry country or deep forest, between 6 and 53 degrees north, and the world is laid out round it.
 - **Living land** (`land.js`): harvests tire the soil, and river mud, manure or a rest under clover
   restore it. Folds hold sheep, goats or cattle that graze, eat hay in winter, breed in spring and
   drown in floods. Floodwater fouls the drinking water and brings fever, which cisterns, wells, a

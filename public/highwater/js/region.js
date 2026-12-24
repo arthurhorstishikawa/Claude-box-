@@ -17,8 +17,8 @@ export const SETTLE = { need: 16, leave: 8, parties: [6, 9] };
 export const settleCost = n => ({ food: 20 + 6 * n, wood: 40, cloth: 6 });
 
 export const VALLEYS = [
-  { good: 'Kind ground and four fair seasons.', bad: 'The river floods most years.' },
-  { good: 'Rock everywhere and rich ore. Few floods.', bad: 'Cold, thin soil and hard gales.' },
+  { good: 'Kind, open ground and good soil.', bad: 'The river floods most years.' },
+  { good: 'Rock everywhere and rich ore. Few floods.', bad: 'Thin soil, hard gales and cooler air.' },
   { good: 'Wide, deep, dark soil and plenty of clay.', bad: 'Great floods, heavy rain and little stone.' },
   { good: 'Warm winters and few great rains.', bad: 'Dust storms, drought and hardly a tree.' },
   { good: 'Timber without end, and sheltered from the wind.', bad: 'Little open ground, wet, and fires run far in a dry year.' },

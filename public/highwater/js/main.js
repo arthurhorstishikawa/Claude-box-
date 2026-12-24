@@ -1,12 +1,13 @@
 // Highwater: boot, input, saving and the frame loop.
 import { DAY, Game } from './village.js';
-import { Realm } from './region.js';
+import { Realm, VALLEYS } from './region.js';
+import { firstLand, latText } from './globe.js';
 import { World } from './render.js';
 import { Fx } from './fx.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
 import { BUILD, faces, BUILD_ORDER, WALLS } from './defs.js';
-import { N, idx } from './terrain.js';
+import { N, SITES, idx, latOf, siteOf } from './terrain.js';
 import { clamp } from './util.js';
 import { icon } from './icons.js';
 import { risk, forecast } from './floodworker.js';
@@ -58,9 +59,10 @@ class App {
   }
   toTitle() { this.ui.close(); this.saved = this.realm.save(); this.title(); }
   seed() { return 1 + Math.floor(Math.random() * 99999); }
-  newGame() {
-    this.rule(new Realm(this.seed())); this.begin();
-    this.ui.card('<h2>Eight people, one river</h2><p>The river feeds your fields and one day it will come for your homes. Watch the sky strip at the top: storms show there first.</p><p>Drag to move, pinch to zoom, twist to turn. Start with a field.</p><div class="row"><button class="btn go" data-act="hide">Begin</button></div>');
+  newGame(not) {
+    this.rule(new Realm(firstLand(Math.random, not))); this.begin();
+    const s = this.game.seed, lat = latOf(s), V = VALLEYS[siteOf(s)], cool = lat + (siteOf(s) === 1 ? 12 : 0), year = cool < 16 ? 'It is hot all year here.' : cool < 33 ? 'Summers are long and hot, winters mild.' : cool < 45 ? 'Summers are warm and winters short.' : 'Winters here are long and cold.';
+    this.ui.card(`<h2>Eight people, one river</h2><p><b>${SITES[siteOf(s)].name}, ${latText(lat)}.</b> ${V.good} ${V.bad} ${year}</p><p>The river feeds your fields and one day it will come for your homes. Watch the sky strip at the top: storms show there first.</p><p>Drag to move, pinch to zoom, twist to turn. Start with a field.</p><div class="row"><button class="btn" data-act="reroll">Another land</button><button class="btn go grow" data-act="hide">Begin</button></div>`);
   }
   begin() {
     this.playing = true; this.game.weather.demo = null; this.game.weather.update(this.game.t, 1e-6, this.game.real); document.body.classList.remove('titled'); $('#title').classList.add('gone');
@@ -221,7 +223,7 @@ function boot(data) {
   const app = window.highwater = new App();
   try { const s = localStorage.getItem(KEY); if (s) app.saved = JSON.parse(s); } catch {}
   if (data?.save) app.saved = data.save;
-  app.realm = new Realm(app.saved?.seed || 7); app.use(app.realm.game); app.realm = { save: () => app.saved }; app.title(); requestAnimationFrame(t => app.frame(t)); app.findCloud();
+  app.realm = new Realm(app.saved?.towns?.find(T => T.id === app.saved.here)?.seed || app.saved?.seed || firstLand()); app.use(app.realm.game); app.realm = { save: () => app.saved }; app.title(); requestAnimationFrame(t => app.frame(t)); app.findCloud();
   window.claude?.hot?.snapshot?.(() => (app.playing && !app.game.over ? { save: app.realm.save() } : {}));
 }
 const start = d => { try { boot(d); } catch (e) { console.error(e); const l = $('#load'); if (l) l.textContent = 'This browser could not start the 3D view. Try an up-to-date browser with WebGL 2.'; } };

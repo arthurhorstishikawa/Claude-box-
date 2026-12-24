@@ -76,7 +76,7 @@ export class Weather {
     this.lastTwist = 0;
     this.nextId = 1;
     this.head = 0;
-    for (const o of OPENING) Object.assign(this.add(o.type, o.t0, o.dur, o.power), { eA: 0, sly: false });
+    for (const o of OPENING) Object.assign(this.add(o.type === 'deluge' && this.site.wet < 0.8 ? 'thunder' : o.type, o.t0, o.dur, o.power), { eA: 0, sly: false });
     this.head = 6.6;
     if (opt.at) { this.systems = []; this.head = opt.at + 0.8; }
     // upstream catchment

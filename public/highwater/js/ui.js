@@ -485,6 +485,7 @@ export class UI {
     if (a === 'turn') { const why = g.turn(this.data); if (why) { this.toast(why, 'warn'); s.play('no'); } else s.play('place'); this.render(); }
     if (a === 'first') { const b = this.data; for (const q of g.buildings) if (q !== b) q.first = false; b.first = !b.first; for (const p of g.people) p.think = 0; s.play('tap'); this.render(); }
     if (a === 'up') { if (g.upgrade(this.data, d.k)) s.play('place'); else s.play('no'); this.render(); }
+    if (a === 'reroll') { s.play('tap'); this.hideCard(); app.newGame(siteOf(g.seed)); return; }
     if (a === 'fallow') { g.restField(this.data, !this.data.rest); s.play('place'); this.render(); }
     if (a === 'buyherd' || a === 'cull') { if (a === 'cull' ? g.cull(this.data) : g.buyHerd(this.data)) s.play('place'); else s.play('no'); this.render(); }
     if (a === 'swapherd') { if (g.swapHerd(this.data, d.k)) s.play('place'); else s.play('no'); this.render(); }

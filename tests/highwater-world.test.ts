@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped module
 import { Realm } from '../public/highwater/js/region.js';
 // @ts-expect-error untyped module
-import { Globe, LAND, SEA } from '../public/highwater/js/globe.js';
+import { Globe, LAND, SEA, firstLand } from '../public/highwater/js/globe.js';
 // @ts-expect-error untyped module
 import { WILDS } from '../public/highwater/js/wilds.js';
 // @ts-expect-error untyped module
@@ -57,5 +57,13 @@ describe('Highwater, the world beyond the valley', () => {
     const r = new Realm(5); r.arrive({ name: 'Old', seed: 1e5 + 4000, days: 2, res: { food: 56, wood: 40, cloth: 6, stone: 12 }, people: [{ name: 'A' }, { name: 'B' }] });
     const d = JSON.parse(JSON.stringify(r.save())); for (const T of d.towns || []) delete T.cell; delete d.charted; delete d.scouts; delete d.origin;
     const b = Realm.load(d); expect(b.towns).toHaveLength(2); const [p, q] = b.towns.map((T: any) => T.cell); expect(p).not.toEqual(q); for (const c of [p, q]) expect(b.knows(c[0], c[1])).toBe(true); expect(b.towns.map((T: any) => T.seed)).toEqual(r.towns.map((T: any) => T.seed)); expect(b.gap(b.towns[0], b.towns[1])).toBeGreaterThan(0);
+  });
+  it('the first valley can be any kind of land at any mild latitude, and the world is laid out round it', () => {
+    let q = 7; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647, sites = new Set<number>(), lats: number[] = [];
+    for (let k = 0; k < 300; k++) { const s = firstLand(rnd); sites.add(siteOf(s)); lats.push(latOf(s)); expect(siteOf(firstLand(rnd, siteOf(s)))).not.toBe(siteOf(s)); }
+    expect(sites.size).toBe(5); expect(Math.min(...lats)).toBeLessThan(10); expect(Math.max(...lats)).toBeGreaterThan(50); expect(Math.max(...lats)).toBeLessThan(56);
+    const seed = codeSeed(777, 4, 18, false), r = new Realm(seed), L = r.globe.land(0, 0); expect([L.site, L.lat, L.seed]).toEqual([4, 18, seed]); expect(r.globe.lat(-1)).toBe(23);
+    const b = Realm.load(JSON.parse(JSON.stringify(r.save()))); expect(b.game.seed).toBe(seed); expect(b.globe.land(0, -3)).toMatchObject({ kind: r.globe.land(0, -3).kind, lat: 33 });
+    expect(new Globe(5).lat(0)).toBe(45);
   });
 });
