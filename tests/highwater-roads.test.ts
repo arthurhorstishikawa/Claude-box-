@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // The game is plain JavaScript served straight from public/, so it carries no type declarations.
 // @ts-expect-error untyped module
-import { Game } from '../public/highwater/js/village.js';
+import { DAY, Game } from '../public/highwater/js/village.js';
 // @ts-expect-error untyped module
 import { KIND } from '../public/highwater/js/terrain.js';
 
@@ -42,7 +42,7 @@ describe('Highwater roads', () => {
     const g = game(), i = 60 * N + 60; g.terrain.kind[i] = KIND.GRASS; g.water.levee[i] = 0; g.terrain.bed[i] = g.terrain.base[i]; g.occ[i] = 0; g.road[i] = 0; g.tread[i] = 4; g.wearRoads(0.05); expect(g.road[i]).toBe(0);
     g.tread[i] = 14; g.wearRoads(0.05); expect(g.road[i]).toBe(3); expect(g.pace(i)).toBeGreaterThan(0.95); expect(g.pace(i)).toBeLessThan(1.3); expect(Game.load(JSON.parse(JSON.stringify(g.save()))).road[i]).toBe(3);
     for (let k = 0; k < 200; k++) g.wearRoads(0.05); expect(g.road[i]).toBe(0);
-    const v = game(), b = put(v, 'weaver', 16); b.want = 2; v.assignJobs(); for (let k = 0; k < 60 * 6 * 10; k++) { v.res.food = 100; v.update(0.1); } expect(v.roads).toBeGreaterThan(5); expect(v.roads).toBeLessThan(400); expect(v.laid).toBe(0);
+    const v = game(), b = put(v, 'weaver', 16); b.want = 2; v.assignJobs(); for (let k = 0; k < 65 * DAY; k++) { v.res.food = 100; v.update(0.1); } expect(v.roads).toBeGreaterThan(5); expect(v.roads).toBeLessThan(400); expect(v.laid).toBe(0);
   });
 
   it('and trees both keep out of the river and off its edge', () => {

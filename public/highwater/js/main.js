@@ -11,7 +11,7 @@ import { clamp } from './util.js';
 import { icon } from './icons.js';
 import { risk, forecast } from './floodworker.js';
 
-const $ = s => document.querySelector(s), KEY = 'highwater.save.v1', SKIP = 10;
+const $ = s => document.querySelector(s), KEY = 'highwater.save.v1', SKIP = 15;
 
 class App {
   constructor() {

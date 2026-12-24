@@ -11,8 +11,8 @@ import { BELL, BIG, Weather, YEAR, severity, SYS } from './weather.js';
 import { PACE, TRADE, TRADES, ageOf, appetite, best, frail, grown, learn, lives, mourn, nameFor, old, remember, settle, worth } from './people.js';
 import { DEEP, LOW, WALLS, BUILD, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms } from './defs.js';
 
-export const DAY = 55;           // real seconds in a day at normal speed
-export const WATER_RATE = 8;     // hydraulic seconds per real second
+export const DAY = 80;           // real seconds in a day at normal speed
+export const WATER_RATE = 440 / DAY; // hydraulic seconds per real second: the same water moves in a day however long the day is
 const STEP = 1.05;               // tallest ledge people climb
 export const WADE = 0.5;         // deepest water people wade
 
@@ -648,7 +648,7 @@ export class Game {
         let bx = 0, bz = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, q = this.depth(p.x + Math.cos(a) * 3, p.z + Math.sin(a) * 3); if (q < 0.45) { bx += Math.cos(a); bz += Math.sin(a); } }
         p.x += bx * 0.45 * dt; p.z += bz * 0.45 * dt;
         p.y = this.terrain.bed[i] + d - 0.55; p.moving = true; p.at = '';
-        this.hurt(p, dt * 0.028, 'flood');
+        this.hurt(p, dt * 1.54 / DAY, 'flood');
         continue;
       }
       p.think = (p.think || 0) - dt;

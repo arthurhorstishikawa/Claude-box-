@@ -32,7 +32,7 @@ describe('Highwater houses and workshops', () => {
   it('clay and ore become brick and iron, and only while there is something to burn', () => {
     const g = new Game(5), kiln = put(g, 'kiln'), furnace = put(g, 'furnace'); g.weather.demo = CALM;
     for (const p of g.people) p.job = 0; g.people[0].job = kiln.id; g.people[1].job = furnace.id; g.t = 1.4;
-    Object.assign(g.res, { wood: 80, clay: 40, ore: 40, brick: 0, iron: 0, food: 200 }); for (let i = 0; i < 260; i++) g.update(0.1);
+    Object.assign(g.res, { wood: 80, clay: 40, ore: 40, brick: 0, iron: 0, food: 200 }); for (let i = 0; i < 4.7 * DAY; i++) g.update(0.1);
     expect(g.res.brick).toBeGreaterThan(1); expect(g.res.iron).toBeGreaterThan(0); expect(g.res.clay).toBeLessThan(40); expect(kiln.lit).toBeGreaterThan(0.5);
     g.res.clay = 0; g.res.ore = 0; const { brick, iron } = g.res; for (let i = 0; i < 60; i++) g.update(0.1);
     expect(g.res.brick).toBe(brick); expect(g.res.iron).toBe(iron); expect(kiln.lack).toBe('clay');
