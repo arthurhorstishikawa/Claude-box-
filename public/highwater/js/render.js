@@ -301,7 +301,7 @@ export class World {
       if (m && above > 1 && dd < 120 && fbm(x * 0.03, z * 0.03, 21, 3) > 0.5 && hash2(i, j, 9) < 0.55) spots.push([x + hash2(i, j, 1) * 4, h, z + hash2(i, j, 2) * 4, hash2(i, j, 3)]);
     }
     const m = new THREE.Mesh(this.geo(pos, nor, colr, mask, ind), this.matGround); m.receiveShadow = false; this.root.add(m);
-    const geos = treeGeo(), M = new THREE.Matrix4(), col = new THREE.Color();
+    const geos = treeGeo(true), M = new THREE.Matrix4(), col = new THREE.Color();
     for (let k = 0; k < 2; k++) {
       const list = spots.filter(s => (s[3] > 0.45 ? 1 : 0) === k).slice(0, 340);
       const im = new THREE.InstancedMesh(geos[k], this.matTree, list.length);
@@ -403,20 +403,24 @@ export class World {
   }
 
   buildTrees() {
-    const geos = treeGeo(); this.treeMesh = geos.map(g => { const m = new THREE.InstancedMesh(g, this.matTree, 1700); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); return m; });
+    this.treeGeos = treeGeo(); this.treeLow = treeGeo(true); this.groves = new Map(); // one batch per kind and quarter of the map, so whole groves off screen are skipped
   }
   updateTrees() {
-    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = V(), P = V(), ax = V(), c = new THREE.Color(), n = [0, 0], g = this.g;
-    for (const t of g.trees) {
-      if (!t.alive) continue; const k = t.type, m = this.treeMesh[k]; if (n[k] >= 1700) continue;
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = V(), P = V(), ax = V(), c = new THREE.Color(), g = this.g, GW = 32, bins = new Map();
+    for (const t of g.trees) if (t.alive) { const k = t.type + (hash2(t.x, t.z, 71) > (t.type ? 0.6 : 0.68) ? 2 : 0), id = ((t.z / GW) | 0) * 64 + ((t.x / GW) | 0) * 4 + k; let L = bins.get(id); if (!L) bins.set(id, L = []); L.push(t); }
+    for (const [id, m] of this.groves) if (!bins.has(id)) m.count = 0;
+    for (const [id, L] of bins) {
+      let m = this.groves.get(id), n = 0; if (!m || m.instanceMatrix.count < L.length) { if (m) { this.root.remove(m); m.dispose(); } m = new THREE.InstancedMesh(this.treeGeos[id % 4], this.matTree, L.length + 24); m.castShadow = m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); const gx = ((id >> 2) % 16) * GW + GW / 2, gz = (id >> 6) * GW + GW / 2; let lo = 1e9, hi = -1e9; for (const t of L) { const y = g.terrain.bed[idx(t.x, t.z)]; lo = Math.min(lo, y); hi = Math.max(hi, y); } m.boundingSphere = new THREE.Sphere(V(gx, (lo + hi) / 2 + 2, gz), Math.hypot(GW * 0.75, (hi - lo) / 2 + 4) + 3); this.root.add(m); this.groves.set(id, m); }
+      const k = (id % 4) & 1; for (const t of L) {
       const r = hash2(t.x, t.z, 3), y = g.terrain.bed[idx(t.x, t.z)];
       if (t.fall) { ax.set(Math.sin(t.dir), 0, -Math.cos(t.dir)); Q.setFromAxisAngle(ax, -t.fall * t.fall * 1.5); } else Q.setFromAxisAngle(ax.set(0, 1, 0), Math.floor(r * 4) * 1.5708);
-      const s = t.size * 1.18; S.set(s, s * (0.95 + r * 0.25), s); P.set(t.x + 0.5, y, t.z + 0.5); M.compose(P, Q, S); m.setMatrixAt(n[k], M);
+      const s = t.size * 1.18; S.set(s, s * (0.95 + r * 0.25), s); P.set(t.x + 0.5, y, t.z + 0.5); M.compose(P, Q, S); m.setMatrixAt(n, M);
       const a = this.U.uAutumn.value * (k ? 0.12 : 1);
       c.setRGB(lerp(0.86 + r * 0.26, 1.5 + r * 1.1, a), lerp(0.88 + hash2(t.x, t.z, 4) * 0.2, 0.72 + r * 0.35, a), lerp(0.8 + r * 0.2, 0.3, a));
-      if (k) c.multiplyScalar(0.72); m.setColorAt(n[k]++, c);
+      if (k) c.multiplyScalar(id % 4 === 3 ? 0.62 : 0.74); else if (id % 4 === 2) c.multiplyScalar(1.16); m.setColorAt(n++, c);
+      }
+      m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
     }
-    this.treeMesh.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
     this.shadowDirty = true;
   }
 
@@ -479,11 +483,16 @@ export class World {
   buildPeople() {
     const mk = (g, cast = true) => { const m = new THREE.InstancedMesh(g, this.matModel, 90); m.castShadow = cast; m.frustumCulled = false; m.count = 0; this.root.add(m); return m; };
     this.pp = {
-      body: mk(part([[-0.17, 0.3, -0.11, 0.34, 0.38, 0.22, '#ffffff'], [-0.19, 0.27, -0.13, 0.38, 0.1, 0.26, '#e6e6e6']])),
-      head: mk(part([[-0.13, 0.69, -0.13, 0.26, 0.26, 0.26, '#ffffff'], [-0.08, 0.8, 0.12, 0.04, 0.05, 0.02, '#222222'], [0.04, 0.8, 0.12, 0.04, 0.05, 0.02, '#222222']])),
+      body: mk(part([[-0.17, 0.3, -0.11, 0.34, 0.38, 0.22, '#ffffff'], [-0.19, 0.24, -0.13, 0.38, 0.16, 0.26, '#eeeeee'], [-0.185, 0.4, -0.125, 0.37, 0.055, 0.25, '#7a5a3c'], [-0.035, 0.395, 0.12, 0.07, 0.065, 0.02, '#e0b860'], [-0.07, 0.6, 0.105, 0.14, 0.08, 0.02, '#d8d8d8']])),
+      head: mk(part([[-0.13, 0.69, -0.13, 0.26, 0.26, 0.26, '#ffffff'], [-0.08, 0.8, 0.12, 0.04, 0.05, 0.02, '#222222'], [0.04, 0.8, 0.12, 0.04, 0.05, 0.02, '#222222'], [-0.025, 0.75, 0.13, 0.05, 0.05, 0.03, '#e6d2c4'], [-0.15, 0.79, -0.03, 0.03, 0.07, 0.07, '#f0e2d8'], [0.12, 0.79, -0.03, 0.03, 0.07, 0.07, '#f0e2d8']])),
       hair: mk(part([[-0.15, 0.86, -0.16, 0.3, 0.13, 0.3, '#ffffff'], [-0.15, 0.7, -0.16, 0.3, 0.2, 0.08, '#ffffff']]), false),
-      leg: mk(part([[-0.065, -0.3, -0.07, 0.13, 0.3, 0.14, '#ffffff']])),
-      arm: mk(part([[-0.05, -0.32, -0.06, 0.1, 0.36, 0.12, '#ffffff']])),
+      long: mk(part([[-0.15, 0.87, -0.16, 0.3, 0.12, 0.31, '#ffffff'], [-0.155, 0.56, -0.17, 0.31, 0.34, 0.09, '#f0f0f0'], [-0.16, 0.66, -0.09, 0.04, 0.22, 0.12, '#f4f4f4'], [0.12, 0.66, -0.09, 0.04, 0.22, 0.12, '#f4f4f4']]), false),
+      beard: mk(part([[-0.1, 0.65, 0.1, 0.2, 0.1, 0.05, '#ffffff'], [-0.13, 0.7, 0.05, 0.03, 0.14, 0.09, '#f0f0f0'], [0.1, 0.7, 0.05, 0.03, 0.14, 0.09, '#f0f0f0']]), false),
+      leg: mk(part([[-0.065, -0.19, -0.07, 0.13, 0.19, 0.14, '#ffffff'], [-0.072, -0.3, -0.075, 0.145, 0.12, 0.19, '#6a4a34']])),
+      arm: mk(part([[-0.055, -0.2, -0.065, 0.11, 0.24, 0.13, '#ffffff'], [-0.06, -0.21, -0.07, 0.12, 0.03, 0.14, '#cfcfcf']])),
+      fist: mk(part([[-0.045, -0.32, -0.055, 0.09, 0.12, 0.11, '#ffffff']]), false),
+      straw: mk(part([[-0.27, 0.93, -0.27, 0.54, 0.04, 0.54, '#d9b868'], [-0.15, 0.96, -0.15, 0.3, 0.12, 0.3, '#e2c57c'], [-0.155, 0.965, -0.155, 0.31, 0.04, 0.31, '#9c4a36']])),
+      cloak: mk(part([[-0.21, 0.2, -0.17, 0.42, 0.5, 0.12, '#ffffff'], [-0.23, 0.36, -0.12, 0.06, 0.32, 0.22, '#eeeeee'], [0.17, 0.36, -0.12, 0.06, 0.32, 0.22, '#eeeeee'], [-0.17, 0.68, -0.18, 0.34, 0.33, 0.12, '#f4f4f4'], [-0.17, 0.95, -0.08, 0.34, 0.06, 0.2, '#ffffff'], [-0.175, 0.72, -0.08, 0.04, 0.24, 0.16, '#eeeeee'], [0.135, 0.72, -0.08, 0.04, 0.24, 0.16, '#eeeeee']])),
       tool: mk(part([[-0.025, -0.75, -0.02, 0.05, 0.75, 0.05, '#8d6240'], [-0.03, -0.82, -0.16, 0.07, 0.12, 0.34, '#9aa0a3']])),
       spear: mk(part([[-0.025, -0.55, -0.025, 0.05, 1.55, 0.05, '#8d6240'], [-0.05, 1.0, -0.03, 0.1, 0.24, 0.06, '#c4ccd0']])),
       helm: mk(part([[-0.17, 0.88, -0.17, 0.34, 0.16, 0.34, '#ffffff'], [-0.04, 1.02, -0.18, 0.08, 0.08, 0.36, '#ffffff']])),
@@ -500,9 +509,9 @@ export class World {
   }
   updatePeople(time) {
     const units = this.g.raid?.units || [], all = units.length ? [...this.g.people, ...units] : this.g.people, guard = new Set(); for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id); const babe = this.g.t - 1.6 / PACE; let arm = Math.floor(this.g.arms || 0), sp = 0, hm = 0, sh = 0;
-    for (const k in this.pp) this.pp[k] = this.roomFor(this.pp[k], all.length * (k === 'leg' || k === 'arm' ? 2 : 1));
+    for (const k in this.pp) this.pp[k] = this.roomFor(this.pp[k], all.length * (k === 'leg' || k === 'arm' || k === 'fist' ? 2 : 1));
     const p = this.pp, O = new THREE.Object3D(), L = new THREE.Object3D(), M = new THREE.Matrix4(), c = new THREE.Color(), g = this.g; let n = 0, tool = 0, pack = 0;
-    const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
+    const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], cloth = ['#6b5a48', '#4d4a44', '#7d6a50', '#55483c'], cape = ['#8f9a5c', '#b08a52', '#7f97a8', '#b5674a'], num = { hair: 0, long: 0, beard: 0, straw: 0, cloak: 0 }, wx = g.weather.now, foul = wx.rain > 0.12 || wx.snow > 0.1 || wx.temp < -1, hot = wx.temp > 23 && wx.cloud < 0.6 && !g.isNight, hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
     for (const q of all) {
       const post = q.side ? q.side : q.job && guard.has(q.job) ? 'guard' : '', mail = post === 'guard' && this.g.bmap?.get(q.job)?.kind === 'guard' && arm-- > 0;
       if (q.inside || q.away || q.delay > 0 || (q.born > babe)) continue;
@@ -510,11 +519,15 @@ export class World {
       O.position.set(q.x, q.y + Math.abs(wk) * 0.05, q.z); O.rotation.set(0, q.face, 0);
       const lean = g.weather.gust > 45 && q.moving ? 0.22 : busy ? 0.12 + 0.1 * Math.max(0, Math.sin(time * 5 + q.id)) : 0; O.rotation.order = 'YXZ'; O.rotation.x = q.swept ? 0.9 : lean;
       const age = q.side || q.born === undefined ? 30 : ageOf(q, g.t), size = age < GROWN ? 0.5 + 0.5 * age / GROWN : age > OLD ? 0.95 : 1; O.scale.setScalar(1.12 * size); O.updateMatrix();
-      p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, c.set(q.side === 'foe' ? '#3a3230' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, c.set(skin[q.skin])); p.hair.setMatrixAt(n, O.matrix); p.hair.setColorAt(n, c.set(age > 54 + q.id % 14 ? '#cfcac0' : hair[q.id % 5]));
+      p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, c.set(q.side === 'foe' ? '#3a3230' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, c.set(skin[q.skin])); {
+        const mane = age > 54 + q.id % 14 ? '#cfcac0' : hair[q.id % 5], wet = foul && !mail && !q.side && !q.swept, m = q.id % 5 < 2 ? 'long' : 'hair';
+        if (wet) { p.cloak.setMatrixAt(num.cloak, O.matrix); p.cloak.setColorAt(num.cloak++, c.set(cape[q.id % 4])); } else { p[m].setMatrixAt(num[m], O.matrix); p[m].setColorAt(num[m]++, c.set(mane)); if (hot && !post && age > 5 && q.id % 3) p.straw.setMatrixAt(num.straw++, O.matrix); }
+        if (age > 19 && q.id % 7 > 4) { p.beard.setMatrixAt(num.beard, O.matrix); p.beard.setColorAt(num.beard++, c.set(mane)); }
+      }
       for (const s of [0, 1]) {
-        L.position.set(s ? 0.09 : -0.09, 0.3, 0); L.rotation.set(wk * (s ? 0.8 : -0.8), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.leg.setMatrixAt(n * 2 + s, M);
+        L.position.set(s ? 0.09 : -0.09, 0.3, 0); L.rotation.set(wk * (s ? 0.8 : -0.8), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.leg.setMatrixAt(n * 2 + s, M); p.leg.setColorAt(n * 2 + s, c.set(cloth[q.id % 4]));
         const swing = jab && s ? -1.5 + Math.sin(time * 9 + q.id) * 0.35 : q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && s ? -1.35 + Math.sin(time * 5 + q.id) * 1.0 : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);
-        L.position.set(s ? 0.225 : -0.225, 0.66, 0); L.rotation.set(swing, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.arm.setMatrixAt(n * 2 + s, M); p.arm.setColorAt(n * 2 + s, c.set(skin[q.skin]));
+        L.position.set(s ? 0.225 : -0.225, 0.66, 0); L.rotation.set(swing, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.arm.setMatrixAt(n * 2 + s, M); p.arm.setColorAt(n * 2 + s, c.set(q.side === 'foe' ? '#4a3a34' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.fist.setMatrixAt(n * 2 + s, M); p.fist.setColorAt(n * 2 + s, c.set(skin[q.skin]));
         if (busy && s) { L.position.set(0.225, 0.4, 0.22); L.rotation.set(swing - 1.2, 0, 0); L.position.y += Math.cos(swing) * -0.05 + 0.1; L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.tool.setMatrixAt(tool++, M); }
       }
       if (post) {
@@ -524,7 +537,7 @@ export class World {
       if ((q.trip && !post) || q.load) { L.position.set(0, 0.32, -0.3); L.rotation.set(0, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.hand.setMatrixAt(pack++, M); }
       n++;
     }
-    for (const k in p) { const m = p[k]; m.count = k === 'tool' ? tool : k === 'spear' ? sp : k === 'helm' ? hm : k === 'shield' ? sh : k === 'hand' ? pack : k === 'leg' || k === 'arm' ? n * 2 : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const k in p) { const m = p[k]; m.count = k === 'tool' ? tool : k === 'spear' ? sp : k === 'helm' ? hm : k === 'shield' ? sh : k === 'hand' ? pack : k === 'leg' || k === 'arm' || k === 'fist' ? n * 2 : k in num ? num[k] : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
 
   // ---------------------------------------------------------------- light and air
@@ -656,7 +669,9 @@ export class World {
     this.U.uTime.value = time;
     if (this.shadowDirty || this.frame % 4 === 0) { this.r.shadowMap.needsUpdate = true; this.shadowDirty = false; }
   }
-  draw() { this.r.render(this.scene, this.cam); }
+  /** Groves far from the eye are drawn with simpler trees. */
+  thin() { const c = this.cam.position; for (const [id, m] of this.groves) { const s = m.boundingSphere, d = Math.hypot(c.x - s.center.x, c.y - s.center.y, c.z - s.center.z) - 22, g = (d > (m.geometry === this.treeLow[id % 4] ? 26 : 30) ? this.treeLow : this.treeGeos)[id % 4]; if (m.geometry !== g) m.geometry = g; } }
+  draw() { this.thin(); this.r.render(this.scene, this.cam); }
 
   /** Trade sharpness for smoothness on slower phones. */
   adapt(ms) {

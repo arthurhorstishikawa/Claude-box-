@@ -51,6 +51,13 @@ describe('Highwater roads', () => {
     expect(g.earthwork(bed % N, (bed / N) | 0, 'path')).toBe('deep'); g.tread[bed] = g.tread[edge] = 99; g.wearRoads(0.05); expect(g.road[bed]).toBe(0); expect(g.road[edge]).toBe(0);
   });
 
+  it('know at once when there is no way through, and never deny one that exists', () => {
+    const g = game(), h = g.terrain.home; for (let i = 0; i < 45; i++) for (const k of ['round', 'weaver']) { const x = h.x - 14 + (i * 7) % 29, z = h.z - 14 + (i * 11) % 29; g.res.wood = g.res.stone = g.res.cloth = 300; if (g.canPlace(k, x, z).ok) g.place(k, x, z).prog = 1; }
+    g.bmap = new Map(g.buildings.map((q: any) => [q.id, q])); g.real += 5; const linked = g.linked; let found = 0;
+    for (let i = 0; i < 160; i++) { const ax = h.x - 18 + (i * 5) % 37, az = h.z - 18 + (i * 13) % 37, bx = h.x - 18 + (i * 17) % 37, bz = h.z - 18 + (i * 3) % 37, may = g.linked(az * N + ax, bz * N + bx); g.linked = () => true; const p = g.findPath(ax + 0.5, az + 0.5, bx + 0.5, bz + 0.5, g.occ[bz * N + bx], 20000); g.linked = linked; if (p) { found++; expect(may).toBe(true); } }
+    expect(found).toBeGreaterThan(40);
+  });
+
   it('survive saving, vanish under a new building, and are absent from older saves', () => {
     const g = game(), b = put(g, 'weaver', 14); street(g, b, 2); const n = g.roads, d = JSON.parse(JSON.stringify(g.save())), q = Game.load(d); expect(q.roads).toBe(n); expect(q.road.every((v: number, k: number) => v === g.road[k])).toBe(true);
     delete d.road; delete d.muddy; delete d.tread; delete d.ease; const o = Game.load(d); expect(o.roads).toBe(0); for (let i = 0; i < 10; i++) o.update(0.1);

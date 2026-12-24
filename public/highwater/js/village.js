@@ -16,6 +16,7 @@ const STEP = 1.05;               // tallest ledge people climb
 export const WADE = 0.5;         // deepest water people wade
 
 const none = () => Object.fromEntries(GOODS.map(k => [k, 0]));
+const PX = [1, 0, 1, -1], PZ = [0, 1, 1, 1];
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
 
 const WORN = 6; // passes, fading over days, that turn grass into a trail
@@ -433,19 +434,19 @@ export class Game {
 
   passCost(i, from, target) {
     const T = this.terrain.bed, W = this.water, o = this.occ[i];
-    let y = T[i], d = W.h[i];
+    let y = T[i], d = W.h[i], tight = 0;
     if (o) {
       const b = this.bmap.get(o);
       if (b && b.kind === 'bridge' && b.prog >= 1) { y = b.y; d = Math.max(0, T[i] + W.h[i] - b.y); }
       else if (b && b.kind === 'field') d += 0;
       else if (b && WALLS.includes(b.kind)) d += this._foe ? 0 : 0.02;
-      else if (b && b.kind !== 'bridge' && o !== target && o !== this.startOcc) return -1;
+      else if (b && b.kind !== 'bridge' && o !== target && o !== this.startOcc) { if (!this._squeeze) return -1; tight = 7; }
     }
     this._y = y;
     if (d > WADE) return -1;
     if (from !== null && Math.abs(y - from) > STEP) return -1;
     const pace = o ? 1 : this.pace(i); // worth a detour, not a day trip
-    return OPEN / pace + (this._foe && o && WALLS.includes(this.bmap.get(o)?.kind) ? 9 * BUILD[this.bmap.get(o).kind].tough : 0) + d * 7 + (this.treeAt.has(i) ? 0.8 : 0) + (from !== null ? Math.abs(y - from) * 0.8 : 0);
+    return tight + OPEN / pace + (this._foe && o && WALLS.includes(this.bmap.get(o)?.kind) ? 9 * BUILD[this.bmap.get(o).kind].tough : 0) + d * 7 + (this.treeAt.has(i) ? 0.8 : 0) + (from !== null ? Math.abs(y - from) * 0.8 : 0);
   }
 
   /** How fast the ground carries a walker. Open ground is slow and wet ground slower; rain spoils a path too, never paving. */
@@ -472,6 +473,19 @@ export class Game {
   countRoads() { let n = 0, m = 0; for (let i = 0; i < N * N; i++) if (this.road[i]) { n++; if (this.road[i] !== 3) m++; } this.roads = n; this.laid = m; }
 
   /** A* over the valley floor. Water, cliffs and walls are obstacles, so floods cut roads. */
+  /** Which cells can be walked between, as one number per walkable patch. Kept for a second or so. */
+  patches() {
+    const w = this._patch ||= { at: -9, id: new Int32Array(N * N), y: new Float32Array(N * N) }; if (this.real - w.at < 1.2 && this.real >= w.at) return w.id; w.at = this.real;
+    const id = w.id, Y = w.y, root = i => { while (id[i] !== i) { id[i] = id[id[i]]; i = id[i]; } return i; }, so = this.startOcc; this.startOcc = 0;
+    for (let i = 0; i < N * N; i++) { const c = this.passCost(i, null, 0); id[i] = c < 0 ? -1 : i; Y[i] = this._y; } this.startOcc = so;
+    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const i = z * N + x; if (id[i] < 0) continue; for (let k = 0; k < 4; k++) { const a = x + PX[k], b = z + PZ[k]; if (a < 0 || a >= N || b >= N) continue; const j = b * N + a; if (id[j] < 0 || Math.abs(Y[i] - Y[j]) > STEP) continue; const p = root(i), q = root(j); if (p !== q) id[p] = q; } }
+    for (let i = 0; i < N * N; i++) if (id[i] >= 0) id[i] = root(i); return id;
+  }
+  /** False when there is surely no way between two cells: far cheaper to know than to search for. */
+  linked(s, g) {
+    const id = this.patches(), near = i => { const o = this.occ[i], out = new Set(); if (id[i] >= 0) out.add(id[i]); const b = o && this.bmap.get(o), x0 = b ? b.x : i % N, z0 = b ? b.z : (i / N) | 0; for (let z = z0 - 1; z <= z0 + (b ? b.d : 1); z++) for (let x = x0 - 1; x <= x0 + (b ? b.w : 1); x++) if (inside(x, z) && id[z * N + x] >= 0) out.add(id[z * N + x]); return out; };
+    if (this.occ[s] && this.occ[s] === this.occ[g]) return true; const a = near(s); for (const k of near(g)) if (a.has(k)) return true; return false;
+  }
   findPath(sx, sz, tx, tz, target = 0, most = 12000) {
     const s = idx(clamp(sx | 0, 0, N - 1), clamp(sz | 0, 0, N - 1)), g = idx(clamp(tx | 0, 0, N - 1), clamp(tz | 0, 0, N - 1));
     if (s === g) return [];
@@ -483,7 +497,7 @@ export class Game {
       if (heap.length) { heap[0] = li; pr[0] = lp; let k = 0; for (;;) { let c = k * 2 + 1; if (c >= heap.length) break; if (c + 1 < heap.length && pr[c + 1] < pr[c]) c++; if (pr[k] <= pr[c]) break; [pr[c], pr[k]] = [pr[k], pr[c]]; [heap[c], heap[k]] = [heap[k], heap[c]]; k = c; } }
       return r;
     };
-    this.startOcc = this.occ[s]; if (this.passCost(g, null, target) < 0) return null; this.passCost(s, null, target);
+    this.startOcc = this.occ[s]; if (this.passCost(g, null, target) < 0) return null; if (!this._foe && !this._squeeze && !this.linked(s, g)) return null; this.passCost(s, null, target);
     pf.cost[s] = 0; pf.stamp[s] = tag; pf.from[s] = -1; pf.y[s] = this._y;
     push(s, 0);
     const gx = g % N, gz = (g / N) | 0;
@@ -658,13 +672,15 @@ export class Game {
         p.at = '';
         if (!p.path && p.wait <= 0 && this.pathBudget > 0) {
           this.pathBudget--;
-          p.path = this.findPath(p.x, p.z, g.x, g.z, g.target || 0); p.pi = 0;
-          if (!p.path) { p.wait = 1.6 + (p.id % 5) * 0.3; if (g.act === 'work') p.spot = null; }
+          p.path = this.findPath(p.x, p.z, g.x, g.z, g.target || 0); p.pi = 0; p.squeeze = false;
+          if (!p.path && (p.stuck = (p.stuck || 0) + 1) > 1) { this._squeeze = p.squeeze = true; p.path = this.findPath(p.x, p.z, g.x, g.z, g.target || 0, 4000); this._squeeze = false; } if (p.path) p.stuck = 0; // walled in: edge through between the houses
+          if (!p.path) { p.wait = (1.6 + (p.id % 5) * 0.3) * Math.min(6, p.stuck || 1); if (g.act === 'work') p.spot = null; }
         }
         if (p.path && p.pi < p.path.length) {
           const c = p.path[p.pi], tx = (c % N) + 0.5, tz = ((c / N) | 0) + 0.5;
           // the road may have flooded since we set out
-          if (this.passCost(c, null, g.target || 0) < 0) { p.path = null; p.wait = 0.5; p.moving = false; }
+          this._squeeze = p.squeeze; const shut = this.passCost(c, null, g.target || 0) < 0; this._squeeze = false;
+          if (shut) { p.path = null; p.wait = 0.5; p.moving = false; }
           else {
             const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz) || 1;
             const head = now.wind > 45 ? 1 - Math.min(0.45, (now.wind - 45) / 160) : 1;

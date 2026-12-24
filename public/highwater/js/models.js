@@ -15,12 +15,22 @@ const FACES = [
 
 /** Boxes: [x, y, z, w, h, d, colour, flags]. flags.glow marks lit windows; flags.bottom keeps the underside. */
 export function mesh(boxes, seed = 1, jitter = 0.07) {
+  // a face pressed flat against, or sunk into, another box can never be seen, so it is not drawn
+  const E = 0.004, buried = (b, nx, ny, nz) => {
+    const [x, y, z, w, h, d] = b, px = nx > 0 ? x + w : x, py = ny > 0 ? y + h : y, pz = nz > 0 ? z + d : z;
+    for (const o of boxes) { if (o === b) continue;
+      if (nx ? !(o[0] < px + nx * E && o[0] + o[3] > px + nx * E) : o[0] > x + E || o[0] + o[3] < x + w - E) continue;
+      if (ny ? !(o[1] < py + ny * E && o[1] + o[4] > py + ny * E) : o[1] > y + E || o[1] + o[4] < y + h - E) continue;
+      if (nz ? !(o[2] < pz + nz * E && o[2] + o[5] > pz + nz * E) : o[2] > z + E || o[2] + o[5] < z + d - E) continue;
+      return true; }
+    return false;
+  };
   const pos = [], nor = [], colr = [], glow = [], ind = [];
   boxes.forEach((b, n) => {
     const [x, y, z, w, h, d, c, f] = b;
     col.set(c); const j = 1 + (hash2(n, seed, 5) - 0.5) * 2 * jitter;
     for (const [nx, ny, nz, q, sh] of FACES) {
-      if (ny === -1 && !(f && f.bottom)) continue;
+      if ((ny === -1 && !(f && f.bottom)) || (!(f && f.glow) && buried(b, nx, ny, nz))) continue;
       const o = pos.length / 3;
       for (const [a, e, g] of q) {
         pos.push(x + a * w, y + e * h, z + g * d); nor.push(nx, ny, nz);
@@ -62,7 +72,7 @@ function frame(w, d, h, o, wall, wall2, B) {
     if (y < o + 1.05) { const s = (w - 0.62) / 2; B.push([x0 - e, y, z0 + d - t, s + e, h / n, t, c], [x0 + s + 0.62, y, z0 + d - t, s + e, h / n, t, c]); }
     else B.push([x0 - e, y, z0 + d - t, w + 2 * e, h / n, t, c]);
   }
-  B.push([-0.31, o, z0 + d - 0.12, 0.62, 1.0, 0.06, C.dark]);
+  door(B, 0, o, z0 + d - 0.02);
 }
 
 export const MILL_Y = 3.5;
@@ -83,37 +93,64 @@ function wheel(B, x = 0, y = 0) {
 /** The turning part on its own, centred on the shaft. */
 export function rotor(b) { if (b.kind === 'sawmill') { const B = []; wheel(B); return mesh(B, b.id); } const B = []; sails(b.roof ?? 1, B, 0, 0, b.furl); return mesh(B, b.id); }
 
-/** A stepped gable roof of thatch blocks; `hp` drops blocks so damage can be seen. */
+/** A stepped gable roof of overlapping shingles; `hp` drops shingles so damage can be seen. */
 function gable(w, d, o, hp, c1, c2, B, seed, step = 0.24, over = 0.28) {
-  const rows = Math.ceil((d / 2 + over) / 0.36), blocks = Math.ceil((w + over * 2) / 0.5), bw = (w + over * 2) / blocks;
-  for (let r = 0; r < rows; r++) for (const s of [-1, 1]) for (let k = 0; k < blocks; k++) {
-    const q = hash2(k + r * 13 + (s > 0 ? 71 : 0), seed, 9);
-    if (q > hp * 1.12) continue;
-    const zz = d / 2 + over - r * 0.36;
-    B.push([-w / 2 - over + k * bw, o + r * step - q * 0.03, s > 0 ? zz - 0.38 : -zz, bw, step + 0.06, 0.38, q > 0.5 ? c1 : c2]);
+  const rows = Math.ceil((d / 2 + over) / 0.36), blocks = Math.ceil((w + over * 2) / 0.36), bw = (w + over * 2) / blocks, x0 = -w / 2 - over, tile = c1 === C.tile || c1 === '#5d6468' || hash2(1, 1, c1.length) < 0, mix = q => shade(q > 0.5 ? c1 : c2, 0.93 + ((q * 7.3) % 1) * 0.14);
+  for (let r = 0; r < rows; r++) for (const s of [-1, 1]) for (let k = 0; k <= blocks; k++) {
+    const q = hash2(k + r * 13 + (s > 0 ? 71 : 0), seed, 9); if (q > hp * 1.12) continue;
+    const half = r % 2 ? 0.5 : 0, a = Math.max(0, k - half), e = Math.min(blocks, k + 1 - half); if (e - a < 0.05) continue; // each course breaks joint with the one below
+    const zz = d / 2 + over - r * 0.36, lip = tile ? 0.02 : q * 0.09; B.push([x0 + a * bw, o + r * step - q * 0.03, s > 0 ? zz - 0.38 : -zz - lip, (e - a) * bw, step + 0.06, 0.38 + lip, mix(q)]);
   }
-  const top = o + rows * step;
-  for (let k = 0; k < blocks; k++) if (hash2(k, seed, 3) < hp * 1.2) B.push([-w / 2 - over + k * bw, top - 0.05, -0.2, bw, 0.18, 0.4, c2]);
-  // gable ends
-  for (let r = 0; r < rows - 1; r++) { const hw = d / 2 - r * 0.36 - 0.1; if (hw > 0.1) for (const s of [-1, 1]) B.push([s > 0 ? w / 2 - 0.16 : -w / 2, o + r * step, -hw, 0.16, step, hw * 2, C.plank2]); }
+  const top = o + rows * step, ridge = shade(c2, 0.86);
+  for (let k = 0; k < blocks; k++) if (hash2(k, seed, 3) < hp * 1.2) B.push([x0 + k * bw, top - 0.05 + (k % 2) * 0.02, -0.17, bw, 0.17, 0.34, ridge]);
+  if (!tile && hp > 0.6) for (const x of [-w * 0.3, w * 0.3]) B.push([x - 0.03, top + 0.02, -0.24, 0.07, 0.16, 0.48, C.log2]); // pegs that hold the thatch down
+  for (let r = 0; r < rows - 1; r++) { const hw = d / 2 - r * 0.36 - 0.1; if (hw > 0.1) for (const s of [-1, 1]) B.push([s > 0 ? w / 2 - 0.16 : -w / 2, o + r * step, -hw, 0.16, step, hw * 2, r % 2 ? C.plank2 : C.plank]); }
+  // barge boards along the gable edge, rafter ends under the eaves
+  if (hp > 0.35) { for (let r = 0; r < rows; r++) for (const s of [-1, 1]) for (const e of [-1, 1]) { const zz = d / 2 + over - r * 0.36; B.push([e > 0 ? w / 2 + over - 0.03 : x0 - 0.04, o + r * step - 0.09, s > 0 ? zz - 0.37 : -zz - 0.01, 0.07, step + 0.08, 0.38, C.log]); }
+    const n = Math.max(2, Math.round(w / 0.8)); for (let k = 0; k <= n; k++) for (const s of [-1, 1]) B.push([-w / 2 + 0.05 + k * (w - 0.18) / n, o - 0.1, s > 0 ? d / 2 : -d / 2 - over * 0.7, 0.08, 0.1, over * 0.7, C.log]); }
   return top;
 }
+const shades = new Map(), shade = (c, k) => { const q = Math.round(k * 25) / 25, id = c + q; let v = shades.get(id); if (!v) { v = '#' + new THREE.Color(c).multiplyScalar(q).getHexString(); shades.set(id, v); } return v; };
+const PAINT = ['#2f7f7c', '#b8432f', '#5f7d4c', '#3f6a94', '#8a5a3b', '#c9a455'];
 
+/** A framed, lit window on a wall facing along z (or x), with shutters painted in the house's own colour. */
+function pane(B, x, y, z, w = 0.36, h = 0.36, side = 0, shut = true) {
+  const paint = PAINT[Math.floor(hash2(seed0, 3, 41) * PAINT.length)], put = side ? (u, v, l, k, q, t, c, f) => B.push([side > 0 ? x + q : x - q - t, v, z + u, t, k, l, c, f]) : (u, v, l, k, q, t, c, f) => B.push([x + u, v, z + q, l, k, t, c, f]);
+  put(0, y, w, h, 0, 0.05, C.glow, { glow: 1 }); put(w / 2 - 0.02, y, 0.04, h, 0.05, 0.02, C.log); put(0, y + h / 2 - 0.02, w, 0.04, 0.05, 0.02, C.log);
+  put(-0.05, y + h, w + 0.1, 0.06, 0, 0.09, C.log2); put(-0.07, y - 0.06, w + 0.14, 0.06, 0, 0.13, C.log2);
+  if (shut && shabby > 0.5) for (const u of [-0.17, w + 0.03]) if (hash2(u * 50, seed0, 8) < shabby * 1.3) { put(u, y - 0.01, 0.14, h + 0.02, 0, 0.05, paint); put(u + 0.02, y + h * 0.5 - 0.02, 0.1, 0.04, 0.05, 0.015, C.log); }
+}
+/** A boarded door with posts, lintel, latch and step. */
+function door(B, x, o, z, w = 0.62, h = 1.0) {
+  B.push([x - w / 2, o, z - 0.06, w, h, 0.05, C.dark]); for (let k = 0; k < 3; k++) B.push([x - w / 2 + 0.05 + k * (w - 0.1) / 3, o + 0.03, z - 0.02, (w - 0.1) / 3 - 0.02, h - 0.07, 0.04, k % 2 ? '#6b452b' : '#7a5233']);
+  for (const y of [0.2, 0.68]) B.push([x - w / 2 + 0.05, o + y, z + 0.02, w - 0.1, 0.06, 0.02, C.iron]); B.push([x + w / 2 - 0.16, o + 0.46, z + 0.02, 0.06, 0.08, 0.04, '#c98f3a']);
+  for (const e of [-1, 1]) B.push([x + e * (w / 2 + 0.03) - 0.05, o, z - 0.05, 0.1, h + 0.02, 0.11, C.log]); B.push([x - w / 2 - 0.12, o + h, z - 0.06, w + 0.24, 0.11, 0.14, C.log2], [x - w / 2 - 0.02, o - 0.12, z, w + 0.04, 0.12, 0.2, C.stone]);
+}
 function windows(w, d, o, B) {
-  for (const s of [-1, 1]) B.push([s * (w / 2) - (s > 0 ? 0.02 : 0.04), o + 0.5, -0.25, 0.06, 0.4, 0.5, C.glow, { glow: 1 }]);
-  B.push([w * 0.24, o + 0.5, d / 2 - 0.02, 0.36, 0.36, 0.05, C.glow, { glow: 1 }]);
+  for (const s of [-1, 1]) pane(B, s * w / 2 - s * 0.01, o + 0.5, -0.22, 0.44, 0.38, s);
+  pane(B, w * 0.24, o + 0.5, d / 2 - 0.02, 0.32, 0.34, 0, w > 2.35);
+  if (w > 2) pane(B, -w * 0.24 - 0.34, o + 0.5, -d / 2 - 0.05, 0.34, 0.34, 0, false); // the back has one too
+  clutter(w, d, o, B);
+}
+/** What gathers against a wall that people live behind: firewood, a barrel, a bench, pots, flowers. */
+function clutter(w, d, o, B) {
+  if (o > 0.6 || shabby < 0.6) return; const q = k => hash2(k, seed0, 57), side = q(1) > 0.5 ? 1 : -1, y = 0;
+  if (q(2) > 0.35) for (let k = 0; k < 9; k++) { const r = (k / 3) | 0; B.push([side > 0 ? w / 2 + 0.02 : -w / 2 - 0.26, y + r * 0.13, 0.32 + (k % 3) * 0.15 + (r % 2) * 0.03, 0.24, 0.12, 0.13, k % 2 ? C.log2 : C.plank]); }
+  if (q(3) > 0.4) { const x = -w / 2 + 0.08, z = d / 2 + 0.02; B.push([x, y, z, 0.24, 0.32, 0.22, C.log2], [x - 0.015, y + 0.07, z - 0.015, 0.27, 0.04, 0.25, C.iron], [x - 0.015, y + 0.22, z - 0.015, 0.27, 0.04, 0.25, C.iron]); }
+  if (q(4) > 0.5) { const x = w * 0.24 - 0.04; B.push([x, o + 0.36, d / 2 + 0.05, 0.4, 0.1, 0.12, C.clay]); for (let k = 0; k < 4; k++) B.push([x + 0.03 + k * 0.095, o + 0.46, d / 2 + 0.07, 0.06, 0.07 + (k % 2) * 0.04, 0.06, k % 2 ? '#e98aa0' : k ? C.green : '#ffe27a']); }
+  else if (w > 2.3) B.push([w * 0.2, y + 0.2, d / 2 + 0.05, 0.55, 0.05, 0.18, C.plank], [w * 0.2 + 0.03, y, d / 2 + 0.07, 0.06, 0.2, 0.12, C.log], [w * 0.2 + 0.45, y, d / 2 + 0.07, 0.06, 0.2, 0.12, C.log]);
 }
 
 /** Flat courses of brick, stone or sod. Weak walls lose pieces, so storm damage shows. */
-function courses(w, d, h, o, c1, c2, B, step = 0.22, door = true) {
+function courses(w, d, h, o, c1, c2, B, step = 0.22, gate = true) {
   const n = Math.max(1, Math.round(h / step)), s = h / n, t = 0.2;
   for (let k = 0; k < n; k++) {
-    const y = o + k * s, e = k % 2 ? 0.02 : 0, c = k % 2 ? c1 : c2, low = door && y < o + 0.98;
+    const y = o + k * s, e = k % 2 ? 0.02 : 0, c = k % 2 ? c1 : c2, low = gate && y < o + 0.98;
     const run = (x, z, len, dx, dz, id) => { const m = shabby < 0.97 ? Math.max(2, Math.round(len / 0.45)) : 1; for (let j = 0; j < m; j++) if (m === 1 || hash2(j + k * 17 + id, seed0, 12) < 0.25 + shabby * 0.85) B.push([x + dx * j * len / m, y, z + dz * j * len / m, dx ? len / m : t + e, s, dz ? len / m : t + e, c]); };
     run(-w / 2, -d / 2 - e, w, 1, 0, 0); run(-w / 2 - e, -d / 2, d, 0, 1, 90); run(w / 2 - t, -d / 2, d, 0, 1, 170);
     if (low) { const g = (w - 0.62) / 2; run(-w / 2, d / 2 - t, g, 1, 0, 250); run(w / 2 - g, d / 2 - t, g, 1, 0, 300); } else run(-w / 2, d / 2 - t, w, 1, 0, 250);
   }
-  if (door) B.push([-0.31, o, d / 2 - 0.14, 0.62, 0.98, 0.06, C.dark]);
+  if (gate) door(B, 0, o, d / 2 - 0.02, 0.62, 0.92);
 }
 /** Ground level of the top storey: stilts first, then any floors added beneath the roof. */
 function stilts(b, B) {
@@ -417,18 +454,30 @@ export function building(b) {
   return mesh(B, s);
 }
 
-export function trees() {
+export function trees(low = false) {
   const t = '#6d4a30', L = ['#ffffff', '#ececec', '#dadada'];
   // leaves are near-white so each tree and season can tint them
-  const broad = mesh([[-0.14, 0, -0.14, 0.28, 1.3, 0.28, t], [-0.75, 1.0, -0.7, 1.5, 0.75, 1.4, L[1]], [-0.95, 1.35, -0.45, 1.9, 0.7, 0.95, L[2]], [-0.5, 1.2, -0.95, 1.0, 0.8, 1.9, L[1]], [-0.62, 1.75, -0.62, 1.24, 0.6, 1.24, L[0]], [-0.32, 2.3, -0.36, 0.7, 0.35, 0.7, L[0]]], 2);
-  const pine = mesh([[-0.12, 0, -0.12, 0.24, 0.8, 0.24, t], [-0.8, 0.6, -0.8, 1.6, 0.42, 1.6, L[2]], [-0.62, 1.02, -0.62, 1.24, 0.42, 1.24, L[1]], [-0.46, 1.44, -0.46, 0.92, 0.42, 0.92, L[2]], [-0.32, 1.86, -0.32, 0.64, 0.42, 0.64, L[1]], [-0.17, 2.28, -0.17, 0.34, 0.5, 0.34, L[0]]], 3);
-  for (const g of [broad, pine]) {
+  const blob = (B, n, R, y0, H, sz, seed) => { for (let k = 0; k < n; k++) { const a = k * 2.4 + hash2(k, seed, 1), u = (k + 0.5) / n, y = y0 + u * H, rad = R * Math.sin(0.5 + u * 2.35) * (0.72 + hash2(k, seed, 2) * 0.36), s = sz * (0.8 + hash2(k, seed, 3) * 0.5); B.push([Math.cos(a) * rad - s / 2, y, Math.sin(a) * rad - s / 2, s, s * 0.8, s, L[u > 0.66 ? 0 : u > 0.33 ? 1 : 2]]); } };
+  if (low) { // the same four trees with most of the leaf blocks left out, for groves too far off to tell
+    const pine = [[-0.12, 0, -0.12, 0.24, 0.8, 0.24, t]], spruce = [[-0.1, 0, -0.1, 0.2, 0.6, 0.2, '#5d4030']]; for (let k = 0; k < 4; k++) { const r = 0.86 - k * 0.2; pine.push([-r, 0.58 + k * 0.56, -r, r * 2, 0.56, r * 2, L[k % 2 ? 1 : 2]]); const q = 0.62 - k * 0.14; spruce.push([-q, 0.4 + k * 0.76, -q, q * 2, 0.76, q * 2, L[k % 2 ? 1 : 2]]); }
+    return leafy([mesh([[-0.14, 0, -0.14, 0.28, 1.3, 0.28, t], [-0.98, 1.1, -0.72, 1.96, 0.9, 1.44, L[2]], [-0.72, 1.2, -0.98, 1.44, 0.95, 1.96, L[1]], [-0.6, 1.9, -0.6, 1.2, 0.75, 1.2, L[0]]], 2), mesh(pine, 3), mesh([[-0.09, 0, -0.09, 0.18, 1.4, 0.18, '#e0d2b2'], [-0.62, 1.2, -0.5, 1.24, 1.2, 1.0, L[1]], [-0.4, 1.8, -0.55, 0.8, 1.2, 1.1, L[0]]], 5), mesh(spruce, 6)]);
+  }
+  const O = [[-0.15, 0, -0.15, 0.3, 1.35, 0.3, t], [-0.24, 0, -0.1, 0.14, 0.2, 0.2, t], [0.1, 0, -0.06, 0.16, 0.16, 0.2, t], [0.1, 0.85, -0.05, 0.42, 0.12, 0.12, t], [-0.5, 1.0, 0, 0.4, 0.12, 0.12, t], [-0.62, 1.25, -0.62, 1.24, 1.05, 1.24, L[1]]]; blob(O, 13, 0.82, 0.98, 1.35, 0.68, 4);
+  const Bi = []; for (let k = 0; k < 6; k++) Bi.push([-0.09, k * 0.3, -0.09, 0.18, 0.3, 0.18, k % 2 ? '#d8c9a8' : '#e6d9ba']); for (let k = 0; k < 5; k++) Bi.push([-0.1 + (k % 2) * 0.09, 0.2 + k * 0.29, 0.085, 0.1, 0.05, 0.02, '#4a3526']); Bi.push([-0.34, 1.3, -0.34, 0.68, 1.35, 0.68, L[1]]); blob(Bi, 11, 0.5, 1.1, 1.75, 0.46, 9);
+  const P = [[-0.12, 0, -0.12, 0.24, 0.7, 0.24, t]], tier = (Q, n, y0, dy, r0, hh, seed) => { for (let k = 0; k < n; k++) { const R = r0 * (1 - k / (n + 0.35)), y = y0 + k * dy; Q.push([-R * 0.78, y, -R * 0.78, R * 1.56, hh, R * 1.56, L[k % 2 ? 1 : 2]]); if (k < n - 1) for (let e = 0; e < 4; e++) { const a = e * 1.571 + (k % 2) * 0.785, s = R * 0.62; Q.push([Math.cos(a) * R * 0.74 - s / 2, y - 0.09 - hash2(k, e, seed) * 0.06, Math.sin(a) * R * 0.74 - s / 2, s, hh * 0.75, s, L[(k + e) % 3]]); } } };
+  tier(P, 5, 0.62, 0.43, 0.88, 0.4, 3); P.push([-0.1, 2.72, -0.1, 0.2, 0.32, 0.2, L[0]]);
+  const S = [[-0.1, 0, -0.1, 0.2, 0.55, 0.2, '#5d4030']]; tier(S, 7, 0.4, 0.4, 0.66, 0.38, 6); S.push([-0.07, 3.15, -0.07, 0.14, 0.4, 0.14, L[0]]);
+  const all = [mesh(O, 2), mesh(P, 3), mesh(Bi, 5), mesh(S, 6)]; // broad, pine, then their cousins: birch and spruce
+  return leafy(all);
+}
+function leafy(all) {
+  for (const g of all) {
     // mark which vertices are leaf
     const c = g.attributes.color, leaf = new Float32Array(c.count);
     for (let i = 0; i < c.count; i++) leaf[i] = Math.abs(c.getX(i) - c.getZ(i)) < 0.01 ? 1 : 0;
     g.setAttribute('leaf', new THREE.BufferAttribute(leaf, 1));
   }
-  return [broad, pine];
+  return all;
 }
 
 export const part = (boxes, j = 0.03) => mesh(boxes, 4, j);

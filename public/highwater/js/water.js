@@ -13,6 +13,10 @@
 // Volume is conserved exactly; outgoing fluxes are limited so depth never goes negative.
 import { clamp } from './util.js';
 
+// h^(7/3) for the friction term, from a table (the cube root was the dearest thing here); thin films are worked out in full.
+const PT = Float64Array.from({ length: 5122 }, (_, k) => Math.pow(k / 256, 7 / 3));
+const pow73 = h => { if (h < 0.06 || h > 19) return h * h * Math.cbrt(h); const u = h * 256, k = u | 0; return PT[k] + (PT[k + 1] - PT[k]) * (u - k); };
+
 const G = 9.81, THETA = 0.86, EPS = 1e-3;
 
 export class Water {
@@ -126,9 +130,8 @@ export class Water {
             if (hf > EPS) {
               const q0 = THETA * qx[i] + (1 - THETA) * 0.5 * (qx[j] + (x < n - 1 ? qx[i + 1] : 0));
               const nn = (rough[i] + rough[j]) * 0.5;
-              q = (q0 - G * hf * dt * (ei - ej)) / (1 + G * dt * nn * nn * Math.abs(qx[i]) / (hf * hf * Math.cbrt(hf)));
-              const c = 1.4 * hf * Math.sqrt(G * hf);
-              q = q > c ? c : q < -c ? -c : q;
+              q = (q0 - G * hf * dt * (ei - ej)) / (1 + G * dt * nn * nn * Math.abs(qx[i]) / pow73(hf));
+              if (q * q > 1.96 * G * hf * hf * hf) { const c = 1.4 * hf * Math.sqrt(G * hf); q = q > c ? c : -c; }
             }
           }
           nx[i] = q;
@@ -143,9 +146,8 @@ export class Water {
             if (hf > EPS) {
               const q0 = THETA * qz[i] + (1 - THETA) * 0.5 * (qz[j] + (z < n - 1 ? qz[i + n] : 0));
               const nn = (rough[i] + rough[j]) * 0.5;
-              q = (q0 - G * hf * dt * (ei - ej)) / (1 + G * dt * nn * nn * Math.abs(qz[i]) / (hf * hf * Math.cbrt(hf)));
-              const c = 1.4 * hf * Math.sqrt(G * hf);
-              q = q > c ? c : q < -c ? -c : q;
+              q = (q0 - G * hf * dt * (ei - ej)) / (1 + G * dt * nn * nn * Math.abs(qz[i]) / pow73(hf));
+              if (q * q > 1.96 * G * hf * hf * hf) { const c = 1.4 * hf * Math.sqrt(G * hf); q = q > c ? c : -c; }
             }
           }
           nz[i] = q;
