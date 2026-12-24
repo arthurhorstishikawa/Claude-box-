@@ -9,6 +9,7 @@ import { BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
 import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
+import { toil } from './heat.js';
 import { BEASTS, TIRED, lieFallow, mendSoil, muck, reaped, sicken, tend } from './land.js';
 import { appetite, frail, grown, learn, lives, mourn, pack, remember, settle, worth } from './people.js';
 
@@ -195,7 +196,7 @@ export class Realm {
     const pop = d.people.length, mouths = appetite(d.people, T.t), lean = R.food < pop * 4; if (lean) for (const b of d.buildings) if (at.has(b.id) && !['field', 'fold', 'fisher', 'glass'].includes(b.kind)) { free += at.get(b.id); at.delete(b.id); } // hungry villages drop everything and forage
     const cap = 90 + this.sum(d, 'cap'), gain = (k, n) => { R[k] = Math.min(Math.max(cap, R[k]), R[k] + n); };
     d.sharp = Math.max(0, (d.sharp || 0) - dt);
-    const tools = (d.known.tools ? 1.25 : 1) * (1 + 0.08 * (d.known.craft || 0)) * (d.sharp > 0 ? 1.2 : 1), bad = clamp(1 - Math.max(0, gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45, 0.15, 1), work = DUTY * (d.ease || 1) * tools * (0.65 + d.spirit * 0.5) * dt;
+    const tools = (d.known.tools ? 1.25 : 1) * (1 + 0.08 * (d.known.craft || 0)) * (d.sharp > 0 ? 1.2 : 1), bad = clamp(1 - Math.max(0, gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45, 0.15, 1), work = DUTY * (d.ease || 1) * tools * (0.65 + d.spirit * 0.5) * dt * toil(now.temp - 3);
     const wet = d.buildings.some(b => (b.kind === 'well' || (b.kind === 'cistern' && b.water > 0.1)) && b.prog >= 1); let saw = 0, bread = 0, heal = 0, keep = 0, warm = 0, beds = 0;
     for (const b of d.buildings) {
       const D = BUILD[b.kind], n = at.get(b.id) || 0, eff = (q > b.fq ? 0 : 1) * (0.4 + 0.6 * b.hp), k = n * work * eff;
@@ -285,7 +286,7 @@ export class Realm {
   /** Fill empty places, always leaving a few hands free. */
   /** A steward's fold, on the same rules as yours. */
   flock(T, b, d, now, W, C, q, hands, dt, gain) {
-    const deep = q > (b.fq ?? 999) ? Math.min(1.2, (q - b.fq) / 30) : 0, R = tend(b, { temp: now.temp, rain: now.rain, wet: Math.max(0.05, 0.5 - 0.45 * Math.min(1, W.dryness)), snow: d.snow || 0, hands, bell: W.gust > 60, gust: W.gust, hail: W.hailAt(b.x + 2, b.z + 2, now, C), flood: deep, season: W.season(T.t), year: Math.floor((T.t + W.flip) / YEAR) }, dt, n => { const k = d.res.food > d.people.length ? Math.min(n, d.res.food) : 0; d.res.food -= k; return k; });
+    const deep = q > (b.fq ?? 999) ? Math.min(1.2, (q - b.fq) / 30) : 0, R = tend(b, { temp: now.temp, rain: now.rain, wet: Math.max(0.05, 0.5 - 0.45 * Math.min(1, W.dryness)), snow: d.snow || 0, hands, bell: W.gust > 60, gust: W.gust, hail: W.hailAt(b.x + 2, b.z + 2, now, C), flood: deep, water: d.buildings.some(o => (o.kind === 'well' || (o.kind === 'cistern' && o.water > 0.1)) && o.prog >= 1) || (b.fq ?? 999) < 45 ? 1 : 0.6, shade: 0.2, season: W.season(T.t), year: Math.floor((T.t + W.flip) / YEAR) }, dt, n => { const k = d.res.food > d.people.length ? Math.min(n, d.res.food) : 0; d.res.food -= k; return k; });
     gain('food', R.food + R.meat); if (R.wool) gain('cloth', R.wool); muck(b, d.buildings.filter(o => o.kind === 'field'), R.dung, dt); if (R.lost > 1) this.tell(T, `${R.lost} ${BEASTS[b.beast].many} ${R.why || 'lost'}`, 'bad');
   }
   jobs(d) {

@@ -163,7 +163,9 @@ export class Weather {
       // the thaw: river ice breaks up, jams, and lets go all at once
       const thaw = (at + this.flip) % YEAR, mid = this.baseTemp(at - (thaw > 12 ? thaw - 20 : thaw + 4)), now = this.baseTemp(at); // only a river that froze can jam, and only as it warms
       if ((thaw > 21.4 || thaw < 5) && mid < 1.5 && now > Math.max(mid, -5) && at > 12 && at - (this.lastJam || 0) > 12 && !this.systems.some(s => s.type === 'icejam')) type = 'icejam';
-      const span = SYS[type].dur, len = r.range(span[0], span[1]);
+      const span = SYS[type].dur; let len = r.range(span[0], span[1]), dome = false;
+      // Once in a long while the heat settles over the land and will not move for days, and mostly in a hot summer.
+      if (type === 'heat' && thaw > 5 && thaw < 10 && at > YEAR && at - (this.lastDome || 0) > YEAR * 2 && this.anomaly(at) > -0.6 && r.chance(0.6)) { dome = true; len = r.range(4.2, 5.6); power = r.range(0.6, 0.95); this.lastDome = at; }
       // Storms that feed on heat wait for the afternoon, and if the day stays cool they come to nothing but rain.
       if (HEATED[type]) {
         const hour = r.range(0.52, 0.8), mid = at + len * 0.5, peak = Math.floor(mid) + hour; at = (peak < mid ? peak + 1 : peak) - len * 0.5;
@@ -173,7 +175,7 @@ export class Weather {
       if (type === 'dust') power = clamp(0.3 + this.parch * 0.5, 0.3, 0.95);
       // the hotter the afternoon, the more violent the storm
       if (['thunder', 'hail', 'squall'].includes(type)) power += clamp((this.airTemp(at) - 22) * 0.02, 0, 0.14);
-      const made = this.add(type, at, len, power);
+      const made = this.add(type, at, len, power); if (dome && type === 'heat') { made.dome = true; made.sly = false; }
       // the outflow of a squall over dry ground lifts a wall of dust and drives it ahead of the rain
       const lift = this.arid ? smooth(0.42, 0.75, this.parch) : smooth(0.55, 0.85, this.parch);
       if (lift > 0.1 && T > 8 && (type === 'squall' || (type === 'thunder' && power > 0.6))) made.front = lift * (0.5 + 0.5 * power);
@@ -211,6 +213,9 @@ export class Weather {
     if (s.cells) { const g = (u - 0.52) / 0.2; return Math.exp(-g * g); }
     return smooth(0, 0.22, u) * (1 - smooth(0.74, 1, u));
   }
+
+  /** A long heatwave that is over the land now. */
+  heatSpell(t) { return this.systems.find(s => s.dome && t > s.t0 && t < s.t0 + s.dur); }
 
   /** Air temperature before any storm touches it: season, hour, and the passing warm and cool spells. */
   airTemp(t) { return this.baseTemp(t) + this.daily * Math.sin((t - Math.floor(t) - 0.36) * Math.PI * 2) + wobble(t * 0.45, this.seed) * 3; }
@@ -409,7 +414,7 @@ export class Weather {
     return out.sort((a, b) => a.eta - b.eta);
   }
 
-  save() { return { seed: this.seed, clim: this.clim, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge, lastJam: this.lastJam, parch: this.parch, dryness: this.dryness, lastTwist: this.lastTwist }; }
+  save() { return { seed: this.seed, clim: this.clim, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge, lastJam: this.lastJam, lastDome: this.lastDome, parch: this.parch, dryness: this.dryness, lastTwist: this.lastTwist }; }
   static load(d) { const w = new Weather(d.seed); w.rng.s = d.rs; delete d.rs; const old = d.parch === undefined; Object.assign(w, d);
     if (old) for (const s of w.systems) { if (s.type === 'twister') s.type = 'thunder'; if (s.type === 'dust' || s.type === 'dry') s.type = 'heat'; } // saves from before storms had causes
     for (const s of w.systems) if (s.t0 > 7 && !w.plausible(s.type, s.t0)) { s.type = w.instead(s.type, s.t0); s.front = 0; }

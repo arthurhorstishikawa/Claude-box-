@@ -42,7 +42,9 @@ export function tend(b, e, dt, feed) {
   if (hands && b.grass > 0.45 && e.temp > 8 && e.rain < 0.2) { const cut = Math.min(HAY - b.hay, hands * 1.1 * dt); b.hay += cut; b.grass -= cut * 0.1; }
   b.how = grazing ? 'grass' : fed < 0.5 ? 'hunger' : b.hay > 0 ? 'hay' : 'grain';
   b.thin = clamp(b.thin + (fed < 0.5 ? 0.45 : -0.6) * dt, 0, 1.5);
-  if (hands && b.thin < 0.4 && b.herd > 1 && e.temp < 34) out.food = b.herd * B.milk * (0.35 + 0.65 * hands) * (e.season === 3 ? 0.35 : 1) * dt;
+  // in the heat they drink three times as much, and thirst is quicker than hunger
+  const felt = e.temp - 6 * (e.shade || 0), water = e.water ?? 1; b.dry = clamp((b.dry || 0) + (water < 0.95 && e.rain < 0.1 ? Math.max(0, felt - 20) / 14 * (1 - water) : 0) * dt - (0.35 + 2.5 * water + 3 * e.rain) * dt * (water < 0.95 && felt > 26 && e.rain < 0.1 ? 0.12 : 1), 0, 1.6);
+  if (hands && b.thin < 0.4 && b.dry < 0.5 && b.herd > 1 && felt < 34) out.food = b.herd * B.milk * (0.35 + 0.65 * hands) * (e.season === 3 ? 0.35 : 1) * dt;
   if (e.season === 0 && b.shorn !== e.year && hands && B.wool) { b.shorn = e.year; out.wool = Math.round(b.herd * B.wool); }
   if (e.season === 0 && b.herd > 1 && b.thin < 0.4) { b.young += b.herd * 0.75 / SEASON * dt; const n = Math.floor(b.young); if (n) { b.young -= n; b.herd += n; out.born = n; } }
   if (b.herd > B.max && hands) { const n = b.herd - B.max; b.herd = B.max; out.meat = n * B.meat; }
@@ -50,6 +52,7 @@ export function tend(b, e, dt, feed) {
   // what kills them: water first, then hunger, then cold and hail in the open
   const die = (rate, why) => { if (rate > 0) { b.toll += rate * dt; out.why = why; } };
   die(b.herd * Math.max(0, e.flood - 0.3) * 5 * (hands ? 0.3 : 1), 'drowned');
+  if (b.dry > 1) die(b.herd * 0.5, 'died of thirst'); die(b.herd * Math.max(0, felt - 41) * 0.03, 'died of the heat');
   if (b.thin > 1) die(b.herd * 0.35, 'starved');
   if (!b.penned) { die(b.herd * Math.max(0, e.hail - 2.5) * 0.7, 'killed by hail'); die(b.herd * Math.max(0, B.cold - e.temp + (e.gust > 50 ? 6 : 0)) * 0.02 * (hands ? 0.5 : 1), 'lost in the cold'); }
   if (b.toll >= 1) { const n = Math.min(b.herd, Math.floor(b.toll)); b.toll -= n; b.herd -= n; out.lost = n; } else if (!out.why) b.toll = Math.max(0, b.toll - 0.3 * dt);

@@ -50,7 +50,7 @@ describe('Highwater people', () => {
   });
 
   it('the very old and very young suffer most in heat, and a well helps', () => {
-    const g = game({ temp: 39 }), [a, b] = g.people; years(g, a, 78); years(g, b, 30); a.trait = b.trait = 'quick'; g.weather.now.temp = 39; for (let k = 0; k < 6; k++) g.live(0.05); expect(a.hp).toBeLessThan(0.97); expect(b.hp).toBe(1);
+    const g = game({ temp: 39 }), [a, b] = g.people; years(g, a, 78); years(g, b, 30); a.trait = b.trait = 'quick'; g.weather.now.temp = 39; for (let k = 0; k < 6; k++) g.live(0.05); expect(a.hp).toBeLessThan(0.9); expect(b.hp).toBeGreaterThan(0.9); expect(1 - b.hp).toBeLessThan((1 - a.hp) * 0.5);
     const dry = 1 - a.hp; a.hp = 1; put(g, 'well'); for (let k = 0; k < 6; k++) g.live(0.05); expect(1 - a.hp).toBeLessThan(dry * 0.6);
   });
 

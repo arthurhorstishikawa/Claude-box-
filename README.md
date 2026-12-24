@@ -154,6 +154,9 @@ JavaScript with a vendored three.js, so it needs no build step.
   Children play and eat less, the old bring lore, and heat, cold and hunger are hardest on both.
 - **A new start each time**: the first valley is drawn at random, from river valley, high valley, low
   country, dry country or deep forest, between 6 and 53 degrees north, and the world is laid out round it.
+- **Great heat** (`heat.js`): outdoor work slows, the old and small suffer first, and everyone rests in
+  the shade at midday. Trees and thick walls cool, flocks need water close by, and once in several
+  years a heatwave sits over the land for days.
 - **Living land** (`land.js`): harvests tire the soil, and river mud, manure or a rest under clover
   restore it. Folds hold sheep, goats or cattle that graze, eat hay in winter, breed in spring and
   drown in floods. Floodwater fouls the drinking water and brings fever, which cisterns, wells, a
