@@ -2,6 +2,7 @@
 import { N, KIND, idx } from './terrain.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
+import { GROWN, OLD, PACE, ageOf } from './people.js';
 import { MILL_Y, rotor, building, trees as treeGeo, part, mesh } from './models.js';
 import { BUILD } from './defs.js';
 const THREE = window.THREE;
@@ -498,18 +499,18 @@ export class World {
     this.root.remove(m); m.dispose(); this.root.add(b); return b;
   }
   updatePeople(time) {
-    const units = this.g.raid?.units || [], all = units.length ? [...this.g.people, ...units] : this.g.people, guard = new Set(); for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id); let arm = Math.floor(this.g.arms || 0), sp = 0, hm = 0, sh = 0;
+    const units = this.g.raid?.units || [], all = units.length ? [...this.g.people, ...units] : this.g.people, guard = new Set(); for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id); const babe = this.g.t - 1.6 / PACE; let arm = Math.floor(this.g.arms || 0), sp = 0, hm = 0, sh = 0;
     for (const k in this.pp) this.pp[k] = this.roomFor(this.pp[k], all.length * (k === 'leg' || k === 'arm' ? 2 : 1));
     const p = this.pp, O = new THREE.Object3D(), L = new THREE.Object3D(), M = new THREE.Matrix4(), c = new THREE.Color(), g = this.g; let n = 0, tool = 0, pack = 0;
     const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
     for (const q of all) {
       const post = q.side ? q.side : q.job && guard.has(q.job) ? 'guard' : '', mail = post === 'guard' && this.g.bmap?.get(q.job)?.kind === 'guard' && arm-- > 0;
-      if (q.inside || q.away || q.delay > 0) continue;
+      if (q.inside || q.away || q.delay > 0 || (q.born > babe)) continue;
       const wk = q.moving && !q.swept ? Math.sin(time * 11 + q.id) : 0, jab = !q.moving && q.at === 'fight', busy = !q.moving && !jab && ['chop', 'pick', 'hoe'].includes(q.tool) && ['work', 'build', 'dig', 'forage'].includes(q.at);
       O.position.set(q.x, q.y + Math.abs(wk) * 0.05, q.z); O.rotation.set(0, q.face, 0);
       const lean = g.weather.gust > 45 && q.moving ? 0.22 : busy ? 0.12 + 0.1 * Math.max(0, Math.sin(time * 5 + q.id)) : 0; O.rotation.order = 'YXZ'; O.rotation.x = q.swept ? 0.9 : lean;
-      O.scale.setScalar(1.12); O.updateMatrix();
-      p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, c.set(q.side === 'foe' ? '#3a3230' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, c.set(skin[q.skin])); p.hair.setMatrixAt(n, O.matrix); p.hair.setColorAt(n, c.set(hair[q.id % 5]));
+      const age = q.side || q.born === undefined ? 30 : ageOf(q, g.t), size = age < GROWN ? 0.5 + 0.5 * age / GROWN : age > OLD ? 0.95 : 1; O.scale.setScalar(1.12 * size); O.updateMatrix();
+      p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, c.set(q.side === 'foe' ? '#3a3230' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, c.set(skin[q.skin])); p.hair.setMatrixAt(n, O.matrix); p.hair.setColorAt(n, c.set(age > 54 + q.id % 14 ? '#cfcac0' : hair[q.id % 5]));
       for (const s of [0, 1]) {
         L.position.set(s ? 0.09 : -0.09, 0.3, 0); L.rotation.set(wk * (s ? 0.8 : -0.8), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.leg.setMatrixAt(n * 2 + s, M);
         const swing = jab && s ? -1.5 + Math.sin(time * 9 + q.id) * 0.35 : q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && s ? -1.35 + Math.sin(time * 5 + q.id) * 1.0 : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);

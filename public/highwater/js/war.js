@@ -12,7 +12,7 @@ const near = (list, x, z, ok = () => true) => { let best = null, bd = 1e9; for (
 /** How straight a bow shoots in this air: wind, rain, fog and dark each take their share. */
 export const aim = (now, night) => (1 - 0.85 * clamp(now.wind / 80)) * (1 - 0.7 * clamp(now.rain * 1.4)) * (1 - 0.7 * clamp(now.fog)) * (1 - 0.6 * clamp(now.snow)) * (night ? 0.6 : 1);
 export const soldiers = g => g.people.filter(p => p.job && (g.bmap?.get(p.job) || g.byId(p.job))?.kind === 'guard');
-export const strength = (p, armed) => (1 + 0.8 * (p.drill || 0)) * (armed ? 1.5 : 1) * (0.5 + 0.5 * p.hp);
+export const strength = (p, armed) => (1 + 0.8 * (p.drill || 0)) * (armed ? 1.5 : 1) * (0.5 + 0.5 * p.hp) * (p.trait === 'brave' ? 1.2 : 1);
 export const force = g => soldiers(g).filter(p => !p.trip).sort((a, b) => a.id - b.id).reduce((s, p, i) => s + strength(p, i < g.arms), 0);
 /** How large a band the wealth of a village draws. */
 export const bandSize = (pop, era) => Math.min(60, 3 + pop * 0.13 + era);

@@ -3,11 +3,12 @@
 import { note } from './almanac.js';
 import { Rng, clamp, hash2, lerp, smooth } from './util.js';
 import { N, SITES, Terrain, siteOf } from './terrain.js';
-import { Weather, seasonOf } from './weather.js';
+import { Weather, YEAR, seasonOf } from './weather.js';
 import { BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
 import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
+import { appetite, grown, learn, lives, mourn, pack, remember, settle, worth } from './people.js';
 
 const STEP = 0.04, DUTY = 0.5;  // idle settlements move in hour-long steps; about half of a day is work
 export const SETTLE = { need: 16, leave: 8, parties: [6, 9] };
@@ -62,13 +63,13 @@ export class Realm {
   cannot(n) {
     const g = this.game, c = settleCost(n); if (g.pop < Math.max(SETTLE.need, n + SETTLE.leave)) return `Needs ${Math.max(SETTLE.need, n + SETTLE.leave)} people here`;
     const k = Object.keys(c).find(q => g.res[q] < c[q]); if (k) return `Needs ${c[k]} ${k}`; if (g.danger() || g.bell || g.raid) return 'Wait for the danger to pass';
-    return g.people.filter(p => !p.trip && p.hp > 0.5).length < n ? 'Too many are hurt or away' : '';
+    return g.people.filter(p => !p.trip && p.hp > 0.5 && grown(p, g.t)).length < n ? 'Too many are hurt or away' : '';
   }
   settle(c, n, name) {
     const why = this.cannot(n); if (why) return why; const g = this.game, cost = settleCost(n); g.pay(cost);
-    const go = g.people.filter(p => !p.trip && p.hp > 0.5).sort((a, b) => (a.job ? 1 : 0) - (b.job ? 1 : 0)).slice(0, n);
+    const go = g.people.filter(p => !p.trip && p.hp > 0.5 && grown(p, g.t)).sort((a, b) => (a.job ? 1 : 0) - (b.job ? 1 : 0)).slice(0, n);
     g.people = g.people.filter(p => !go.includes(p)); g.assignJobs();
-    this.parties.push({ id: this.nextId++, seed: c.seed, name: String(name || c.name).trim().slice(0, 18) || c.name, days: c.days, at: g.t + c.days, res: { ...cost, stone: 12 }, people: go.map(p => ({ name: p.name, tint: p.tint, skin: p.skin, face: p.face, hp: p.hp })) });
+    this.parties.push({ id: this.nextId++, seed: c.seed, name: String(name || c.name).trim().slice(0, 18) || c.name, days: c.days, at: g.t + c.days, res: { ...cost, stone: 12 }, people: go.map(pack) });
     this.tries++; g.stats.founded = (g.stats.founded || 0) + 1; g.say(`${n} settlers set out for a new valley`, 'info'); return '';
   }
   arrive(p) {
@@ -90,8 +91,8 @@ export class Realm {
     const A = this.town(from), B = this.town(to), here = A.id === this.here, src = here ? this.game : A.snap, load = { id: this.nextId++, from: A.id, to: B.id, at: this.game.t + this.gap(A, B) };
     if (k === 'people') {
       if (src.people.length - n < 4) return 'Too few would be left';
-      const go = src.people.filter(p => !p.trip && p.hp > 0.5).sort((a, b) => (a.job ? 1 : 0) - (b.job ? 1 : 0)).slice(0, n); if (go.length < n) return 'Nobody can be spared';
-      src.people = src.people.filter(p => !go.includes(p)); if (here) src.assignJobs(); load.people = go.map(p => ({ name: p.name, tint: p.tint, skin: p.skin, face: p.face, hp: p.hp }));
+      const go = src.people.filter(p => !p.trip && p.hp > 0.5 && grown(p, src.t)).sort((a, b) => (a.job ? 1 : 0) - (b.job ? 1 : 0)).slice(0, n); if (go.length < n) return 'Nobody can be spared';
+      src.people = src.people.filter(p => !go.includes(p)); if (here) src.assignJobs(); load.people = go.map(pack);
     } else { if (Math.floor(src.res[k]) < n) return `Not enough ${k}`; src.res[k] -= n; load.res = { [k]: n }; }
     this.loads.push(load); return '';
   }
@@ -101,9 +102,9 @@ export class Realm {
     else for (const k in l.res) if (here) this.game.gain(k, l.res[k]); else T.snap.res[k] = Math.max(T.snap.res[k], Math.min(90 + this.sum(T.snap, 'cap'), T.snap.res[k] + l.res[k]));
     if (here) { this.game.assignJobs(); this.game.say(`${what} came from ${A?.name || 'the road'}`, 'good'); } else { this.jobs(T.snap); this.dirty.add(T.id); this.game.say(`${what} reached ${T.name}`, 'good'); }
   }
-  join(d, p, T) {
-    const h = d.hearth || d.buildings.find(b => b.kind === 'hearth'), r = d.rng || (T.rng ||= new Rng(T.seed + 5)), box = { people: d.people, nextId: d.nextId, rng: r };
-    const q = Game.prototype.addPerson.call(box, h.x + 1.5 + r.range(-2, 2), h.z + 4); d.nextId = box.nextId; if (p) Object.assign(q, p); return q;
+  join(d, p, T, how = '') {
+    const h = d.hearth || d.buildings.find(b => b.kind === 'hearth'), r = d.rng || (T.rng ||= new Rng(T.seed + 5)), box = { people: d.people, nextId: d.nextId, rng: r, seed: T?.seed ?? d.seed, t: T?.t ?? d.t };
+    const q = Game.prototype.addPerson.call(box, h.x + 1.5 + r.range(-2, 2), h.z + 4, how); d.nextId = box.nextId; if (p) Object.assign(q, p); return q;
   }
 
   // ---------------------------------------------------------------- moving the eye from one to another
@@ -148,8 +149,8 @@ export class Realm {
     d.snow = clamp((d.snow || 0) + (now.snow * 2.6 - Math.max(0, now.temp) * 0.16 - now.rain * 1.5) * dt); d.ice = clamp((d.ice || 0) + (now.glaze * 2.1 - Math.max(0, now.temp) * 0.45 - 0.1) * dt, 0, 1.5);
     this.weather(T, d, W, now, gust, q, C, dt);
     // hands and what they make
-    const at = new Map(); let free = 0; for (const p of d.people) if (p.job) at.set(p.job, (at.get(p.job) || 0) + 1); else free++;
-    const pop = d.people.length, lean = R.food < pop * 4; if (lean) for (const b of d.buildings) if (at.has(b.id) && !['field', 'fisher', 'glass'].includes(b.kind)) { free += at.get(b.id); at.delete(b.id); } // hungry villages drop everything and forage
+    const at = new Map(), kind = new Map(d.buildings.map(b => [b.id, b.kind])); let free = 0; for (const p of d.people) if (p.job) at.set(p.job, (at.get(p.job) || 0) + worth(p, kind.get(p.job), T.t)); else if (grown(p, T.t)) free++;
+    const pop = d.people.length, mouths = appetite(d.people, T.t), lean = R.food < pop * 4; if (lean) for (const b of d.buildings) if (at.has(b.id) && !['field', 'fisher', 'glass'].includes(b.kind)) { free += at.get(b.id); at.delete(b.id); } // hungry villages drop everything and forage
     const cap = 90 + this.sum(d, 'cap'), gain = (k, n) => { R[k] = Math.min(Math.max(cap, R[k]), R[k] + n); };
     d.sharp = Math.max(0, (d.sharp || 0) - dt);
     const tools = (d.known.tools ? 1.25 : 1) * (1 + 0.08 * (d.known.craft || 0)) * (d.sharp > 0 ? 1.2 : 1), bad = clamp(1 - Math.max(0, gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45, 0.15, 1), work = DUTY * (d.ease || 1) * tools * (0.65 + d.spirit * 0.5) * dt;
@@ -173,15 +174,25 @@ export class Realm {
     d.raidT ??= T.t + r.range(5, 9); if (now.temp < -4 || W.dryness > 0.8) d.raidT -= dt * 0.7; if (T.t > d.raidT && pop >= 22 && gust < 55 && q < 34 && now.rain < 0.5) this.raided(T, d, now, Math.max(3, Math.round(bandSize(pop, d.era) * r.range(0.5, 0.85))));
     for (const p of d.people) if (p.job && isPost(d.buildings.find(b => b.id === p.job)?.kind)) p.drill = Math.min(1, (p.drill || 0) + 0.1 * dt);
     // stomachs and hearths
-    R.food -= (pop - Math.min(pop, bread) / 3) * 0.78 * dt; const kept = clamp(keep / Math.max(1, R.food)); R.food -= Math.max(0, R.food) * (1 - 0.7 * kept) * dt * (d.known.smoke ? 0.006 : 0.018) * (now.temp > 26 ? 2 : now.temp < 2 ? 0.3 : 1);
+    R.food -= (mouths - Math.min(mouths, bread) / 3) * 0.78 * dt; const kept = clamp(keep / Math.max(1, R.food)); R.food -= Math.max(0, R.food) * (1 - 0.7 * kept) * dt * (d.known.smoke ? 0.006 : 0.018) * (now.temp > 26 ? 2 : now.temp < 2 ? 0.3 : 1);
     const burn = pop * Math.max(0, 7 - now.temp) * 0.017 * dt * (1 - (beds ? warm / Math.max(beds, pop) : 0)), cold = burn > 0 && R.wood < burn; R.wood = Math.max(0, R.wood - burn);
     const starving = R.food <= 0; if (starving) R.food = 0;
     d.spirit = clamp(d.spirit + (0.62 + (R.food > pop * 4 ? 0.12 : R.food < pop ? -0.3 : 0) - Math.max(0, pop - beds) / Math.max(1, pop) * 0.4 - (cold ? 0.2 : 0) - d.spirit) * dt * 0.5);
     T.want = starving || cold ? (T.want || 0) + dt : 0;
     if (starving && !T.cried) { T.cried = true; this.tell(T, 'we have no food left', 'bad'); } else if (R.food > pop * 2) T.cried = false;
     if (T.want > 0.8 && pop > 4 && r.chance(dt * 1.6)) { /* but a stubborn few always hold on */ this.lose(T, d, r, 'left, cold and hungry'); if (!T.snap) return; }
-    for (const p of d.people) if (p.hp < 1) p.hp = Math.min(1, p.hp + (heal ? 0.8 : 0.35) * dt);
+    for (const p of d.people) { if (p.hp < 1) p.hp = Math.min(1, p.hp + (heal ? 0.8 : 0.35) * dt); if (p.job) learn(p, kind.get(p.job), dt * 0.2); }
+    this.families(T, d, dt, r, beds - pop);
     if (T.t > (d.arriveT || 0)) { d.arriveT = T.t + r.range(0.8, 1.6); const room = beds - pop, se = seasonOf(T.t); if (room > 0 && d.spirit > 0.48 && R.food > pop * (se === 3 ? 5 : se === 2 ? 4 : 2.5) && gust < 60) { const n = Math.min(room, r.int(1, 2) + Math.floor(pop * 0.04)); for (let i = 0; i < n; i++) this.join(d, null, T); } this.jobs(d); }
+  }
+
+  /** Pairs, births, birthdays and old age, away from your eyes. */
+  families(T, d, dt, r, room) {
+    const c = { born: 0, died: 0 }; for (const e of lives(d.people, dt, r, { t: T.t, room, fed: d.res.food > d.people.length * 2.5, spirit: d.spirit })) {
+      if (e.type === 'born') { const q = this.join(d, null, T, 'born'); Object.assign(q, { born: T.t, up: false, par: [e.p.name, e.o.name], skin: r.chance(0.5) ? e.p.skin : e.o.skin, home: e.p.home, trait: undefined }); settle(q, T.seed, T.t); q.log = []; remember(q, T.t, `Born to ${e.p.name} and ${e.o.name} in ${T.name}`); for (const o of [e.p, e.o]) remember(o, T.t, `Had a child, ${q.name}`); c.born++; }
+      if (e.type === 'old' && d.people.length > 1) { d.people.splice(d.people.indexOf(e.p), 1); mourn(d.people, e.p, T.t, 'of old age'); c.died++; if (this.pop < 80) this.tell(T, `${e.p.name} died at ${e.age}`); }
+    }
+    if (c.born || c.died) { const s = d.stats, y = Math.floor(T.t / YEAR); s.census ||= []; let q = s.census[s.census.length - 1]; if (!q || q.y !== y) s.census.push(q = { y, born: 0, died: 0, came: 0 }); q.born += c.born; q.died += c.died; s.born = (s.born || 0) + c.born; }
   }
 
   /** The same roofs, walls and footings, tried by that valley's own storms. */
@@ -226,12 +237,12 @@ export class Realm {
   }
   /** Fill empty places, always leaving a few hands free. */
   jobs(d) {
-    const at = new Map(); let free = []; for (const p of d.people) { if (p.job && d.buildings.some(b => b.id === p.job)) at.set(p.job, (at.get(p.job) || 0) + 1); else { p.job = 0; if (!p.trip) free.push(p); } }
+    const at = new Map(); let free = []; for (const p of d.people) { if (p.job && d.buildings.some(b => b.id === p.job)) at.set(p.job, (at.get(p.job) || 0) + 1); else { p.job = 0; if (!p.trip && !p.rest && grown(p, d.t)) free.push(p); } }
     const keep = Math.max(1, Math.floor(d.people.length * 0.15)), first = ['field', 'fisher', 'glass', 'lumber'], rank = b => (first.indexOf(b.kind) + 9) % 9;
     for (const b of [...d.buildings].sort((a, c) => rank(a) - rank(c))) if (b.prog >= 1 && BUILD[b.kind].slots) for (let n = at.get(b.id) || 0; n < b.want && free.length > keep; n++) free.pop().job = b.id;
   }
   lose(T, d, r, how) {
-    const p = d.people.splice(r.int(0, d.people.length - 1), 1)[0]; if (how && p) this.tell(T, `${p.name} has ${how}`, 'bad');
+    const p = d.people.splice(r.int(0, d.people.length - 1), 1)[0]; if (p) mourn(d.people, p, T.t, how ? 'who left' : 'to a storm'); if (how && p) this.tell(T, `${p.name} has ${how}`, 'bad');
     if (!d.people.length) { this.towns = this.towns.filter(q => q !== T); delete T.snap; this.game.say(`${T.name} stands empty. The last of them are gone.`, 'bad'); this.emit('lost', { T }); }
   }
 

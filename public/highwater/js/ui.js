@@ -7,6 +7,7 @@ import { BELL, BIG, HORIZON, SEASON, SEASONS, SYS, YEAR, seasonOf, severity, yea
 import { N, idx } from './terrain.js';
 import { RECORDS, dateOf, mean, outlook, tags, versus, whole } from './almanac.js';
 import { clamp, lerp } from './util.js';
+import { GROWN, OLD, TRADES, TRAITS, TRADE, ageOf, best, childrenOf, grown, old, skillWord, stage, worth } from './people.js';
 import { icon, iconImage } from './icons.js';
 
 /** Things with no roof to raise, rope or strap. */
@@ -174,7 +175,7 @@ export class UI {
   close() { this.open = null; $('#sheet').hidden = true; this.app.select && this.app.select(null); }
   render(soft) {
     if (soft && document.activeElement?.closest?.('#sbody input')) return; // never snatch a field from under someone's fingers
-    const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', book: 'vBook', towns: 'vTowns', town: 'vTown', found: 'vFound', guard: 'vGuard', building: 'vBuilding', person: 'vPerson' }[this.open]]; if (!v) return;
+    const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', book: 'vBook', towns: 'vTowns', town: 'vTown', found: 'vFound', guard: 'vGuard', building: 'vBuilding', person: 'vPerson', folk: 'vFolk' }[this.open]]; if (!v) return;
     const [t, h] = v.call(this); $('#shead h2').textContent = t; if (h !== this._body || !soft) { this._body = h; $('#sbody').innerHTML = h; } if (this.open === 'sky') this.drawChart(); if (this.open === 'book') this.drawDays(); if (this.open === 'towns' || this.open === 'found') this.drawMaps();
   }
 
@@ -185,17 +186,18 @@ export class UI {
   }
 
   vTribe() {
-    const g = this.g, needs = g.needs(), ropes = g.unroped(), free = g.people.filter(p => !p.job && !p.trip).length, away = g.people.filter(p => p.trip).length, kinds = {};
+    const g = this.g, needs = g.needs(), ropes = g.unroped(), free = g.freeFolk().length, away = g.people.filter(p => p.trip).length, kinds = {};
     for (const b of g.buildings) if (b.prog >= 1 && BUILD[b.kind].slots) { const k = kinds[b.kind] ||= { at: 0, want: 0, max: 0 }; k.at += g.assigned(b); k.want += b.want; k.max += crewOf(b); }
     this.needList = needs;
     const hurt = g.people.filter(p => p.hp < 0.7);
     return [`${eraName(g.era)} of ${g.pop}`, `
       ${needs.length ? `<div class="panel"><h3>What needs you</h3>${needs.slice(0, 7).map((n, i) => `<button class="need ${n.bad ? 'bad' : ''}" data-act="need" data-i="${i}">${esc(n.text)}${icon('arrow')}</button>`).join('')}</div>` : ''}
       <div class="panel"><div class="line"><span>Spirit</span><b>${Math.round(g.spirit * 100)}</b></div>${meter(g.spirit, '#f0c457')}<div class="line"><span>Food lasts</span><b>${g.foodDays > 99 ? 'over 99' : Math.floor(g.foodDays)} days</b></div><p>Homes for <b>${g.housing}</b>, storage for <b>${g.capacity}</b> of each good. ${g.pop < g.housing ? 'Wanderers will come if food and spirit hold.' : 'Build homes and more will come.'}</p></div>
+      ${this.census()}
       <div class="panel"><h3>Work</h3><div class="line"><span>Free hands</span><b>${free}</b></div>${away ? `<div class="line"><span>On the road</span><b>${away}</b></div>` : ''}${Object.entries(kinds).map(([k, v]) => `<div class="line"><span>${BUILD[k].name}${v.at < v.want ? ` <small>(${v.at} there)</small>` : ''}</span><div class="step"><button data-act="crew" data-k="${k}" data-n="-1" aria-label="Fewer at ${BUILD[k].name}">−</button><b>${v.want}/${v.max}</b><button data-act="crew" data-k="${k}" data-n="1" aria-label="More at ${BUILD[k].name}">+</button></div></div>`).join('')}<p>Free hands build, dig, mend and forage. ${g.laid ? `Your roads run <b>${g.laid}</b> paces${g.mud > 0.4 ? ', and the unpaved ones are mud' : ''}.` : 'Lay paths under Ground and everyone gets to work sooner.'}</p></div>
       ${ropes.length ? `<div class="panel"><h3>Before the wind</h3><button class="btn" data-act="ropeall" ${g.res.wood >= 8 && g.res.stone >= 2 ? '' : 'disabled'}>Rope ${ropes.length} roofs${cost({ wood: 8 * ropes.length, stone: 2 * ropes.length }, g.res)}</button></div>` : ''}
       <div class="panel"><h3>Guard</h3><p>${soldiers(g).length ? `<b>${soldiers(g).length}</b> guards, worth <b>${Math.round(force(g))}</b> raiders.` : 'Nobody stands guard. Raiders come for full stores.'}</p><button class="btn" data-act="guard">Guard and raiders</button></div>
-      ${hurt.length ? `<div class="panel"><h3>Hurt</h3>${hurt.map(p => `<div class="line"><span>${esc(p.name)}</span><div style="width:45%">${meter(p.hp, '#ff5b3d')}</div></div>`).join('')}</div>` : ''}
+      ${hurt.length ? `<div class="panel"><h3>Hurt</h3>${hurt.slice(0, 12).map(p => `<div class="line"><span>${esc(p.name)}</span><div style="width:45%">${meter(p.hp, '#ff5b3d')}</div></div>`).join('')}</div>` : ''}
       <div class="panel"><button class="switch" data-act="autobell" aria-pressed="${g.autoBell}">Let the watcher ring the storm bell</button><button class="switch" data-act="sound" aria-pressed="${this.app.sound.on}">Sound</button><button class="switch" data-act="autoslow" aria-pressed="${this.app.prefs.slow}">Drop to normal speed in danger</button></div>
       <div class="panel"><h3>Lately</h3><div class="logs">${g.log.slice(0, 12).map(l => `<div><span>Day ${Math.floor(l.t)}</span>${esc(l.text)}</div>`).join('') || '<p>Nothing yet.</p>'}</div></div>
       <div class="row"><button class="btn" data-act="title">Save and leave</button></div>`];
@@ -334,9 +336,31 @@ export class UI {
     return [d.name, `<div class="panel">${rows.join('')}</div>${crew}${up.length ? `<div class="panel">${up.join('')}</div>` : ''}${b.kind === 'hearth' ? '' : `<div class="row">${b.prog < 1 || b.hp < 0.98 ? `<button class="btn ${b.first ? 'go' : ''}" data-act="first" aria-pressed="${!!b.first}">${b.first ? 'Doing this first' : b.prog < 1 ? 'Build this first' : 'Mend this first'}</button>` : ''}<button class="btn" data-act="raze">${this.sure === b.id ? 'Tap again to confirm' : b.prog < 1 ? 'Cancel, full refund' : 'Take down'}</button></div>`}`];
   }
 
+  /** Children, workers and the old, decade by decade. */
+  census() {
+    const g = this.g, t = g.t, n = { child: 0, adult: 0, elder: 0 }, bins = Array(9).fill(0); for (const p of g.people) { const a = ageOf(p, t); n[a < GROWN ? 'child' : a < OLD ? 'adult' : 'elder']++; bins[Math.min(8, Math.floor(a / 10))]++; }
+    const top = Math.max(1, ...bins), y = (g.stats.census || []).find(e => e.y === yearOf(t)) || { born: 0, died: 0, came: 0 };
+    return `<div class="panel"><h3>People</h3><div class="ages" role="img" aria-label="People by age: ${bins.map((b, k) => `${b} aged ${k * 10}${k === 8 ? ' and over' : ` to ${k * 10 + 9}`}`).join(', ')}">${bins.map((b, k) => `<div><b>${b || ''}</b><i style="height:${Math.round(b / top * 44)}px"></i><span>${k * 10}${k === 8 ? '+' : ''}</span></div>`).join('')}</div>
+      <p><b>${n.child}</b> children, <b>${n.adult}</b> grown, <b>${n.elder}</b> old. This year ${y.born} born, ${y.came} came, ${y.died} died.</p><button class="btn" data-act="folk">Everyone</button></div>`;
+  }
+  role(p) { const g = this.g, t = g.t, b = p.job && g.byId(p.job), s = stage(p, t); return s === 'baby' ? 'Baby' : s === 'child' ? 'Child' : p.trip ? 'On the road' : b ? BUILD[b.kind].name : s === 'elder' ? 'Elder' : 'Free hands'; }
+  vFolk() {
+    const g = this.g, t = g.t, F = { All: () => true, Free: p => !p.job && !p.trip && grown(p, t), Children: p => !grown(p, t), Old: p => old(p, t), Hurt: p => p.hp < 0.7, Masters: p => (best(p)?.[1] || 0) > 0.85 }, f = F[this.who] ? this.who : 'All';
+    const L = g.people.filter(F[f]).sort((a, b) => a.born - b.born), show = this.whoAll === f ? L : L.slice(0, 60);
+    return ['Everyone', `<div class="tabs" role="group" aria-label="Who to show">${Object.keys(F).map(k => `<button data-act="who" data-k="${k}" aria-pressed="${k === f}">${k}</button>`).join('')}</div><div class="panel folk">${show.map(p => { const b = best(p); return `<button class="need plain" data-act="person" data-i="${p.id}"><span><b>${esc(p.name)}</b> ${Math.floor(ageOf(p, t))}<small>${this.role(p)}${b && b[1] > 0.25 ? `, ${skillWord(b[1]).toLowerCase()} in ${TRADES[b[0]].toLowerCase()}` : ''}</small></span>${p.hp < 0.7 ? `<em>${Math.round(p.hp * 100)}%</em>` : ''}${icon('arrow')}</button>`; }).join('') || '<p>Nobody.</p>'}${L.length > show.length ? `<button class="btn" data-act="whoall">Show all ${L.length}</button>` : ''}</div>`];
+  }
   vPerson() {
-    const p = this.data, g = this.g; if (!g.people.includes(p)) { setTimeout(() => this.close()); return ['', '']; } const b = p.job && g.byId(p.job);
-    return [esc(p.name), `<div class="panel"><div class="line"><span>Health</span><b>${Math.round(p.hp * 100)}%</b></div>${meter(p.hp, p.hp < 0.5 ? '#ff5b3d' : '')}<p>${p.swept ? '<b>In the water!</b>' : p.at === 'fight' ? '<b>Fighting.</b>' : p.trip ? (g.caravans.find(c => c.id === p.trip)?.war ? 'On the march.' : 'Carrying goods.') : b ? `Works at the ${BUILD[b.kind].name.toLowerCase()}.` : 'Free to build, dig and forage.'} ${p.home ? '' : 'Has no home yet.'}</p></div>`];
+    const p = this.data, g = this.g, t = g.t; if (!g.people.includes(p)) { setTimeout(() => this.close()); return ['', '']; }
+    const b = p.job && g.byId(p.job), age = ageOf(p, t), s = stage(p, t), T = TRAITS[p.trait], by = n => g.people.find(q => q.name === n), link = n => { const q = by(n); return q ? `<button class="chip" data-act="person" data-i="${q.id}">${esc(n)}, ${Math.floor(ageOf(q, t))}</button>` : `<span class="chip off">${esc(n)}</span>`; };
+    const kids = childrenOf(p, g.people), sibs = p.par ? g.people.filter(q => q !== p && q.par?.some(n => p.par.includes(n))) : [], sk = Object.entries(p.skill || {}).filter(e => e[1] > 0.02).sort((x, y) => y[1] - x[1]);
+    const doing = p.swept ? '<b>In the water!</b>' : p.at === 'fight' ? '<b>Fighting.</b>' : p.trip ? (g.caravans.find(c => c.id === p.trip)?.war ? 'On the march.' : 'Carrying goods.') : s === 'baby' ? 'Too small to leave the house.' : s === 'child' ? (p.inside ? 'Kept indoors.' : 'Playing near the fire.') : b ? `Works at the ${BUILD[b.kind].name.toLowerCase()}, worth <b>${worth(p, b.kind, t).toFixed(1)}</b> plain hands.` : 'Free to build, dig and forage.';
+    const kinds = [...new Set(g.buildings.filter(q => q.prog >= 1 && BUILD[q.kind].slots).map(q => q.kind))];
+    return [`${esc(p.name)}, ${Math.floor(age)}`, `<div class="panel"><p>${doing}${p.home ? '' : ' Has no home yet.'}</p><div class="line"><span>Health</span><b>${Math.round(p.hp * 100)}%</b></div>${meter(p.hp, p.hp < 0.5 ? '#ff5b3d' : '')}${T ? `<p><b>${T.name}.</b> ${T.text}.</p>` : ''}${s === 'elder' ? '<p>Too old for hard work, but remembers much. The old bring lore.</p>' : ''}</div>
+      ${sk.length ? `<div class="panel"><h3>Trades</h3>${sk.map(([k, v]) => `<div class="line"><span>${TRADES[k]}</span><b>${skillWord(v)}</b></div>${meter(v, '#f0c457')}`).join('')}</div>` : ''}
+      ${p.mate || p.par || kids.length ? `<div class="panel"><h3>Family</h3>${p.mate ? `<div class="kin"><span>Partner</span>${link(p.mate)}</div>` : ''}${p.par ? `<div class="kin"><span>Parents</span>${p.par.map(link).join('')}</div>` : ''}${sibs.length ? `<div class="kin"><span>Siblings</span>${sibs.map(q => link(q.name)).join('')}</div>` : ''}${kids.length ? `<div class="kin"><span>Children</span>${kids.map(q => link(q.name)).join('')}</div>` : ''}</div>` : ''}
+      ${grown(p, t) && !p.trip ? `<div class="panel"><h3>Work</h3><div class="kin"><button class="chip" data-act="setjob" data-k="" aria-pressed="${!b}">Free hands</button>${kinds.map(k => `<button class="chip" data-act="setjob" data-k="${k}" aria-pressed="${b?.kind === k}">${BUILD[k].name}</button>`).join('')}</div><p>If a place is full, whoever is least good at it steps aside.</p></div>` : ''}
+      <div class="panel"><h3>Story</h3><div class="logs">${(p.log || []).map(([d, x]) => `<div><span>Year ${yearOf(d) + 1}</span>${esc(x)}</div>`).join('') || '<p>Not much yet.</p>'}</div></div>
+      <div class="row"><button class="btn" data-act="folk">Everyone</button></div>`];
   }
 
   // ---------------------------------------------------------------- settlements
@@ -389,6 +413,11 @@ export class UI {
     if (a === 'aid') { const q = g.request; this.hideCard(); if (q) { const r = g.sendCaravan(g.folk.find(f => f.id === q.id), null, q); if (r) { this.toast(r, 'warn'); s.play('no'); } else g.request = null; } }
     if (a === 'deny') { this.hideCard(); if (g.request) { const f = g.folk.find(q => q.id === g.request.id); f.rel = clamp(f.rel - 0.05); g.request = null; } }
     if (a === 'more' || a === 'less') { const b = this.data; b.want = clamp(b.want + (a === 'more' ? 1 : -1), 0, crewOf(b)); g.assignJobs(); s.play('tap'); this.render(); }
+    if (a === 'folk') { s.play('tap'); this.show('folk'); }
+    if (a === 'who') { this.who = d.k; s.play('tap'); this.render(); $('#sbody').scrollTop = 0; }
+    if (a === 'whoall') { this.whoAll = this.who || 'All'; this.render(); }
+    if (a === 'person') { const p = g.people.find(q => q.id === +d.i); if (p) { s.play('tap'); this.show('person', p); app.sel = p; if (!p.inside && !p.away) app.goTo(p.x, p.z); } }
+    if (a === 'setjob') { const ok = g.setJob(this.data, d.k); s.play(ok ? 'tap' : 'no'); this.render(); }
     if (a === 'crew') { const L = g.buildings.filter(b => b.kind === d.k && b.prog >= 1), up = +d.n > 0, b = up ? L.filter(q => q.want < crewOf(q)).sort((p, q) => p.want - q.want)[0] : L.filter(q => q.want > 0).sort((p, q) => q.want - p.want)[0]; if (b) { b.want += +d.n; g.assignJobs(); s.play('tap'); } else s.play('no'); this.render(); }
     if (a === 'need') { const n = this.needList?.[d.i]; s.play('tap'); if (n?.b && g.buildings.includes(n.b)) { app.goTo(g.center(n.b).x, g.center(n.b).z); this.show('building', n.b); } else if (n?.act === 'ropes') { $('#sbody [data-act=ropeall]')?.scrollIntoView({ block: 'center' }); } else if (n) { this.tab = { food: 'Food', wood: 'Work', homes: 'Homes', store: 'Food' }[n.act]; this.show('build'); } }
     if (a === 'ropeall') { const n = g.ropeAll(); if (n) { s.play('place'); this.toast(`${n} roofs roped down`, 'good'); } else s.play('no'); this.render(); }

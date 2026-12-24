@@ -149,6 +149,9 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Industry**: clay pits, kilns, mines, furnaces and a smithy make brick and iron for sturdier
   homes, roof straps, lightning rods and glasshouses. Rain slows kilns and drowns mines, dry
   winds carry sparks, and the river drives the sawmill.
+- **People** (`js/people.js`): everyone has an age, a nature, trades that improve with practice, a
+  partner, parents, children and a short story. A person ages ten years to each valley year.
+  Children play and eat less, the old bring lore, and heat, cold and hunger are hardest on both.
 - **Paths and roads**: open ground is slow and wet ground slower. Trodden paths are free but turn to
   mud, paving costs stone and holds in any weather. Feet passing
   the same way for days wear a trail of their own, and grass takes back what nobody walks. Walking, hauling to the nearest store and
