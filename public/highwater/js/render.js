@@ -3,7 +3,9 @@ import { N, KIND, idx } from './terrain.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
-import { MILL_Y, rotor, building, trees as treeGeo, part, mesh } from './models.js';
+import { MILL_Y, rotor, building, farTrees, trees as treeGeo, part, mesh } from './models.js';
+import { Outland } from './outland.js';
+import { halfDay } from './climate.js';
 import { BUILD } from './defs.js';
 const THREE = window.THREE;
 
@@ -210,18 +212,18 @@ export class World {
   }
 
   // ---------------------------------------------------------------- load a game
-  attach(game) {
+  attach(game, realm) {
     if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
     this.g = game; this.root = new THREE.Group(); this.scene.add(this.root);
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
       const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; this.root.add(m); this.chunks.push(m);
     }
-    this.buildOuter(); this.buildWater(); this.buildTrees(); this.buildGrass(); this.buildPeople(); this.buildCrops();
+    this.buildWater(); this.buildTrees(); this.buildGrass(); this.buildPeople(); this.buildCrops();
     this.dirty = new Set(); this.shadowDirty = true;
     const h = game.terrain.home;
     Object.assign(this.rig, { x: h.x + 3, z: h.z, tx: h.x + 3, tz: h.z, y: game.ground(h.x, h.z) });
-    this.updateData(true); game.treesDirty = true;
+    this.updateData(true); game.treesDirty = true; this.out?.dispose(); this.out = realm ? new Outland(this, realm) : null;
     game.on((t, d) => {
       if (t === 'built' || t === 'changed' || t === 'damaged') this.syncBuilding(d.b);
       if (t === 'removed') { const m = this.bmesh.get(d.b.id); if (m) { this.root.remove(m); m.geometry.dispose(); m.children[0]?.geometry.dispose(); this.bmesh.delete(d.b.id); } this.shadowDirty = true; this.grassDirty = true; }
@@ -280,44 +282,6 @@ export class World {
     return g;
   }
 
-  /** The valley carries on past the playable map, in bigger blocks, into the haze. */
-  buildOuter() {
-    const T = this.g.terrain, S = 4, A = -200, B = 328, n = (B - A) / S;
-    const H = new Float32Array(n * n), pos = [], nor = [], colr = [], mask = [], ind = [], spots = [];
-    const inn = (x, z) => x >= 0 && z >= 0 && x < N && z < N;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = A + i * S, z = A + j * S; H[j * n + i] = inn(x, z) ? -7 : Math.round(T.height(x + 2, z + 2) * 2) / 2; }
-    const quad = (p, nn, c, m) => { const o = pos.length / 3; for (let k = 0; k < 4; k++) { pos.push(p[k * 3], p[k * 3 + 1], p[k * 3 + 2]); nor.push(...nn); colr.push(...c); mask.push(m); } ind.push(o, o + 1, o + 2, o, o + 2, o + 3); };
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const x = A + i * S, z = A + j * S, h = H[j * n + i]; if (inn(x, z)) continue;
-      const above = h - T.plain(z), s = 0.94 + hash2(i, j, 5) * 0.12, rock = above > 16 + noise2(x * 0.03, z * 0.03, 4) * 10, bed = above < -0.7;
-      const c = bed ? [0.33, 0.29, 0.22] : rock ? [0.42 * s, 0.42 * s, 0.43 * s] : [s, s, s], m = bed || rock ? 0 : 1;
-      quad([x, h, z + S, x + S, h, z + S, x + S, h, z, x, h, z], [0, 1, 0], c, m);
-      const at = (a, b) => (a < 0 || b < 0 || a >= n || b >= n ? h - 1 : H[b * n + a]), dc = rock ? [0.36, 0.35, 0.35] : [0.34, 0.25, 0.165];
-      let q = at(i + 1, j); if (q < h) quad([x + S, q, z + S, x + S, q, z, x + S, h, z, x + S, h, z + S], [1, 0, 0], dc, 0);
-      q = at(i - 1, j); if (q < h) quad([x, q, z, x, q, z + S, x, h, z + S, x, h, z], [-1, 0, 0], dc, 0);
-      q = at(i, j + 1); if (q < h) quad([x, q, z + S, x + S, q, z + S, x + S, h, z + S, x, h, z + S], [0, 0, 1], dc, 0);
-      q = at(i, j - 1); if (q < h) quad([x + S, q, z, x, q, z, x, h, z, x + S, h, z], [0, 0, -1], dc, 0);
-      const dd = Math.max(-x, x - N, -z, z - N);
-      if (m && above > 1 && dd < 120 && fbm(x * 0.03, z * 0.03, 21, 3) > 0.5 && hash2(i, j, 9) < 0.55) spots.push([x + hash2(i, j, 1) * 4, h, z + hash2(i, j, 2) * 4, hash2(i, j, 3)]);
-    }
-    const m = new THREE.Mesh(this.geo(pos, nor, colr, mask, ind), this.matGround); m.receiveShadow = false; this.root.add(m);
-    const geos = treeGeo(true), M = new THREE.Matrix4(), col = new THREE.Color();
-    for (let k = 0; k < 2; k++) {
-      const list = spots.filter(s => (s[3] > 0.45 ? 1 : 0) === k).slice(0, 340);
-      const im = new THREE.InstancedMesh(geos[k], this.matTree, list.length);
-      list.forEach((s, i) => { const q = 1.1 + s[3] * 0.7; M.makeScale(q, q * 1.1, q); M.setPosition(s[0], s[1], s[2]); im.setMatrixAt(i, M); im.setColorAt(i, col.setRGB(0.8 + s[3] * 0.3, 0.9, 0.85)); });
-      im.frustumCulled = false; this.root.add(im);
-    }
-    // the river beyond the map
-    this.far = [];
-    for (const [z0, z1] of [[-200, 0], [N, 328]]) {
-      const P = [], Q = [], F = [], Nn = [], I = [], st = 4;
-      for (let z = z0; z <= z1; z += st) { const c = T.riverX(z), k = P.length / 3; for (const s of [-1, 0, 1]) { P.push(c + s * 5.4, T.plain(z), z); Nn.push(0, 1, 0); Q.push(s ? 0.3 : 0.9, 0, 0, 1.7); F.push(0); } if (z < z1) I.push(k, k + 3, k + 1, k + 1, k + 3, k + 4, k + 1, k + 4, k + 2, k + 2, k + 4, k + 5); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('aW', new THREE.Float32BufferAttribute(Q, 4)); g.setAttribute('aFoam', new THREE.Float32BufferAttribute(F, 1)); g.setIndex(I);
-      const w = new THREE.Mesh(g, this.matWater); w.renderOrder = 1; w.frustumCulled = false; this.root.add(w); this.far.push(w);
-    }
-  }
-
   // ---------------------------------------------------------------- water surface
   buildWater() {
     const cap = this.wcap = N * N * 4 + 26000;
@@ -368,9 +332,6 @@ export class World {
     }
     for (const k of ['position', 'normal', 'aW', 'aFoam']) { const a = g.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
     g.setDrawRange(0, n / 4 * 6);
-    // distant river follows the stage
-    const st = clamp((this.g.weather.discharge - 5) / 75), y = -1.15 + 1.5 * Math.pow(st, 0.55);
-    for (const f of this.far) { f.position.y = y; const a = f.geometry.attributes.aW; for (let i = 0; i < a.count; i++) a.array[i * 4 + 1] = W.inSilt(); a.needsUpdate = true; }
   }
 
   /** Per-cell soil, mud and overlay for the ground shader; heights for rain and hail. */
@@ -403,7 +364,7 @@ export class World {
   }
 
   buildTrees() {
-    this.treeGeos = treeGeo(); this.treeLow = treeGeo(true); this.groves = new Map(); // one batch per kind and quarter of the map, so whole groves off screen are skipped
+    this.treeGeos = treeGeo(); this.treeLow = treeGeo(true); { const L = Math.abs(this.g.weather.lat), A = this.treeGeos, B = this.treeLow, as = (k, a, b = a) => { A[k] = a; B[k] = b; }; if (L < 24) { const [palm, cactus] = farTrees(), dry = this.g.terrain.site === 3; as(1, dry ? cactus : palm); as(2, palm); as(3, dry ? cactus : palm); } else if (L > 57) { as(0, A[2], B[2]); as(1, A[3], B[3]); } } /* palms toward the equator, birch and spruce toward the pole */ this.groves = new Map(); // one batch per kind and quarter of the map, so whole groves off screen are skipped
   }
   updateTrees() {
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = V(), P = V(), ax = V(), c = new THREE.Color(), g = this.g, GW = 32, bins = new Map();
@@ -493,7 +454,11 @@ export class World {
       fist: mk(part([[-0.045, -0.32, -0.055, 0.09, 0.12, 0.11, '#ffffff']]), false),
       straw: mk(part([[-0.27, 0.93, -0.27, 0.54, 0.04, 0.54, '#d9b868'], [-0.15, 0.96, -0.15, 0.3, 0.12, 0.3, '#e2c57c'], [-0.155, 0.965, -0.155, 0.31, 0.04, 0.31, '#9c4a36']])),
       cloak: mk(part([[-0.21, 0.2, -0.17, 0.42, 0.5, 0.12, '#ffffff'], [-0.23, 0.36, -0.12, 0.06, 0.32, 0.22, '#eeeeee'], [0.17, 0.36, -0.12, 0.06, 0.32, 0.22, '#eeeeee'], [-0.17, 0.68, -0.18, 0.34, 0.33, 0.12, '#f4f4f4'], [-0.17, 0.95, -0.08, 0.34, 0.06, 0.2, '#ffffff'], [-0.175, 0.72, -0.08, 0.04, 0.24, 0.16, '#eeeeee'], [0.135, 0.72, -0.08, 0.04, 0.24, 0.16, '#eeeeee']])),
-      tool: mk(part([[-0.025, -0.75, -0.02, 0.05, 0.75, 0.05, '#8d6240'], [-0.03, -0.82, -0.16, 0.07, 0.12, 0.34, '#9aa0a3']])),
+      // each trade has its own: a thin blade to hoe with, a wedge to fell with, a long point to break rock, a short block to build with
+      hoe: mk(part([[-0.022, -0.66, -0.022, 0.044, 0.86, 0.044, '#a97c50'], [-0.09, -0.69, -0.02, 0.18, 0.035, 0.05, '#59626a'], [-0.09, -0.7, 0.02, 0.18, 0.03, 0.14, '#7d878e']])),
+      chop: mk(part([[-0.024, -0.62, -0.024, 0.048, 0.74, 0.048, '#8d6240'], [-0.03, -0.62, 0.02, 0.06, 0.16, 0.1, '#59626a'], [-0.018, -0.65, 0.12, 0.036, 0.22, 0.06, '#c3cace']])),
+      pick: mk(part([[-0.024, -0.62, -0.024, 0.048, 0.74, 0.048, '#8d6240'], [-0.03, -0.63, -0.1, 0.06, 0.07, 0.2, '#59626a'], [-0.022, -0.61, 0.1, 0.044, 0.05, 0.13, '#8d979d'], [-0.022, -0.61, -0.23, 0.044, 0.05, 0.13, '#8d979d']])),
+      hammer: mk(part([[-0.022, -0.34, -0.022, 0.044, 0.42, 0.044, '#a97c50'], [-0.05, -0.42, -0.09, 0.1, 0.1, 0.18, '#7a5a3c']])),
       spear: mk(part([[-0.025, -0.55, -0.025, 0.05, 1.55, 0.05, '#8d6240'], [-0.05, 1.0, -0.03, 0.1, 0.24, 0.06, '#c4ccd0']])),
       helm: mk(part([[-0.17, 0.88, -0.17, 0.34, 0.16, 0.34, '#ffffff'], [-0.04, 1.02, -0.18, 0.08, 0.08, 0.36, '#ffffff']])),
       shield: mk(part([[-0.05, -0.24, -0.2, 0.07, 0.48, 0.4, '#ffffff'], [-0.09, -0.07, -0.07, 0.06, 0.14, 0.14, '#9aa0a3']])),
@@ -510,14 +475,16 @@ export class World {
   updatePeople(time) {
     const units = this.g.raid?.units || [], all = units.length ? [...this.g.people, ...units] : this.g.people, guard = new Set(); for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id); const babe = this.g.t - 1.6 / PACE; let arm = Math.floor(this.g.arms || 0), sp = 0, hm = 0, sh = 0;
     for (const k in this.pp) this.pp[k] = this.roomFor(this.pp[k], all.length * (k === 'leg' || k === 'arm' || k === 'fist' ? 2 : 1));
-    const p = this.pp, O = new THREE.Object3D(), L = new THREE.Object3D(), M = new THREE.Matrix4(), c = new THREE.Color(), g = this.g; let n = 0, tool = 0, pack = 0;
+    const p = this.pp, O = new THREE.Object3D(), L = new THREE.Object3D(), M = new THREE.Matrix4(), c = new THREE.Color(), g = this.g; let n = 0, pack = 0; const held = { hoe: 0, chop: 0, pick: 0, hammer: 0 };
     const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], cloth = ['#6b5a48', '#4d4a44', '#7d6a50', '#55483c'], cape = ['#8f9a5c', '#b08a52', '#7f97a8', '#b5674a'], num = { hair: 0, long: 0, beard: 0, straw: 0, cloak: 0 }, wx = g.weather.now, foul = wx.rain > 0.12 || wx.snow > 0.1 || wx.temp < -1, hot = wx.temp > 23 && wx.cloud < 0.6 && !g.isNight, hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
     for (const q of all) {
       const post = q.side ? q.side : q.job && guard.has(q.job) ? 'guard' : '', mail = post === 'guard' && this.g.bmap?.get(q.job)?.kind === 'guard' && arm-- > 0;
       if (q.inside || q.away || q.delay > 0 || (q.born > babe)) continue;
-      const wk = q.moving && !q.swept ? Math.sin(time * 11 + q.id) : 0, jab = !q.moving && q.at === 'fight', busy = !q.moving && !jab && ['chop', 'pick', 'hoe'].includes(q.tool) && ['work', 'build', 'dig', 'forage'].includes(q.at);
+      const wk = q.moving && !q.swept ? Math.sin(time * 11 + q.id) : 0, jab = !q.moving && q.at === 'fight', busy = !q.moving && !jab && q.tool in held && ['work', 'build', 'dig', 'forage'].includes(q.at);
       O.position.set(q.x, q.y + Math.abs(wk) * 0.05, q.z); O.rotation.set(0, q.face, 0);
-      const lean = g.weather.gust > 45 && q.moving ? 0.22 : busy ? 0.12 + 0.1 * Math.max(0, Math.sin(time * 5 + q.id)) : 0; O.rotation.order = 'YXZ'; O.rotation.x = q.swept ? 0.9 : lean;
+      // hoeing is slow and low with both hands; an axe or pick comes right down from overhead; a hammer taps
+      const hoe = q.tool === 'hoe', beat = !busy ? 0 : Math.sin(time * (hoe ? 2.6 : q.tool === 'hammer' ? 8.5 : 4.6) + q.id), stroke = hoe ? -0.72 + beat * 0.34 : q.tool === 'hammer' ? -1.25 + beat * 0.36 : -1.45 + beat * 1.05;
+      const lean = g.weather.gust > 45 && q.moving ? 0.22 : busy ? (hoe ? 0.24 + 0.09 * beat : 0.1 + 0.09 * Math.max(0, beat)) : 0; O.rotation.order = 'YXZ'; O.rotation.x = q.swept ? 0.9 : lean;
       const age = q.side || q.born === undefined ? 30 : ageOf(q, g.t), size = age < GROWN ? 0.5 + 0.5 * age / GROWN : age > OLD ? 0.95 : 1; O.scale.setScalar(1.12 * size); O.updateMatrix();
       p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, c.set(q.side === 'foe' ? '#3a3230' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, c.set(skin[q.skin])); {
         const mane = age > 54 + q.id % 14 ? '#cfcac0' : hair[q.id % 5], wet = foul && !mail && !q.side && !q.swept, m = q.id % 5 < 2 ? 'long' : 'hair';
@@ -526,9 +493,9 @@ export class World {
       }
       for (const s of [0, 1]) {
         L.position.set(s ? 0.09 : -0.09, 0.3, 0); L.rotation.set(wk * (s ? 0.8 : -0.8), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.leg.setMatrixAt(n * 2 + s, M); p.leg.setColorAt(n * 2 + s, c.set(cloth[q.id % 4]));
-        const swing = jab && s ? -1.5 + Math.sin(time * 9 + q.id) * 0.35 : q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && s ? -1.35 + Math.sin(time * 5 + q.id) * 1.0 : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);
+        const swing = jab && s ? -1.5 + Math.sin(time * 9 + q.id) * 0.35 : q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && (s || q.tool !== 'hammer') ? stroke + (s ? 0 : 0.14) : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);
         L.position.set(s ? 0.225 : -0.225, 0.66, 0); L.rotation.set(swing, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.arm.setMatrixAt(n * 2 + s, M); p.arm.setColorAt(n * 2 + s, c.set(q.side === 'foe' ? '#4a3a34' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.fist.setMatrixAt(n * 2 + s, M); p.fist.setColorAt(n * 2 + s, c.set(skin[q.skin]));
-        if (busy && s) { L.position.set(0.225, 0.4, 0.22); L.rotation.set(swing - 1.2, 0, 0); L.position.y += Math.cos(swing) * -0.05 + 0.1; L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.tool.setMatrixAt(tool++, M); }
+        if (busy && s) { L.position.set(q.tool === 'hammer' ? 0.225 : 0.1, 0.66 - 0.28 * Math.cos(swing), -0.28 * Math.sin(swing)); L.rotation.set(swing - (hoe ? 0.12 : 0.5), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p[q.tool].setMatrixAt(held[q.tool]++, M); }
       }
       if (post) {
         const j = jab ? 0.22 * Math.max(0, Math.sin(time * 9 + q.id)) : 0; L.position.set(0.3, jab ? 0.62 : 0.55, 0.14 + j); L.rotation.set(jab ? 1.35 : 0.08, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.spear.setMatrixAt(sp++, M);
@@ -537,13 +504,13 @@ export class World {
       if ((q.trip && !post) || q.load) { L.position.set(0, 0.32, -0.3); L.rotation.set(0, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.hand.setMatrixAt(pack++, M); }
       n++;
     }
-    for (const k in p) { const m = p[k]; m.count = k === 'tool' ? tool : k === 'spear' ? sp : k === 'helm' ? hm : k === 'shield' ? sh : k === 'hand' ? pack : k === 'leg' || k === 'arm' || k === 'fist' ? n * 2 : k in num ? num[k] : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const k in p) { const m = p[k]; m.count = k in held ? held[k] : k === 'spear' ? sp : k === 'helm' ? hm : k === 'shield' ? sh : k === 'hand' ? pack : k === 'leg' || k === 'arm' || k === 'fist' ? n * 2 : k in num ? num[k] : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
 
   // ---------------------------------------------------------------- light and air
   updateLight(dt) {
     const g = this.g, now = g.weather.now, U = this.U, day = g.dayFrac;
-    const seasonLen = 0.29 + 0.05 * Math.cos((g.t - 8) / YEAR * Math.PI * 2);          // half the daylight span
+    const seasonLen = halfDay(g.t, g.weather.lat);          // half the daylight span: long summer days far north, even ones at the equator
     const a = (day - 0.53) / seasonLen * (Math.PI / 2), el = Math.cos(clamp(a, -2.4, 2.4));   // noon = 1, horizon = 0
     const night = this.night = 1 - smooth(-0.12, 0.2, el), low = smooth(0.55, 0.05, el) * (1 - night);
     const gloom = this.gloom = clamp(smooth(0.35, 1, now.cloud) * 0.55 + now.rain * 0.32 + now.hail * 0.06 + now.snow * 0.1);
@@ -566,10 +533,10 @@ export class World {
     S.dust = lerp(S.dust || 0, now.dust, Math.min(1, dt)); if (S.dust > 0.01) { const dc = C('#b9854c').multiplyScalar(1 - night * 0.8); S.hor.lerp(dc, S.dust * 0.8 * k); S.zen.lerp(dc, S.dust * 0.6 * k); }
     const fc = S.hor.clone().multiplyScalar(0.94); fc.lerp(C('#b9854c').multiplyScalar(1 - night * 0.8), (S.dust || 0) * 0.75); if (flash) fc.lerp(C('#c9d8ff'), flash * 0.35);
     S.haze = lerp(S.haze || 0, clamp((g.haze || 0) - 0.12), Math.min(1, dt * 0.8)); fc.lerp(C('#6e665a').multiplyScalar(1 - 0.75 * night), S.haze * 0.85); const fogD = S.fog + S.haze * 0.0135; this.scene.fog.color.copy(fc); this.scene.fog.density = fogD; this.scene.background = null;
-    const t = g.t % YEAR, green = C('#83a94c'), sum = C('#7f9d45'), aut = C('#a99850'), win = C('#8b8a60');
+    const t = (g.t + g.weather.flip) % YEAR, green = C('#83a94c'), sum = C('#7f9d45'), aut = C('#a99850'), win = C('#8b8a60');
     const gr = t < 6 ? win.lerp(green, smooth(0, 3, t)) : t < 12 ? green.lerp(sum, smooth(7, 10, t)) : t < 18 ? sum.lerp(aut, smooth(12.5, 17, t)) : aut.lerp(win, smooth(18, 20, t));
-    if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); gr.lerp(C(['#7fae45', '#93a471', '#84b248', '#c6b06a', '#5c9440'][g.terrain.site]), g.terrain.site ? 0.45 : 0); gr.lerp(C('#c9ad62'), 0.22 * g.weather.arid + 0.5 * smooth(0.4, 1, g.weather.dryness)); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
-    U.uLeaf.value.set('#6b9a40').lerp(C('#5f8f38'), smooth(4, 9, t)); U.uAutumn.value = smooth(13, 16.5, t) * (1 - smooth(22.5, 24, t)); U.uBare.value = 0.62 * smooth(16.5, 18.6, t) * (1 - smooth(22.6, 24, t)) + 0.62 * (1 - smooth(-1, 1.6, t)) * (t < 2 ? 1 : 0);
+    if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); gr.lerp(C(['#7fae45', '#93a471', '#84b248', '#c6b06a', '#5c9440'][g.terrain.site]), g.terrain.site ? 0.45 : 0); gr.lerp(C('#c9ad62'), 0.22 * g.weather.arid + 0.5 * smooth(0.4, 1, g.weather.dryness)); if (this.tone) gr.setRGB(gr.r * this.tone[0], gr.g * this.tone[1], gr.b * this.tone[2]); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
+    U.uLeaf.value.set('#6b9a40').lerp(C('#5f8f38'), smooth(4, 9, t)); const mild = smooth(18, 34, Math.abs(g.weather.lat)); U.uAutumn.value = mild * smooth(13, 16.5, t) * (1 - smooth(22.5, 24, t)); U.uBare.value = mild * (0.62 * smooth(16.5, 18.6, t) * (1 - smooth(22.6, 24, t)) + 0.62 * (1 - smooth(-1, 1.6, t)) * (t < 2 ? 1 : 0));
     const spin = g.weather.gust / 100; S.gust = lerp(S.gust, spin, Math.min(1, dt * 1.6));
     U.uGust.value = S.gust; U.uWind.value.set(Math.cos(now.dir), Math.sin(now.dir));
     U.uCloudOff.value.x -= Math.cos(now.dir) * dt * 0.00055 * (6 + now.wind); U.uCloudOff.value.y -= Math.sin(now.dir) * dt * 0.00055 * (6 + now.wind);
@@ -581,12 +548,12 @@ export class World {
 
   updateCamera(dt) {
     const r = this.rig, k = 1 - Math.exp(-dt * 9);
-    r.tx = clamp(r.tx, 4, N - 4); r.tz = clamp(r.tz, 4, N - 4); r.tdist = clamp(r.tdist, 11, 92); r.tpitch = clamp(r.tpitch, 0.12, 1.25);
+    if (this.out) { if (this.out.hold(r)) this.held = true; } else { r.tx = clamp(r.tx, 4, N - 4); r.tz = clamp(r.tz, 4, N - 4); } r.tdist = clamp(r.tdist, 11, 92); r.tpitch = clamp(r.tpitch, 0.12, 1.25);
     r.x += (r.tx - r.x) * k; r.z += (r.tz - r.z) * k; r.dist += (r.tdist - r.dist) * k; r.yaw += (r.tyaw - r.yaw) * k; r.pitch += (r.tpitch - r.pitch) * k; r.lift += (r.tlift - r.lift) * k;
-    const gy = this.g.ground(r.x, r.z); r.y += (gy + 0.8 - r.y) * (1 - Math.exp(-dt * 3));
+    const gy = this.within(r.x, r.z) || !this.out ? this.g.ground(r.x, r.z) : this.out.top(r.x, r.z); r.y += (gy + 0.8 - r.y) * (1 - Math.exp(-dt * 3));
     const cp = Math.cos(r.pitch), c = this.cam;
     c.position.set(r.x + Math.sin(r.yaw) * cp * r.dist, r.y + r.lift * 0.55 + Math.sin(r.pitch) * r.dist, r.z + Math.cos(r.yaw) * cp * r.dist);
-    const X = c.position.x, Z = c.position.z; const floor = (X > 0 && Z > 0 && X < N && Z < N ? Math.max(this.g.ground(X, Z), this.g.ground(X, Z) + this.g.depth(X, Z)) : this.g.terrain.height(X, Z)) + 1.6;
+    const X = c.position.x, Z = c.position.z; const floor = (X > 0 && Z > 0 && X < N && Z < N ? Math.max(this.g.ground(X, Z), this.g.ground(X, Z) + this.g.depth(X, Z)) : this.out ? this.out.top(X, Z) : this.g.terrain.height(X, Z)) + 1.6;
     if (c.position.y < floor) c.position.y = floor;
     const sh = this.shake || 0; if (sh > 0) { c.position.x += (Math.random() - 0.5) * sh; c.position.y += (Math.random() - 0.5) * sh; this.shake = Math.max(0, sh - dt * 0.9); }
     c.lookAt(r.x, r.y + r.lift, r.z);
@@ -612,6 +579,12 @@ export class World {
       const i = idx(x | 0, z | 0); if (y <= Math.max(this.g.terrain.bed[i], this.g.terrain.bed[i] + this.g.water.h[i])) return { x, z, y };
     }
     return null;
+  }
+  within(x, z) { return x >= 0 && z >= 0 && x < N && z < N; }
+  /** Where a screen point lands beyond the valley being played: the land it belongs to, known or not. */
+  pickFar(px, py) {
+    if (!this.out) return null; const o = this.cam.position, d = V(px / this.w * 2 - 1, -(py / this.h) * 2 + 1, 0.5).unproject(this.cam).sub(o).normalize(); if (d.y > -0.01) return null;
+    for (let t = 2; t < 420; t += 0.8 + t * 0.008) { const x = o.x + d.x * t, z = o.z + d.z * t; if (this.within(x, z)) continue; if (o.y + d.y * t <= this.out.top(x, z)) return { x, z, cell: this.out.globe.cell(x + this.out.off[0], z + this.out.off[1]) }; } return null;
   }
   screen(x, y, z) { const v = V(x, y, z).project(this.cam); return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h, ok: v.z < 1 }; }
 
@@ -665,7 +638,7 @@ export class World {
       m.userData.spin = lerp(m.userData.spin || 0, b.furl || b.roof < 0.12 ? 0 : clamp(g.millWind(b) / 26, 0, 4), Math.min(1, gdt * 0.8)); q.rotation.z -= m.userData.spin * gdt * 1.6;
     }
     this.updatePeople(g.real);
-    this.updateLight(dt); this.updateCamera(dt);
+    this.updateLight(dt); this.updateCamera(dt); this.out?.update();
     this.U.uTime.value = time;
     if (this.shadowDirty || this.frame % 4 === 0) { this.r.shadowMap.needsUpdate = true; this.shadowDirty = false; }
   }

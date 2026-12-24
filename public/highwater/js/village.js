@@ -1,12 +1,13 @@
 // The tribe: people, buildings, crops, trade, and what the weather does to all of them.
 // No rendering here, so the whole game can be run and balanced headless.
 import { newBook, note } from './almanac.js';
+import { halfDay } from './climate.js';
 import { Rng, clamp, hash2, lerp, packBytes, smooth, unpackBytes } from './util.js';
 import { N, Terrain, idx, inside, KIND, makeTree } from './terrain.js';
 import { Water } from './water.js';
 import { battle, foeNear, isPost, landed, orders, stepRaid, warClock, whither } from './war.js';
 import { catchIn, plume, pool, stacks, taint } from './smoke.js';
-import { BELL, BIG, Weather, YEAR, seasonOf, severity, SYS } from './weather.js';
+import { BELL, BIG, Weather, YEAR, severity, SYS } from './weather.js';
 import { PACE, TRADE, TRADES, ageOf, appetite, best, frail, grown, learn, lives, mourn, nameFor, old, remember, settle, worth } from './people.js';
 import { DEEP, LOW, WALLS, BUILD, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms } from './defs.js';
 
@@ -33,7 +34,7 @@ export class Game {
     this.listeners = [];
     this.setup();
     this.t = opt.t ?? 1.28;
-    this.weather = new Weather(seed, opt.t ? { clim: opt.clim, at: opt.t } : {}); this.book = newBook(this.t);
+    this.weather = new Weather(seed, opt.t ? { clim: opt.clim, at: opt.t } : {}); this.book = newBook(this.t); this.book.flip = this.weather.flip;
     this.res = { food: 55, wood: 62, stone: 16, cloth: 10, ...none(), ...opt.res };
     this.earth = 24; this.lore = 0; this.known = { ...opt.known };
     this.era = 0; this.spirit = 0.7; this.goal = 0; this.stats = { storms: 0, trades: 0, lost: 0, crest: 0, levee: 0, ...(opt.t ? { founded: 1 } : {}) };
@@ -121,6 +122,7 @@ export class Game {
   /** Extra wood from the river-driven saws, shared among the woodcutters. */
   get sawing() { let s = 0, c = 0; for (const b of this.buildings) { if (b.kind === 'sawmill') s += b.power || 0; if (b.kind === 'lumber') c += this.assigned(b); } return Math.min(0.6, 0.6 * s * 4 / Math.max(1, c)); }
   get wells() { return 1 - 0.8 * smooth(0.8, 1.2, this.weather.dryness); }
+  get season() { return this.weather.season(this.t); }
   get isNight() { const d = this.dayFrac; return d > 0.9 || d < 0.17; }
   get skill() {
     const s = this.buildings.find(b => b.kind === 'sky' && b.prog >= 1);
@@ -276,7 +278,7 @@ export class Game {
     const out0 = this.people.filter(p => !p.home).length; if (out0) add(`${out0} without a home`, out0 > 3, null, 'homes');
     for (const b of this.buildings) { if (b.prog < 1 || b.kind === 'field') continue; if (b.hp < 0.6) add(`${BUILD[b.kind].name} is badly damaged`, b.hp < 0.35, b); else if (b.lack && this.assigned(b)) add(`${BUILD[b.kind].name} waits for ${b.lack}`, false, b); else if (b.kind === 'lumber' && b.idle) add('Woodcutters have no trees left', false, b); }
     const empty = this.buildings.filter(b => b.prog >= 1 && BUILD[b.kind].slots && b.want > 0 && !this.assigned(b)); if (empty.length) add(empty.length > 1 ? `${empty.length} workplaces stand empty` : `Nobody works the ${name(empty[0])}`, false, empty[0]);
-    const ropes = this.unroped().length; if (ropes && this.res.wood >= 8 && this.res.stone >= 2 && (seasonOf(this.t) === 1 || W.warnings(this.t, this.skill).some(u => ['gale', 'squall', 'blizzard'].includes(u.as)))) add(`${ropes} roofs are not roped`, false, null, 'ropes');
+    const ropes = this.unroped().length; if (ropes && this.res.wood >= 8 && this.res.stone >= 2 && (this.season === 1 || W.warnings(this.t, this.skill).some(u => ['gale', 'squall', 'blizzard'].includes(u.as)))) add(`${ropes} roofs are not roped`, false, null, 'ropes');
     const full = RES.filter(k => this.res[k] >= this.capacity - 1); if (full.length) add(`Stores are full of ${full.join(' and ')}`, false, null, 'store');
     return out.sort((a, b) => (b.bad ? 1 : 0) - (a.bad ? 1 : 0));
   }
@@ -599,7 +601,7 @@ export class Game {
     const site = this.buildings.find(b => b.first && (b.prog < 1 || b.hp < 0.98)) || this.buildings.find(b => b.prog < 1) || this.buildings.find(b => b.hp < 0.92 && b.kind !== 'field' && this.res.wood >= 1 && this.floodIn(b) < 0.1);
     const works = this.works.length ? this.works[p.id % Math.min(this.works.length, 6)] : null;
     if (works && (!site || p.id % 2)) return { key: 'dig' + works.i, x: works.x + 0.5, z: works.z + 0.5, act: 'dig', near: 1.6, work: works, tool: 'hoe' };
-    if (site) { return { key: 'site' + site.id, x: site.x + (site.kind === 'bridge' ? 0 : p.id % site.w) + 0.5, z: site.z + site.d - 0.5, target: site.id, act: 'build', near: site.kind === 'bridge' ? 3 : 0.7, b: site, tool: 'chop' }; }
+    if (site) { return { key: 'site' + site.id, x: site.x + (site.kind === 'bridge' ? 0 : p.id % site.w) + 0.5, z: site.z + site.d - 0.5, target: site.id, act: 'build', near: site.kind === 'bridge' ? 3 : 0.7, b: site, tool: 'hammer' }; }
     // nothing pressing: forage near home, or gather at the hearth in poor weather
     const h = this.center(this.hearth);
     if ((now.temp > 2 || (hungry && now.temp > -14 && now.snow < 0.5)) && now.rain < 0.5 && now.wind < 60) {
@@ -792,7 +794,7 @@ export class Game {
   }
 
   updateFolk() {
-    const r = this.rng, se = seasonOf(this.t);
+    const r = this.rng, se = this.season;
     for (const f of this.folk) {
       if (this.t > f.moodT) {
         const was = f.mood;
@@ -1051,7 +1053,7 @@ export class Game {
     if (this.bell && !this.danger()) want -= 0.25; // a bell with no storm frays nerves
     this.spirit = clamp(this.spirit + (want - this.spirit) * dt * 0.5);
     // a word of warning while there is still time to act
-    const se = seasonOf(this.t), yr = Math.floor(this.t / YEAR), left = YEAR * 0.75 - this.t % YEAR;
+    const se = this.season, yr = Math.floor(this.t / YEAR), left = YEAR * 0.75 - (this.t + this.weather.flip) % YEAR;
     if (se === 2 && left < 4.5 && this.warned.winter !== yr) {
       this.warned.winter = yr; const days = Math.floor(this.res.food / (this.mouths * 0.78));
       this.say(days < 8 ? `Winter in ${Math.ceil(left)} days, and food for only ${days}. Fish, trade and store more.` : `Winter in ${Math.ceil(left)} days. The stores look good.`, days < 8 ? 'bad' : 'good');
@@ -1140,10 +1142,10 @@ export class Game {
 
   /** Rainbows need rain just past, a gap in the cloud and a low sun; northern lights need a long, clear, dark night. */
   lookUp(dt) {
-    const now = this.weather.now, t = this.t, day = this.dayFrac, half = 0.29 + 0.05 * Math.cos((t - 8) / YEAR * Math.PI * 2), up = Math.cos(clamp((day - 0.53) / half * Math.PI / 2, -2.4, 2.4));
+    const now = this.weather.now, t = this.t, day = this.dayFrac, half = halfDay(t, this.weather.lat), up = Math.cos(clamp((day - 0.53) / half * Math.PI / 2, -2.4, 2.4));
     this.rained = Math.max((this.rained || 0) - dt / 0.09, now.rain > 0.25 ? 1 : 0);
     const bow = clamp(this.rained * 1.6) * smooth(0.3, 0.12, now.rain) * smooth(0.8, 0.55, now.cloud) * smooth(0.06, 0.2, up) * smooth(0.88, 0.7, up) * (now.temp > 1 ? 1 : 0);
-    const night = Math.floor(t + 0.5), yr = t % YEAR, dark = smooth(-0.12, -0.35, up), lights = hash2(this.seed, night, 88) < 0.34 && (yr > 14 || yr < 4) ? dark * smooth(0.5, 0.28, now.cloud) * smooth(0.05, 0, now.rain + now.snow) : 0;
+    const night = Math.floor(t + 0.5), yr = t % YEAR, dark = smooth(-0.12, -0.35, up), lights = hash2(this.seed, night, 88) < 0.34 && Math.abs(this.weather.lat) > 40 && (yr > 14 || yr < 4) ? dark * smooth(0.5, 0.28, now.cloud) * smooth(0.05, 0, now.rain + now.snow) : 0;
     this.sky = { bow, lights };
     const see = (k, v, id, text) => { if (v > 0.45 && this.warned[k] !== id && !this.danger()) { this.warned[k] = id; this.spirit = clamp(this.spirit + 0.05); const S = this.book.sights || (this.book.sights = {}); S[k] = (S[k] || 0) + 1; this.say(text, 'good', { sky: k }); } };
     see('bow', bow, Math.floor(t * 2), 'A rainbow over the valley. Tap to look.'); see('lights', lights, night, 'Northern lights tonight. Tap to look.');
@@ -1188,7 +1190,7 @@ export class Game {
   }
 
   growTrees(dt) {
-    const r = this.rng, se = seasonOf(this.t);
+    const r = this.rng, se = this.season;
     for (const t of this.trees) {
       if (t.fall && t.alive) { continue; }
       if (t.alive && t.size < 0.95 && se !== 3) { t.size = Math.min(1, t.size + 0.07 * dt); this.treesDirty = true; }
@@ -1238,6 +1240,9 @@ export class Game {
       { text: 'Send raiders home with nothing', hint: 'Walls slow them, bows thin them, spears finish it. So does a river in flood.', done: () => g.stats.repelled > 0 },
       { text: 'See a child come of age', hint: 'Pairs with a home, food and good spirit have children. They grow up in under two years.', done: () => (g.stats.grown || 0) > 0 },
       { text: 'Raise a master', hint: 'People get better at a trade the longer they keep to it.', done: () => (g.stats.masters || 0) > 0 },
+      { text: 'Send scouts beyond the valley', hint: 'Open Towns and tap a clouded land on the map.', done: () => (g.stats.charted || 0) > 0 },
+      { text: 'Find the sea', hint: 'Rivers run south to it. Scouts need a boat to cross.', done: () => (g.stats.seas || 0) > 0 },
+      { text: 'Stand on the great ice', hint: 'Keep going north, or south, until nothing melts.', done: () => (g.stats.ices || 0) > 0 },
     ];
   }
   /** After the first goals, new ones keep coming, each round larger than the last. */

@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+// The game is plain JavaScript served straight from public/, so it carries no type declarations.
+// @ts-expect-error untyped module
+import { Realm } from '../public/highwater/js/region.js';
+// @ts-expect-error untyped module
+import { Globe, LAND, SEA } from '../public/highwater/js/globe.js';
+// @ts-expect-error untyped module
+import { WILDS } from '../public/highwater/js/wilds.js';
+// @ts-expect-error untyped module
+import { Terrain, codeSeed, latOf, siteOf } from '../public/highwater/js/terrain.js';
+// @ts-expect-error untyped module
+import { Weather } from '../public/highwater/js/weather.js';
+
+const rich = (g: any) => { for (const k in g.res) g.res[k] = 300; };
+const all = (G: any, n = 14) => { const o: any[] = []; for (let z = -n; z <= n + 18; z++) for (let x = -n; x <= n; x++) o.push(G.land(x, z)); return o; };
+
+describe('Highwater, the world beyond the valley', () => {
+  it('leaves the valley people already live in as it was', () => {
+    const G = new Globe(5, 5), T = new Terrain(5); expect(latOf(5)).toBe(45); expect(siteOf(300733)).toBe(3); let off = 0;
+    for (let z = 2; z < 126; z += 4) for (let x = 2; x < 126; x += 4) off = Math.max(off, Math.abs(G.at(x + 0.5, z + 0.5).h - T.height(x + 0.5, z + 0.5)));
+    expect(off).toBeLessThan(6); expect(G.land(0, 0).kind).toBe('valley');
+  });
+
+  it('has seas, ranges, ice and valleys, with the ice near the poles', () => {
+    for (const clim of [5, 77, 4242]) {
+      const L = all(new Globe(clim, 5)), kinds = new Set(L.map(q => q.kind)); expect([...kinds].sort()).toEqual(['ice', 'range', 'sea', 'valley']);
+      for (const q of L) { if (q.kind === 'ice') expect(Math.abs(q.lat)).toBeGreaterThanOrEqual(65); if (Math.abs(q.lat) > 75) expect(q.kind).toBe('ice'); expect(WILDS[q.wild], q.wild).toBeTruthy(); }
+      expect(L.some(q => q.lat < -20)).toBe(true); expect(new Set(L.map(q => q.wild)).size).toBeGreaterThan(20);
+    }
+  });
+
+  it('seldom puts two lands of the same character side by side', () => {
+    const G = new Globe(5, 5); let same = 0, n = 0; for (let z = -4; z < 18; z++) for (let x = -10; x < 10; x++) for (const [a, b] of [[1, 0], [0, 1]]) { n++; if (G.land(x, z).wild === G.land(x + a, z + b).wild) same++; } expect(same / n).toBeLessThan(0.22);
+  });
+
+  it('the ground joins up: no torn edges between lands, no numbers missing, seas lie low', () => {
+    const G = new Globe(77, 5); let last = NaN, cliff = 0, n = 0; for (let r = 0; r < 6; r++) for (let x = -900; x < 900; x += 1) { const o = G.at(x, -700 + r * 330), h = o.h; expect(Number.isFinite(h)).toBe(true); const c = G.paint(o, x, -700 + r * 330); expect(c.every((v: number) => Number.isFinite(v) && v >= 0)).toBe(true); if (x > -900) { n++; if (Math.abs(h - last) > 9) cliff++; } last = h; } expect(cliff / n).toBeLessThan(0.03);
+    let wet = 0, m = 0; for (const L of all(G, 5)) if (L.kind === 'sea' && L.wild !== 'reef') for (let k = 0; k < 40; k++) { m++; if (G.at(L.cx * LAND + 24 + (k % 8) * 10, L.cz * LAND + 24 + Math.floor(k / 8) * 16).h < SEA) wet++; } expect(wet / m).toBeGreaterThan(0.5);
+  });
+
+  it('is warm at the equator, cold toward the poles, and the south has its summer in our winter', () => {
+    const at = (lat: number, t: number) => new Weather(codeSeed(733, 0, lat, 0), { clim: 7, at: t }).baseTemp(t), year = (lat: number) => { let s = 0; for (let k = 0; k < 24; k++) s += at(lat, k + 0.5); return s / 24; };
+    expect(year(0)).toBeGreaterThan(year(45) + 8); expect(year(45)).toBeGreaterThan(year(65) + 8);
+    let hotN = 0, hotS = 0; for (let k = 0; k < 24; k++) { if (at(45, k + 0.5) > at(45, hotN + 0.5)) hotN = k; if (at(-45, k + 0.5) > at(-45, hotS + 0.5)) hotS = k; } expect(Math.abs(Math.abs(hotN - hotS) - 12)).toBeLessThanOrEqual(3);
+  });
+
+  it('nobody can go where nobody has been: scouts open one land at a time and come home', () => {
+    const r = new Realm(5), g = r.game; for (let i = 0; i < 8; i++) r.join(g); rich(g); const pop = g.pop, heard: any[] = []; r.on((t: string, d: any) => { if (t === 'charted') heard.push(d.L); });
+    expect(r.knows(0, 0)).toBe(true); expect(r.knows(0, 5)).toBe(false); expect(r.site(3, 0)).toBeFalsy(); expect(r.explore(0, 5)).toMatch(/far/i);
+    let to: number[] | null = null; for (let z = -3; z < 4 && !to; z++) for (let x = -3; x < 4; x++) if (!r.knows(x, z) && r.edge(x, z) && !r.cannotScout(x, z)) { to = [x, z]; break; }
+    expect(to).toBeTruthy(); expect(r.explore(to![0], to![1])).toBe(''); expect(g.pop).toBe(pop - 2); expect(r.knows(to![0], to![1])).toBe(false);
+    const back = Realm.load(JSON.parse(JSON.stringify(r.save()))); expect(back.scouts).toHaveLength(1);
+    r.scouts[0].at = g.t; r.tick(0); expect(r.knows(to![0], to![1])).toBe(true); expect(heard).toHaveLength(1); expect(g.pop).toBe(pop); expect(Realm.load(JSON.parse(JSON.stringify(r.save()))).knows(to![0], to![1])).toBe(true);
+  });
+
+  it('settlements saved before the world had a shape are given a place in it', () => {
+    const r = new Realm(5); r.arrive({ name: 'Old', seed: 1e5 + 4000, days: 2, res: { food: 56, wood: 40, cloth: 6, stone: 12 }, people: [{ name: 'A' }, { name: 'B' }] });
+    const d = JSON.parse(JSON.stringify(r.save())); for (const T of d.towns || []) delete T.cell; delete d.charted; delete d.scouts; delete d.origin;
+    const b = Realm.load(d); expect(b.towns).toHaveLength(2); const [p, q] = b.towns.map((T: any) => T.cell); expect(p).not.toEqual(q); for (const c of [p, q]) expect(b.knows(c[0], c[1])).toBe(true); expect(b.towns.map((T: any) => T.seed)).toEqual(r.towns.map((T: any) => T.seed)); expect(b.gap(b.towns[0], b.towns[1])).toBeGreaterThan(0);
+  });
+});

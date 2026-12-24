@@ -4,7 +4,8 @@
 // Everything is a pure function of time and the list of scheduled systems, so a forecast is
 // simply the same function evaluated ahead with an honest amount of error mixed in.
 import { Rng, clamp, hash2, lerp, smooth, wobble } from './util.js';
-import { SITES, siteOf } from './terrain.js';
+import { SITES, coastOf, latOf, siteOf } from './terrain.js';
+import { flipOf, leanOf, swingOf } from './climate.js';
 
 export const SEASON = 6, YEAR = 24;
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
@@ -65,6 +66,8 @@ export class Weather {
   /** opt.clim: the climate a whole region shares; opt.at: begin the record here instead of at the beginning. */
   constructor(seed, opt = {}) {
     this.seed = seed; this.clim = opt.clim ?? seed; this.site = SITES[siteOf(seed)];
+    const lat = this.lat = latOf(seed), sea = coastOf(seed); this.flip = flipOf(lat); this.swing = swingOf(lat) * (sea ? 0.8 : 1); this.daily = sea ? 3.2 : 4.5;
+    this.site = { ...this.site, lean: this.site.lean + leanOf(lat) - leanOf(45), wet: this.site.wet * (sea ? 1.12 : 1), gale: this.site.gale * (sea ? 1.35 : 1) };
     this.rng = new Rng(seed * 31 + 7);
     this.systems = [];
     this.arid = siteOf(seed) ? +(siteOf(seed) === 3) : hash2(seed, 17, 4) < 0.28 ? 1 : 0;   // about one valley in four has desert to the west
@@ -77,7 +80,7 @@ export class Weather {
     this.head = 6.6;
     if (opt.at) { this.systems = []; this.head = opt.at + 0.8; }
     // upstream catchment
-    this.quick = 3; this.wet = 0.35; this.pack = opt.at && seasonOf(opt.at) !== 3 ? 0 : 0.5; this.dam = 0;
+    this.quick = 3; this.wet = 0.35; this.pack = opt.at && this.season(opt.at) !== 3 ? 0 : 0.5; this.dam = 0;
     this.discharge = 7;
     this.gust = 0; this.now = null;
     this.demo = null;
@@ -112,15 +115,17 @@ export class Weather {
   }
   /** The same, blended through the year so spring and autumn lead from one to the next. */
   anomaly(t) {
-    const u = (t - 8.5) / 12, i = Math.floor(u), at = k => this.yearHeat(Math.floor(k / 2), ((k % 2) + 2) % 2);
+    const u = (t + this.flip - 8.5) / 12, i = Math.floor(u), at = k => this.yearHeat(Math.floor(k / 2), ((k % 2) + 2) % 2);
     return lerp(at(i), at(i + 1), smooth(0.2, 0.8, u - i));
   }
+  /** The season here: south of the equator it is the other half of the year. */
+  season(t) { return seasonOf(t + this.flip); }
   /** In some hot summers the rains fail as well. */
-  drought(t) { return seasonOf(t) === 1 && this.yearHeat(yearOf(t)) > 1 && hash2(this.clim, yearOf(t), 23) < 0.68; }
+  drought(t) { return this.season(t) === 1 && this.yearHeat(yearOf(t + this.flip)) > 1 && hash2(this.clim, yearOf(t + this.flip), 23) < 0.68; }
 
   /** What the sky could plausibly do, given season, warmth and how dry the ground has become. */
   odds(at) {
-    const w = { ...WEIGHTS[seasonOf(at)] }, T = this.baseTemp(at), dry = this.parch, fail = this.drought(at), scale = (k, n) => { if (w[k]) w[k] *= n; };
+    const w = { ...WEIGHTS[this.season(at)] }, T = this.baseTemp(at), dry = this.parch, fail = this.drought(at), scale = (k, n) => { if (w[k]) w[k] *= n; };
     for (const k of ['rain', 'deluge', 'thunder', 'hail']) scale(k, (fail ? 0.3 : 1) * (this.arid ? 0.7 : 1) * this.site.wet);
     scale('gale', this.site.gale);
     scale('heat', (fail ? 1.6 : 1) * (this.arid ? 1.5 : 1) * clamp(1 + 0.3 * this.anomaly(at), 0.2, 2)); scale('rain', clamp(1 - 0.1 * this.anomaly(at), 0.6, 1.4)); scale('fog', 1 - clamp(dry * 1.4));
@@ -139,7 +144,7 @@ export class Weather {
     const r = this.rng;
     while (this.head < t + 6) {
       let at = this.head + r.range(0.45, 1.5);
-      const season = seasonOf(at), year = yearOf(at);
+      const season = this.season(at), year = yearOf(at);
       this.parch = clamp(this.parch + (at - this.head) * drying(this.baseTemp(at) + 2, this.arid), 0, 1.3);
       const w = this.odds(at);
       let total = 0; for (const k in w) total += w[k];
@@ -207,7 +212,7 @@ export class Weather {
   }
 
   /** Air temperature before any storm touches it: season, hour, and the passing warm and cool spells. */
-  airTemp(t) { return this.baseTemp(t) + 4.5 * Math.sin((t - Math.floor(t) - 0.36) * Math.PI * 2) + wobble(t * 0.45, this.seed) * 3; }
+  airTemp(t) { return this.baseTemp(t) + this.daily * Math.sin((t - Math.floor(t) - 0.36) * Math.PI * 2) + wobble(t * 0.45, this.seed) * 3; }
 
   /** Could this kind of weather happen in the air there is? */
   plausible(type, t) { const T = this.airTemp(t); return !(T < HEATED[type]) && !(T > CHILLED[type]); }
@@ -215,8 +220,8 @@ export class Weather {
   instead(type, t) { const T = this.airTemp(t); return type === 'blizzard' || type === 'dust' || type === 'dry' ? 'gale' : T < 1 ? 'snow' : 'rain'; }
 
   baseTemp(t) {
-    const yr = ((t % YEAR) + YEAR) % YEAR;
-    return 11 + 13 * Math.cos((yr - 8) / YEAR * Math.PI * 2) + this.anomaly(t) + this.site.lean;
+    const yr = (((t + this.flip) % YEAR) + YEAR) % YEAR;
+    return 11 + this.swing * Math.cos((yr - 8) / YEAR * Math.PI * 2) + this.anomaly(t) + this.site.lean;
   }
 
   /** Weather at the centre of the valley. `warp` lets forecasts bend timing and strength. */

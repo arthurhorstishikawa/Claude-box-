@@ -2,11 +2,12 @@
 import { BUILD, DEEP, GOODS, GROUPS, LOW, WALLS, FOLK, LORE, RECIPE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, hailproof, resist, rooms } from './defs.js';
 import { aim, chance, defence, force, landed, marchOut, marchers, payOff, soldiers, whither } from './war.js';
 import { SETTLE, SITES, VALLEYS, settleCost } from './region.js';
-import { KIND, siteOf } from './terrain.js';
+import { KIND, latOf, siteOf } from './terrain.js';
+import { MARKS, WILDS, latText } from './globe.js';
 import { BELL, BIG, HORIZON, SEASON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf } from './weather.js';
 import { N, idx } from './terrain.js';
 import { RECORDS, dateOf, mean, outlook, tags, versus, whole } from './almanac.js';
-import { clamp, lerp } from './util.js';
+import { clamp, lerp, noise2 } from './util.js';
 import { GROWN, OLD, TRADES, TRAITS, TRADE, ageOf, best, childrenOf, grown, old, skillWord, stage, worth } from './people.js';
 import { icon, iconImage } from './icons.js';
 
@@ -37,20 +38,21 @@ export class UI {
     $('#sbody').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) this.act(b.dataset.act, b.dataset); });
     $('#card').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act, b.dataset); });
     $('#sbody').addEventListener('change', e => { if (e.target.id === 'rename') { const T = app.realm.town(this.data), v = e.target.value.trim(); if (T && v) { T.name = v.slice(0, 18); app.realm.dirty.add(T.id); $('#shead h2').textContent = T.name; } } });
+    for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) $('#sbody').addEventListener(k, e => this.mapTouch(e));
     this.res = $('#res'); this.fcT = 0;
   }
 
   get g() { return this.app.game; }
 
   attach(g) {
-    this.close(); this.hideCard(); $('#toasts').innerHTML = ''; this.warnedFor = null;
+    this.close(); this.hideCard(); $('#toasts').innerHTML = ''; this.warnedFor = null; this.mapSel = this.mapAt = null;
     g.on((t, d) => {
       const s = this.app.sound;
       if (['raidseen', 'raidin', 'report', 'request', 'era', 'over', 'twister', 'breach'].includes(t) || (t === 'say' && (d.tone === 'bad' || d.tone === 'warn'))) this.app.notice(['raidin', 'raidseen', 'twister', 'breach'].includes(t) || (t === 'say' && d.tone === 'bad'));
       if (t === 'say') this.toast(d.text, d.tone, d.at);
       if (t === 'say' && d.tone === 'bad') s.play('bad');
       if (t === 'wrecked') s.play('crash'); if (t === 'goal') { s.play('good'); this.toast(`Done: ${d.g.text}. +2 lore`, 'good'); }
-      if (t === 'era') { s.play('era'); this.card(`<h2>${{ Hamlet: 'The camp is a hamlet', Village: 'A village stands here', 'River town': 'A river town' }[d.name] || `${d.name}`}</h2><p>${{ Hamlet: 'Smoke from many roofs. You can now build roundhouses, brick houses, longhouses and a healer, open a mine, add floors, and send a second caravan. With 16 people, look in Towns: some could settle a new valley.', Village: 'Folk along the valley speak of you. Traders bring bigger loads.', 'River town': 'You have beaten the river, the hail and the wind, and there is no end to how far you can grow. When land runs short, build upward.' }[d.name] || `${g.pop} people now live behind your banks. Another caravan can take the road, and more wanderers will come.`}</p><div class="row"><button class="btn go" data-act="hide">Carry on</button></div>`); }
+      if (t === 'era') { s.play('era'); this.card(`<h2>${{ Hamlet: 'The camp is a hamlet', Village: 'A village stands here', 'River town': 'A river town' }[d.name] || `${d.name}`}</h2><p>${{ Hamlet: 'Smoke from many roofs. You can now build roundhouses, brick houses, longhouses and a healer, open a mine, add floors, and send a second caravan. With 16 people, some could settle a new valley: send scouts from Towns to find one.', Village: 'Folk along the valley speak of you. Traders bring bigger loads.', 'River town': 'You have beaten the river, the hail and the wind, and there is no end to how far you can grow. When land runs short, build upward.' }[d.name] || `${g.pop} people now live behind your banks. Another caravan can take the road, and more wanderers will come.`}</p><div class="row"><button class="btn go" data-act="hide">Carry on</button></div>`); }
       if (t === 'report') this.report(d);
       if (t === 'request') this.request(d);
       if (t === 'raidseen') this.raidSeen(d); if (t === 'raidin') { s.play('bad'); if (!$('#card').hidden && this.raidCard) this.hideCard(); } if (t === 'raidover') this.raidOver(d); if (t === 'clash' && Math.random() < 0.4) s.play('clash');
@@ -71,7 +73,7 @@ export class UI {
     if (nh !== this._now) { this._now = nh; $('#now').innerHTML = nh; $('#sky').setAttribute('aria-label', `${cond[1]}, ${Math.round(now.temp)} degrees. Open the weather almanac`); }
     this.fcT -= 1; if (this.fcT <= 0 || force) { this.fcT = 4; this.fc = g.weather.forecast(g.t, g.skill, 3, 12); this.drawStrip(); }
     this.drawGauge(); this.alert();
-    const goal = g.goalAt(g.goal), gh = goal ? `<b>${esc(goal.text)}</b><span>${this.place}${eraName(g.era)}, ${SEASONS[seasonOf(g.t)].toLowerCase()} of year ${yearOf(g.t) + 1}</span>` : `<b>${eraName(g.era)}</b><span>${SEASONS[seasonOf(g.t)]}, year ${yearOf(g.t) + 1}</span>`;
+    const goal = g.goalAt(g.goal), gh = goal ? `<b>${esc(goal.text)}</b><span>${this.place}${eraName(g.era)}, ${SEASONS[g.season].toLowerCase()} of year ${yearOf(g.t) + 1}</span>` : `<b>${eraName(g.era)}</b><span>${SEASONS[g.season]}, year ${yearOf(g.t) + 1}</span>`;
     if (gh !== this._goal) { this._goal = gh; $('#goal').innerHTML = gh; }
     const n = Object.keys(LORE).filter(k => !g.known[k] && LORE[k].cost <= g.lore).length; const lb = $('#bar [data-k=lore]'); lb.querySelector('i')?.remove(); if (n) lb.insertAdjacentHTML('beforeend', `<i>${n}</i>`);
     if (this.open && this.live.includes(this.open)) this.render(true);
@@ -174,6 +176,7 @@ export class UI {
   show(k, data) { if (this.app.mode) this.app.endMode(); this.open = k; this.data = data; $('#sheet').hidden = false; $('#sbody').scrollTop = 0; $('#sheet').style.animation = ''; this.render(); }
   close() { this.open = null; $('#sheet').hidden = true; this.app.select && this.app.select(null); }
   render(soft) {
+    if (soft && this.mapDrag) return; // nor a map
     if (soft && document.activeElement?.closest?.('#sbody input')) return; // never snatch a field from under someone's fingers
     const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', book: 'vBook', towns: 'vTowns', town: 'vTown', found: 'vFound', guard: 'vGuard', building: 'vBuilding', person: 'vPerson', folk: 'vFolk' }[this.open]]; if (!v) return;
     const [t, h] = v.call(this); $('#shead h2').textContent = t; if (h !== this._body || !soft) { this._body = h; $('#sbody').innerHTML = h; } if (this.open === 'sky') this.drawChart(); if (this.open === 'book') this.drawDays(); if (this.open === 'towns' || this.open === 'found') this.drawMaps();
@@ -270,7 +273,7 @@ export class UI {
   riverAt(q) { const s = this.stage(q); return s >= 0 ? `${(s * 2).toFixed(1)} m over` : `${(-s * 2).toFixed(1)} m below`; }
   vBook() {
     const g = this.g, b = g.book, ys = b.years.slice(-40).reverse();
-    const recs = Object.entries(RECORDS).filter(([k]) => b.rec[k]).map(([k, R]) => `<div class="rec">${icon(R.icon)}<div><em>${R.name}</em><p>${dateOf(b.rec[k].t).replace(/^./, c => c.toUpperCase())}</p></div><b>${R.say ? R.say(b.rec[k].v) : this.riverAt(b.rec[k].v)}</b></div>`).join('');
+    const recs = Object.entries(RECORDS).filter(([k]) => b.rec[k]).map(([k, R]) => `<div class="rec">${icon(R.icon)}<div><em>${R.name}</em><p>${dateOf(b.rec[k].t, b.flip).replace(/^./, c => c.toUpperCase())}</p></div><b>${R.say ? R.say(b.rec[k].v) : this.riverAt(b.rec[k].v)}</b></div>`).join('');
     const row = y => { const s = mean(y.summer), t = tags(b, y), now = y.y === yearOf(g.t), any = y.hi > -99; return `<tr><th scope="row">${y.y + 1}</th><td>${s === null ? '–' : s.toFixed(1) + '°'}</td><td>${any ? Math.round(y.hi) + '°' : '–'}</td><td>${any ? Math.round(y.lo) + '°' : '–'}</td><td>${Math.round(y.rain)}</td><td>${Math.round(y.gust)}</td></tr>${t.length || now ? `<tr class="tag"><td></td><td colspan="5">${[now ? 'So far' : '', ...t.slice(0, 2)].filter(Boolean).join(', ')}</td></tr>` : ''}`; };
     return ['Weather book', `
       <div class="panel">${this.bookLines()}</div>
@@ -290,8 +293,8 @@ export class UI {
     x.fillStyle = 'rgba(243,239,226,.3)'; x.fillRect(L, rb, w - L, 1); x.fillStyle = '#b9cbc3'; x.fillText(Math.round(rm), L - 6, rt + 2);
     const at = this.pick ?? D.length - 1, bar = (X0, y0, y1, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X0 - bw / 2, y0, bw, Math.max(2, y1 - y0), Math.min(4, bw / 2)); x.fill(); };
     D.forEach((d, i) => { if (i === at) { x.fillStyle = 'rgba(243,239,226,.13)'; x.fillRect(X(i) - step / 2, top - 8, step, rb - top + 8); } bar(X(i), Y(d.hi), Y(d.lo), '#f0c457'); if (d.rain > 0.5) bar(X(i), rb - d.rain / rm * (rb - rt), rb, '#8fd3e8'); });
-    x.textAlign = 'center'; x.fillStyle = '#b9cbc3'; let last = -99; D.forEach((d, i) => { if ((i === 0 || seasonOf(d.n) !== seasonOf(d.n - 1)) && X(i) - last > 56 && X(i) < w - 22) { last = X(i); x.fillText(SEASONS[seasonOf(d.n)], Math.max(L + 22, X(i)), h - 7); } });
-    const d = D[at]; read.innerHTML = `Day ${d.n}, ${dateOf(d.n)}: <b>${Math.round(d.lo)}° to ${Math.round(d.hi)}°</b>${d.rain >= 1 ? `, ${Math.round(d.rain)} mm rain` : ''}${d.snow >= 1 ? `, ${Math.round(d.snow)} cm snow` : ''}, gusts to ${Math.round(d.gust)} km/h${d.kind && SYS[d.kind] ? `. ${SYS[d.kind].name}` : ''}`;
+    x.textAlign = 'center'; x.fillStyle = '#b9cbc3'; let last = -99; D.forEach((d, i) => { if ((i === 0 || seasonOf(d.n + (b.flip || 0)) !== seasonOf(d.n - 1 + (b.flip || 0))) && X(i) - last > 56 && X(i) < w - 22) { last = X(i); x.fillText(SEASONS[seasonOf(d.n)], Math.max(L + 22, X(i)), h - 7); } });
+    const d = D[at]; read.innerHTML = `Day ${d.n}, ${dateOf(d.n, g.weather.flip)}: <b>${Math.round(d.lo)}° to ${Math.round(d.hi)}°</b>${d.rain >= 1 ? `, ${Math.round(d.rain)} mm rain` : ''}${d.snow >= 1 ? `, ${Math.round(d.snow)} cm snow` : ''}, gusts to ${Math.round(d.gust)} km/h${d.kind && SYS[d.kind] ? `. ${SYS[d.kind].name}` : ''}`;
     c.onpointerdown = c.onpointermove = e => { if (e.type === 'pointermove' && e.pointerType === 'mouse' ? false : e.type === 'pointermove' && !e.buttons) return; const r = c.getBoundingClientRect(), i = clamp(Math.round((e.clientX - r.left - L) / step - 0.5) - (n - D.length), 0, D.length - 1); if (i !== this.pick) { this.pick = i; this.drawDays(); } };
   }
 
@@ -365,25 +368,73 @@ export class UI {
 
   // ---------------------------------------------------------------- settlements
   vTowns() {
-    const R = this.app.realm, g = this.g, soon = g.pop < SETTLE.need;
+    const R = this.app.realm, g = this.g; this.mapSel ||= [...R.home.cell]; this.mapAt ||= { x: R.home.cell[0], z: R.home.cell[1] };
     const row = T => {
       const v = R.view(T), here = T.id === R.here, sky = v.now, bits = [`${v.pop} people, homes for ${v.housing}`, `${Math.floor(v.res.food)} food, ${Math.floor(v.res.wood)} wood`], news = T.news?.[0];
-      return `<div class="panel town"><div class="line"><h3>${esc(T.name)}</h3><b>${here ? 'You are here' : `${days(R.home ? R.gap(R.home, T) : T.days)} away`}</b></div><p>${SITES[siteOf(T.seed)].name}. ${bits.join('. ')}.</p>
+      return `<div class="panel town"><div class="line"><h3>${esc(T.name)}</h3><b>${here ? 'You are here' : `${days(R.home ? R.gap(R.home, T) : T.days)} away`}</b></div><p>${SITES[siteOf(T.seed)].name}, ${latText(latOf(T.seed)).toLowerCase()}. ${bits.join('. ')}.</p>
         <div class="line sky">${icon(this.skyIcon(sky, v.gust))}<span><b>${Math.round(sky.temp)}°</b> ${Math.round(v.gust / 5) * 5} km/h${v.hurt ? `, <b>${v.hurt} to mend</b>` : ''}</span></div>
         ${!here && news && g.t - news.t < 12 ? `<p class="news ${news.tone}">Day ${Math.floor(news.t)}: ${esc(news.text)}</p>` : ''}
-        ${here ? (R.towns.length > 1 ? '' : '') : `<div class="row"><button class="btn go" data-act="visit" data-k="${T.id}">Go there</button><button class="btn" data-act="carry" data-k="${T.id}">Send or fetch</button></div>`}</div>`;
+        ${here ? '' : `<div class="row"><button class="btn go" data-act="visit" data-k="${T.id}">Go there</button><button class="btn" data-act="carry" data-k="${T.id}">Send or fetch</button></div>`}</div>`;
     };
-    const road = [...R.parties.map(p => [`${p.people.length} settlers to ${p.name}`, p.at]), ...R.loads.map(l => [`${l.people ? l.people.length + ' people' : Object.entries(l.res).map(([k, n]) => `${n} ${k}`).join()} to ${R.town(l.to)?.name || 'home'}`, l.at])];
-    return [R.towns.length > 1 ? `${R.towns.length} settlements, ${R.pop} people` : 'Towns', `${R.towns.map(row).join('')}
+    const road = [...R.scouts.map(s => [`Scouts, ${s.people.map(p => p.name).join(' and ')}`, s.at]), ...R.parties.map(p => [`${p.people.length} settlers to ${p.name}`, p.at]), ...R.loads.map(l => [`${l.people ? l.people.length + ' people' : Object.entries(l.res).map(([k, n]) => `${n} ${k}`).join()} to ${R.town(l.to)?.name || 'home'}`, l.at])];
+    return [R.towns.length > 1 ? `${R.towns.length} settlements, ${R.pop} people` : 'The world', `<div class="atlas"><canvas id="globe" role="img" aria-label="Map of the known world. Drag to move, tap a land to choose it."></canvas><div class="mapkeys"><button class="btn" data-act="mapzoom" aria-label="${this.mapWide ? 'Closer' : 'Wider'}">${this.mapWide ? '+' : '−'}</button><button class="btn" data-act="maphome" aria-label="Back to this settlement">${icon('home')}</button></div></div>
+      ${this.vLand(...this.mapSel)}
       ${road.length ? `<div class="panel"><h3>On the road</h3>${road.map(([k, at]) => `<div class="line"><span>${esc(k)}</span><b>${hours(Math.max(0.02, at - g.t))}</b></div>`).join('')}</div>` : ''}
-      <div class="panel"><h3>Found a new settlement</h3><p>${soon ? `When <b>${SETTLE.need} people</b> live here, some can leave to settle another valley.` : 'Scouts have found these valleys.'} Each has its own river and its own weather. A steward keeps the others going while you are away.</p></div>
-      ${R.scout().map((c, i) => `<div class="panel valley"><canvas class="vmap" data-i="${i}" width="128" height="128" role="img" aria-label="Map of the valley"></canvas><div><h3>${esc(c.name)}</h3><p><b>${SITES[c.site].name}, ${days(c.days)} away</b></p><p>${VALLEYS[c.site].good}</p><p>${VALLEYS[c.site].bad}</p></div><button class="btn" data-act="pickvalley" data-k="${i}" ${soon ? 'disabled' : ''}>Settle here</button></div>`).join('')}`];
+      ${R.towns.map(row).join('')}`];
+  }
+  /** The land chosen on the map: what is known of it and what can be done there. */
+  vLand(cx, cz) {
+    const R = this.app.realm, G = R.globe, L = G.land(cx, cz), lat = latText(L.lat), T = R.at(cx, cz), look = R.knows(cx, cz) ? `<button class="btn" data-act="flyto">Look there</button>` : '';
+    if (!R.knows(cx, cz)) {
+      if (!R.edge(cx, cz)) return `<div class="panel land"><h3>Unknown</h3><p>${lat}. Far beyond anything your people have seen. Chart the lands between first.</p></div>`;
+      const why = R.cannotScout(cx, cz), hint = { sea: 'There is salt on the wind from that side. Scouts will need a boat.', range: 'Peaks stand above the cloud there. It will be a hard climb.', ice: 'The sky glows white over it at night. They must dress for the cold.', valley: L.site === 3 ? 'Dust comes from that side.' : L.site === 4 ? 'Flocks of birds rise from it, as over a great wood.' : 'Rain clouds pass over it, and wild geese.' }[L.kind];
+      return `<div class="panel land"><div class="line"><h3>Unknown land</h3><b>${lat}</b></div><p>${hint}</p><div class="line"><span>There and back</span><b>${days(R.scoutDays(cx, cz))}</b></div>${cost(R.scoutCost(cx, cz), this.g.res)}<button class="btn go" data-act="scout" ${why ? 'disabled' : ''}>${why || 'Send two scouts'}</button></div>`;
+    }
+    const c = G.climate(L), M = MARKS[L.mark], wild = `<p>${WILDS[L.wild].say.replace(/^./, q => q.toUpperCase())}.</p>${M ? `<p><b>${M[0]}.</b> ${M[1]}</p>` : ''}`, say = `${c.word}, about ${c.mean}° over the year.`, seas = L.lat < 0 ? ' Its seasons run opposite to the north.' : '';
+    if (T) return T.id === R.here ? `<div class="panel land"><div class="line"><h3>${esc(T.name)}</h3><b>${lat}</b></div><p>${say} Drag the map to see more, and tap a clouded land beside a known one to send scouts.</p></div>` : `<div class="panel land"><div class="line"><h3>${esc(T.name)}</h3><b>${lat}</b></div><p>${say}${seas}</p><div class="row"><button class="btn go" data-act="visit" data-k="${T.id}">Go there</button>${look}</div></div>`;
+    const f = FOLK.find(q => q.id === L.folk); if (f) return `<div class="panel land"><div class="line"><h3>${f.name}</h3><b>${lat}</b></div><p>${f.kind}. ${f.note}</p>${look}</div>`;
+    if (L.kind !== 'valley') return `<div class="panel land"><div class="line"><h3>${L.name}</h3><b>${lat}</b></div><p>${{ sea: Math.abs(L.lat) > 66 ? 'Sea, and floating ice.' : 'Open sea. Nobody can settle it, but it keeps the lands around it mild, and sends them gales.', range: 'Mountains. Too steep to settle. Passes follow the river.', ice: 'Ice, hundreds of metres deep. Nothing grows, and nobody could stay.' }[L.kind]}</p>${wild}${look}</div>`;
+    const s = R.site(cx, cz), pop = this.g.pop < SETTLE.need, hard = c.mean < 3 ? ' Winters here kill the unready.' : c.mean > 21 ? ' It never freezes, but the heat is hard on people and fields.' : '';
+    return `<div class="panel land"><div class="line"><h3>${L.name}</h3><b>${lat}</b></div><p><b>${SITES[L.site].name}${L.coast ? ' near the sea' : ''}.</b> ${say}${hard}${seas}</p>${wild}<p>${VALLEYS[L.site].good} ${VALLEYS[L.site].bad}</p>${s ? `<div class="row"><button class="btn go grow" data-act="pickvalley" ${pop ? 'disabled' : ''}>${pop ? `Settling needs ${SETTLE.need} people` : `Settle here, ${days(s.days)} away`}</button>${look}</div>` : `<p>Settlers are on their way.</p>${look}`}</div>`;
+  }
+  openLand(cx, cz) { this.mapSel = [cx, cz]; this.mapAt = { x: cx, z: cz }; this.show('towns'); }
+  charted({ L, hurt, gift }) {
+    this.app.sound.play('era'); this.mapSel = [L.cx, L.cz]; this.mapAt = { x: L.cx, z: L.cz };
+    const what = L.kind === 'sea' ? 'open sea' : L.kind === 'range' ? 'mountains' : L.kind === 'ice' ? 'ice' : `a ${SITES[L.site].name.toLowerCase()}`, M = MARKS[L.mark];
+    this.card(`<h2>${esc(L.name)}</h2><p>Your scouts are home. They found ${what} at ${latText(L.lat).toLowerCase()}: ${WILDS[L.wild].say}.${M ? ` And they saw ${M[0]}. ${M[1]}` : ''}${gift ? ` They brought back ${gift[1]} ${gift[0]}.` : ''}${hurt ? ' One of them came home hurt.' : ''}</p><div class="row"><button class="btn" data-act="towns">Map</button><button class="btn go" data-act="flyto">Look there</button></div>`);
+  }
+  /** The known world from above. Every land is a tile, painted once from the ground itself. */
+  drawGlobe() {
+    const c = $('#globe'); if (!c) return; const R = this.app.realm, G = R.globe, dpr = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight; if (!w) return; if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const x = c.getContext('2d'), S = this.mapWide ? 26 : 52, at = this.mapAt, X = i => w / 2 + (i - at.x - 0.5) * S, Y = j => h / 2 + (j - at.z - 0.5) * S; x.setTransform(dpr, 0, 0, dpr, 0, 0); x.imageSmoothingEnabled = false; x.fillStyle = '#122a28'; x.fillRect(0, 0, w, h);
+    if (this.tileFor !== G) { this.tileFor = G; this.tiles = new Map(); } const Q = 16;
+    const tile = (cx, cz) => {
+      const L = G.land(cx, cz), k = `${cx},${cz},${L.seed}`; let t = this.tiles.get(k); if (t) return t; if (this.tiles.size > 700) this.tiles.clear(); t = document.createElement('canvas'); t.width = t.height = Q; const q = t.getContext('2d'), im = q.createImageData(Q, Q);
+      for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const sum = [0, 0, 0]; for (let e = 0; e < 4; e++) { const px = cx * 320 - 96 + (i + 0.25 + (e & 1) * 0.5) * 320 / Q, pz = cz * 320 - 96 + (j + 0.25 + (e >> 1) * 0.5) * 320 / Q, o = G.at(px, pz), hh = o.h, p = G.paint(o, px, pz); let r = [Math.sqrt(p[0]) * 255, Math.sqrt(p[1]) * 255, Math.sqrt(p[2]) * 255]; if (p[3]) r = [118 * p[0], 156 * p[1], 78 * p[2]]; if (hh < 3) { const d = Math.min(1, (3 - hh) / 7); r = Math.abs(L.lat) > 66 ? [170, 198, 208] : [92 - 50 * d, 158 - 66 * d, 178 - 50 * d]; } else if (hh < o.lake) r = [78, 150, 172]; else if (o.d < 11 && o.flow > 0.5 && L.kind !== 'ice') r = [86, 156, 178]; const s = 0.86 + Math.min(0.3, Math.max(0, hh - 4) * 0.007); for (let q = 0; q < 3; q++) sum[q] += r[q] * s / 4; } im.data.set([...sum, 255], (j * Q + i) * 4); }
+      q.putImageData(im, 0, 0); this.tiles.set(k, t); return t;
+    };
+    for (let j = Math.floor(at.z - h / S / 2); j <= at.z + h / S / 2 + 1; j++) for (let i = Math.floor(at.x - w / S / 2); i <= at.x + w / S / 2 + 1; i++) {
+      const px = X(i), py = Y(j); if (R.knows(i, j)) x.drawImage(tile(i, j), px, py, S + 0.6, S + 0.6);
+      else { const e = R.edge(i, j); for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) { const v = noise2((i * 4 + a) * 0.5, (j * 4 + b) * 0.5, 3); x.fillStyle = `rgba(190,212,210,${(e ? 0.17 : 0.05) + v * (e ? 0.17 : 0.06)})`; x.fillRect(px + a * S / 4, py + b * S / 4, S / 4 + 0.5, S / 4 + 0.5); } if (e) { x.fillStyle = 'rgba(240,248,244,.75)'; x.font = `600 ${S * 0.34}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('?', px + S / 2, py + S / 2); } }
+    }
+    const dot = (i, j, col, r, name) => { const px = X(i) + S / 2, py = Y(j) + S / 2; x.fillStyle = '#10211f'; x.beginPath(); x.arc(px, py, r + 2, 0, 7); x.fill(); x.fillStyle = col; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); if (name && !this.mapWide) { x.font = '600 12px "Atkinson Hyperlegible", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'top'; x.lineWidth = 3; x.strokeStyle = 'rgba(10,28,26,.85)'; x.strokeText(name, px, py + r + 3); x.fillStyle = '#fff'; x.fillText(name, px, py + r + 3); } };
+    if (!this.mapWide) for (let j = Math.floor(at.z - 4); j <= at.z + 4; j++) for (let i = Math.floor(at.x - 5); i <= at.x + 5; i++) if (R.knows(i, j)) { const L = G.land(i, j); if (!L.mark) continue; const px = X(i) + (L.mx - i * 320 + 96) / 320 * S, py = Y(j) + (L.mz - j * 320 + 96) / 320 * S; x.save(); x.translate(px, py); x.rotate(0.785); x.fillStyle = '#10211f'; x.fillRect(-4.5, -4.5, 9, 9); x.fillStyle = '#ffe9a8'; x.fillRect(-2.5, -2.5, 5, 5); x.restore(); }
+    const f = this.mapWide ? 0.6 : 1; for (const [i, j, id] of [[-1, 0, 0], [0, 1, 1], [1, 0, 2]]) if (R.knows(i, j) && !R.at(i, j)) dot(i, j, FOLK[id].hue, 5 * f, FOLK[id].name); for (const T of R.towns) dot(...T.cell, T.id === R.here ? '#f0c457' : '#ff7a55', 7 * f, T.name);
+    const [hx, hz] = R.home.cell; for (const s of [...R.scouts, ...R.parties]) { x.strokeStyle = '#fff'; x.lineWidth = 2; x.setLineDash([3, 5]); x.beginPath(); x.moveTo(X(hx) + S / 2, Y(hz) + S / 2); x.lineTo(X(s.cell[0]) + S / 2, Y(s.cell[1]) + S / 2); x.stroke(); x.setLineDash([]); dot(...s.cell, '#fff', 3.5 * f); }
+    x.strokeStyle = '#f0c457'; x.lineWidth = 2.5; x.strokeRect(X(this.mapSel[0]) + 1.5, Y(this.mapSel[1]) + 1.5, S - 3, S - 3);
+    x.font = '600 11px "Atkinson Hyperlegible", sans-serif'; x.textAlign = 'left'; x.textBaseline = 'middle'; const gap = this.mapWide ? 2 : 1; for (let j = Math.ceil((at.z - h / S / 2) / gap) * gap; j <= at.z + h / S / 2; j += gap) { const l = G.lat(j), text = Math.abs(l) < 1 ? '0°' : `${Math.abs(l)}°${l > 0 ? 'N' : 'S'}`; x.lineWidth = 3; x.strokeStyle = 'rgba(10,28,26,.9)'; x.strokeText(text, 5, Y(j) + S / 2); x.fillStyle = '#dff0ea'; x.fillText(text, 5, Y(j) + S / 2); }
+  }
+  /** Drag the map about; a tap picks a land. */
+  mapTouch(e) {
+    const D = this.mapDrag; if (e.type === 'pointerdown') { if (e.target.id !== 'globe') return; e.preventDefault(); this.mapDrag = { x: e.clientX, y: e.clientY, m: 0 }; try { e.target.setPointerCapture(e.pointerId); } catch {} return; } if (!D) return; const S = this.mapWide ? 26 : 52;
+    if (e.type === 'pointermove') { const dx = e.clientX - D.x, dy = e.clientY - D.y; D.x = e.clientX; D.y = e.clientY; D.m += Math.abs(dx) + Math.abs(dy); if (D.m > 6) { this.mapAt.x -= dx / S; this.mapAt.z -= dy / S; this.drawGlobe(); } return; }
+    this.mapDrag = null; if (e.type === 'pointerup' && D.m <= 6) { const r = $('#globe').getBoundingClientRect(), cx = Math.floor(this.mapAt.x + (e.clientX - r.left - r.width / 2) / S + 0.5), cz = Math.floor(this.mapAt.z + (e.clientY - r.top - r.height / 2) / S + 0.5); this.mapSel = [cx, cz]; this.app.sound.play('tap'); this.render(); }
   }
   skyIcon(n, gust) { return n.hail > 0.6 ? 'hail' : n.bolt > 0.2 ? 'thunder' : n.dust > 0.25 ? 'dust' : n.snow > 0.2 ? 'snow' : n.rain > 0.5 ? 'deluge' : n.rain > 0.04 ? 'rain' : gust > 55 ? 'gale' : n.fog > 0.3 ? 'fog' : n.temp > 30 ? 'heat' : n.temp < -6 ? 'frost' : n.cloud > 0.62 ? 'cloud' : this.g.isNight ? 'moon' : 'sun'; }
   /** The valley from above: water, woods, rock and good soil. */
   drawMaps() {
-    const list = this.app.realm.scout(); for (const c of document.querySelectorAll('.vmap')) {
-      const T = (this.open === 'found' ? this.data : list[+c.dataset.i])?.terrain; if (!T) continue; const x = c.getContext('2d'), im = x.createImageData(N, N), dry = T.site === 3, wood = new Set(T.trees.map(t => idx(t.x, t.z)));
+    if (this.open === 'towns') { this.drawGlobe(); return; } for (const c of document.querySelectorAll('.vmap')) {
+      const T = this.data?.terrain; if (!T) continue; const x = c.getContext('2d'), im = x.createImageData(N, N), dry = T.site === 3, wood = new Set(T.trees.map(t => idx(t.x, t.z)));
       for (let i = 0; i < N * N; i++) { const up = T.base[i] - T.plain((i / N) | 0), k = T.kind[i], e = i % N && i >= N ? clamp((T.base[i] - T.base[i - 1 - N]) * 0.22, -0.3, 0.3) : 0; let q = k === KIND.BED ? [86, 156, 178] : k === KIND.ROCK ? [140, 140, 138] : k === KIND.SAND ? [203, 176, 121] : k === KIND.DIRT ? [168, 134, 92] : wood.has(i) ? [52, 92, 48] : up < 1.4 ? (dry ? [150, 158, 84] : [122, 170, 74]) : dry ? [190, 172, 104] : [146, 176, 92]; const s = 1 - e; im.data.set([q[0] * s, q[1] * s, q[2] * s, 255], i * 4); }
       x.putImageData(im, 0, 0); x.fillStyle = '#b8432f'; x.fillRect(T.home.x - 4, T.home.z - 4, 8, 8); x.fillStyle = '#fff'; x.fillRect(T.home.x - 2, T.home.z - 2, 4, 4);
     }
@@ -435,7 +486,11 @@ export class UI {
     if (a === 'march') { if (this.sure !== 'm' + d.k) { this.sure = 'm' + d.k; s.play('tap'); this.render(); } else { this.sure = 0; const r = marchOut(g, d.k, 99); if (r) { this.toast(r, 'warn'); s.play('no'); } else s.play('era'); this.render(); } }
     if (a === 'carry') { s.play('tap'); this.show('town', +d.k); }
     if (a === 'visit') { this.hideCard(); s.play('place'); app.visit(+d.k); }
-    if (a === 'pickvalley') { s.play('tap'); this.show('found', app.realm.scout()[+d.k]); }
+    if (a === 'pickvalley') { s.play('tap'); const c = app.realm.site(...this.mapSel); if (c) this.show('found', c); }
+    if (a === 'scout') { const r = app.realm.explore(...this.mapSel); if (r) { this.toast(r, 'warn'); s.play('no'); } else { s.play('place'); app.save(); } this.render(); }
+    if (a === 'flyto') { this.hideCard(); s.play('tap'); app.flyTo(...this.mapSel); }
+    if (a === 'mapzoom') { this.mapWide = !this.mapWide; s.play('tap'); this.render(); }
+    if (a === 'maphome') { this.mapSel = [...app.realm.home.cell]; this.mapAt = { x: this.mapSel[0], z: this.mapSel[1] }; s.play('tap'); this.render(); }
     if (a === 'party') { const v = $('#tname').value; this.settlers = +d.k; s.play('tap'); this.render(); $('#tname').value = v; }
     if (a === 'setout') { const r = app.realm.settle(this.data, this.settlers || SETTLE.parties[0], $('#tname').value); if (r) { this.toast(r, 'warn'); s.play('no'); this.render(); } else { s.play('era'); app.save(true); this.show('towns'); } }
     if (a === 'haul' || a === 'fetch') { const R = app.realm, o = a === 'haul', r = R.send(o ? R.here : this.data, o ? this.data : R.here, d.k, +d.n); if (r) { this.toast(r, 'warn'); s.play('no'); } else { s.play('place'); this.toast(`${d.n} ${d.k} on the road`, 'info'); } this.render(); }

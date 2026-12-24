@@ -67,8 +67,9 @@ describe('Highwater settlements', () => {
   });
 
   it('settlers leave, found a village, and both live on through visits and saves', () => {
-    const r = new Realm(5), g = r.game; expect(r.settle(r.scout()[0], 6, 'Early')).toMatch(/people/);
-    crowd(r, 14); rich(g); const all = r.pop, c = r.scout()[1]; expect(new Set(r.scout().map((q: any) => q.site)).size).toBe(3);
+    const r = new Realm(5), g = r.game; for (let z = -4; z < 6; z++) for (let x = -4; x < 5; x++) r.charted.add(x + ',' + z);
+    r.scout().sort((a: any, b: any) => a.days - b.days); expect(r.settle(r.scout()[0], 6, 'Early')).toMatch(/people/);
+    crowd(r, 14); rich(g); const all = r.pop, c = r.scout()[1]; expect(new Set(r.scout().map((q: any) => q.site)).size).toBeGreaterThan(2);
     expect(r.settle(c, 6, '  Newford  ')).toBe(''); expect(g.pop).toBe(all - 6); expect(r.pop).toBe(all);
     r.parties[0].at = g.t; r.tick(0); const T = r.towns[1];
     expect(T.name).toBe('Newford'); expect(siteOf(T.seed)).toBe(c.site); expect(T.snap.buildings.some((b: any) => b.kind === 'field')).toBe(true); expect(r.pop).toBe(all);

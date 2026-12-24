@@ -470,6 +470,17 @@ export function trees(low = false) {
   const all = [mesh(O, 2), mesh(P, 3), mesh(Bi, 5), mesh(S, 6)]; // broad, pine, then their cousins: birch and spruce
   return leafy(all);
 }
+/** Trees of other latitudes: a palm for the tropics and a tall cactus for hot deserts. */
+export function farTrees() {
+  const L = ['#ffffff', '#e6e6e6'], P = [], K = []; for (let k = 0; k < 6; k++) P.push([-0.1 + k * 0.035, k * 0.42, -0.1, 0.2, 0.43, 0.2, k % 2 ? '#8a6a44' : '#9a7850']);
+  for (let e = 0; e < 7; e++) { const a = e / 7 * 6.283; for (let j = 0; j < 4; j++) { const r = 0.22 + j * 0.3, w = 0.34 - j * 0.05; P.push([0.12 + Math.cos(a) * r - w / 2, 2.5 + [0.08, 0.13, 0, -0.24][j], Math.sin(a) * r - w / 2, w, 0.12, w, L[(e + j) % 2]]); } } P.push([0, 2.4, -0.12, 0.24, 0.2, 0.24, '#7a5230']);
+  const g = '#5c7d45', h = '#6b8c50'; K.push([-0.16, 0, -0.16, 0.32, 1.9, 0.32, g], [-0.12, 1.9, -0.12, 0.24, 0.1, 0.24, h], [0.16, 0.75, -0.1, 0.3, 0.2, 0.2, h], [0.34, 0.75, -0.1, 0.2, 0.75, 0.2, g], [-0.42, 1.05, -0.1, 0.28, 0.2, 0.2, h], [-0.5, 1.05, -0.1, 0.2, 0.55, 0.2, g]);
+  return leafy([mesh(P, 7), mesh(K, 8)]);
+}
+/** The same tree with leaves of a colour of its own, whatever the season. */
+export function painted(g, hexes) {
+  const o = g.clone(), c = o.attributes.color, l = o.attributes.leaf, C = hexes.map(h => new THREE.Color(h)); for (let i = 0; i < c.count; i++) if (l.array[i] > 0.5) { const q = C[Math.floor(i / 24) % C.length], v = c.getX(i); c.setXYZ(i, q.r * v, q.g * v, q.b * v); l.array[i] = 0; } return o;
+}
 function leafy(all) {
   for (const g of all) {
     // mark which vertices are leaf
@@ -481,3 +492,52 @@ function leafy(all) {
 }
 
 export const part = (boxes, j = 0.03) => mesh(boxes, 4, j);
+
+// ---------------------------------------------------------------- things that grow, graze and stand in far lands
+/** Small things scattered over the ground. All painted in their own colours, so they need no leaf tint. */
+export function props() {
+  const ring = (n, r, f) => Array.from({ length: n }, (_, k) => f(Math.cos(k / n * 6.283) * r, Math.sin(k / n * 6.283) * r, k)), g = ['#4f7a34', '#5d8a3c', '#466e2f'];
+  const giant = []; for (let k = 0; k < 9; k++) { const w = 1.7 - k * 0.1; giant.push([-w / 2, k * 1.25, -w / 2, w, 1.26, w, k % 2 ? '#6b3f2a' : '#754731']); } for (const [x, z] of [[-1.3, -0.3], [0.7, 0.1], [-0.3, 0.7], [0, -1.3]]) giant.push([x, 0, z, 0.6, 0.9, 0.6, '#633a27']);
+  for (let k = 0; k < 17; k++) { const a = k * 2.4, u = k / 17, r = 2.7 * Math.sin(0.7 + u * 2.1), s = 2.2 - u * 0.7; giant.push([Math.cos(a) * r - s / 2, 8.2 + u * 5.6, Math.sin(a) * r - s / 2, s, 1.5, s, g[k % 3]]); }
+  const o = {
+    rock: [[-0.6, -0.2, -0.5, 1.2, 0.8, 1, '#84868a'], [-0.35, 0.55, -0.3, 0.75, 0.45, 0.6, '#93959a'], [0.45, -0.2, 0.1, 0.5, 0.5, 0.5, '#74767a']],
+    bush: [[-0.4, 0, -0.4, 0.8, 0.45, 0.8, '#6a8040'], [-0.25, 0.4, -0.2, 0.5, 0.28, 0.45, '#7a9048'], [0.25, 0, 0.1, 0.4, 0.3, 0.4, '#5f7438']],
+    flower: ring(9, 0.55, (x, z, k) => [x * (0.5 + (k % 3) * 0.3), 0, z * (0.5 + (k % 3) * 0.3), 0.06, 0.24 + (k % 3) * 0.07, 0.06, '#5d8a3c']).concat(ring(9, 0.55, (x, z, k) => [x * (0.5 + (k % 3) * 0.3) - 0.05, 0.24 + (k % 3) * 0.07, z * (0.5 + (k % 3) * 0.3) - 0.05, 0.16, 0.1, 0.16, ['#e8607c', '#f4d04a', '#f3efe2', '#9a6ad0'][k % 4]])),
+    reed: ring(10, 0.5, (x, z, k) => [x * (0.4 + (k % 4) * 0.2), 0, z * (0.4 + (k % 4) * 0.2), 0.05, 0.9 + (k % 3) * 0.25, 0.05, k % 2 ? '#8a9a4c' : '#768a40']).concat(ring(4, 0.35, (x, z, k) => [x - 0.03, 0.95 + (k % 2) * 0.2, z - 0.03, 0.11, 0.26, 0.11, '#6b4226'])),
+    snag: [[-0.12, 0, -0.12, 0.24, 1.9, 0.24, '#7c7468'], [0.1, 1.1, -0.05, 0.6, 0.1, 0.1, '#6e675c'], [-0.6, 1.45, -0.05, 0.5, 0.1, 0.1, '#6e675c'], [-0.05, 1.9, -0.05, 0.1, 0.5, 0.1, '#8a8276']],
+    fern: ring(7, 1, (x, z, k) => [x * 0.28 - 0.16, 0.2 + (k % 2) * 0.1, z * 0.28 - 0.16, 0.32, 0.08, 0.32, '#4f8a3c']).concat(ring(7, 1, (x, z, k) => [x * 0.56 - 0.13, 0.12, z * 0.56 - 0.13, 0.26, 0.08, 0.26, '#5f9a44'])),
+    giant, bone: [[-0.05, 0, -1.2, 0.1, 0.12, 2.4, '#e8e0cc']].concat([-0.9, -0.5, -0.1, 0.3].flatMap(z => [-1, 1].flatMap(e => [[e * 0.45 - 0.05, 0, z, 0.1, 0.75, 0.1, '#e8e0cc'], [e > 0 ? 0.05 : -0.45, 0.7, z, 0.4, 0.09, 0.1, '#ddd4be']]))).concat([[-0.2, 0, 1.2, 0.4, 0.35, 0.55, '#efe8d6']]),
+    mound: [[-0.5, 0, -0.5, 1, 0.8, 1, '#a0603c'], [-0.35, 0.8, -0.3, 0.7, 0.8, 0.65, '#ac6a44'], [-0.2, 1.6, -0.2, 0.4, 0.7, 0.4, '#b87650'], [0.35, 0, 0.1, 0.4, 1.1, 0.4, '#985836']],
+    shard: [[-0.35, -0.3, -0.35, 0.7, 2.1, 0.7, '#a8d4ea'], [-0.2, 1.8, -0.15, 0.4, 0.9, 0.4, '#c8e6f4'], [0.3, -0.3, 0, 0.45, 1.4, 0.45, '#8fc4e0'], [-0.7, -0.3, 0.2, 0.4, 1, 0.4, '#b8dcee']],
+    acacia: [[-0.12, 0, -0.12, 0.24, 1.5, 0.24, '#6e5238'], [0.05, 1.4, -0.06, 0.6, 0.14, 0.14, '#6e5238'], [-0.7, 1.55, -0.06, 0.6, 0.14, 0.14, '#6e5238'], [-1.5, 1.8, -1.2, 3, 0.3, 2.4, '#6f8a3c'], [-1.1, 2.08, -1.4, 2.2, 0.22, 2.8, '#7c9644'], [-0.8, 2.28, -0.7, 1.6, 0.18, 1.4, '#88a24c']],
+  };
+  return Object.fromEntries(Object.entries(o).map(([k, B]) => [k, mesh(B, 11, 0.05)]));
+}
+/** Animals, facing +z. */
+export function beast(kind) {
+  const body = (c, w, h, l, leg, head, c2 = c, ex = []) => [[-w / 2, leg, -l / 2, w, h, l, c], [-head / 2, leg + h * 0.55, l / 2 - 0.05, head, head, head * 1.15, c2], ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [a * (w / 2 - 0.07) - 0.06, 0, b * (l / 2 - 0.12) - 0.06, 0.12, leg + 0.02, 0.12, c2]), ...ex];
+  const horn = (y, z, c = '#d8cdb0') => [[-0.24, y, z, 0.05, 0.34, 0.05, c], [0.19, y, z, 0.05, 0.34, 0.05, c], [-0.34, y + 0.28, z, 0.12, 0.05, 0.05, c], [0.24, y + 0.28, z, 0.12, 0.05, 0.05, c]];
+  const B = { deer: body('#a5703f', 0.4, 0.42, 0.95, 0.55, 0.28, '#8a5a32', horn(1.2, 0.55)), reindeer: body('#8d8272', 0.46, 0.46, 1, 0.5, 0.3, '#d6cfc0', horn(1.2, 0.6, '#6e5a44')), sheep: body('#efe9da', 0.52, 0.46, 0.75, 0.28, 0.26, '#3a332c'), goat: body('#d9d4c8', 0.36, 0.4, 0.7, 0.4, 0.24, '#b9b2a2', horn(0.95, 0.4, '#6b5f4e').slice(0, 2)),
+    bison: body('#4a3222', 0.72, 0.7, 1.35, 0.45, 0.48, '#35231a', [[-0.4, 0.95, 0.05, 0.8, 0.42, 0.65, '#5a3d29'], ...horn(1.3, 0.85, '#cfc4a8').slice(0, 2)]), camel: body('#c89a5c', 0.5, 0.5, 1.2, 0.85, 0.28, '#b98a4e', [[-0.18, 1.35, -0.2, 0.36, 0.36, 0.42, '#d0a468'], [-0.1, 1.1, 0.55, 0.2, 0.7, 0.2, '#c89a5c'], [-0.13, 1.7, 0.55, 0.26, 0.24, 0.46, '#c89a5c']]),
+    elephant: body('#84827f', 1.25, 1.2, 1.9, 0.95, 0.85, '#7a7875', [[-0.13, 0.5, 1.75, 0.26, 1.3, 0.24, '#75736f'], [-0.85, 1.6, 0.95, 0.4, 0.75, 0.1, '#8f8c88'], [0.45, 1.6, 0.95, 0.4, 0.75, 0.1, '#8f8c88'], [-0.36, 1.2, 1.7, 0.1, 0.12, 0.55, '#efe6d0'], [0.26, 1.2, 1.7, 0.1, 0.12, 0.55, '#efe6d0']]),
+    geese: [[-0.14, 0.2, -0.25, 0.28, 0.24, 0.5, '#ece8dc'], [-0.05, 0.4, 0.18, 0.1, 0.34, 0.1, '#ece8dc'], [-0.07, 0.7, 0.18, 0.14, 0.13, 0.18, '#2e2a26'], [-0.03, 0.72, 0.36, 0.06, 0.06, 0.12, '#e08a34'], [-0.1, 0, 0, 0.05, 0.2, 0.05, '#e08a34'], [0.05, 0, 0, 0.05, 0.2, 0.05, '#e08a34']],
+    penguin: [[-0.18, 0.06, -0.15, 0.36, 0.62, 0.3, '#23262c'], [-0.13, 0.08, 0.13, 0.26, 0.5, 0.05, '#f1efe8'], [-0.13, 0.68, -0.12, 0.26, 0.22, 0.25, '#23262c'], [-0.05, 0.75, 0.13, 0.1, 0.06, 0.13, '#eaa23a'], [-0.25, 0.25, -0.08, 0.08, 0.36, 0.16, '#1c1e23'], [0.17, 0.25, -0.08, 0.08, 0.36, 0.16, '#1c1e23']],
+    whale: [[-1.1, -0.9, -2.6, 2.2, 1.5, 5.2, '#33495c'], [-0.8, 0.5, -1.8, 1.6, 0.35, 3.6, '#3c5468'], [-0.12, 0.8, -1.2, 0.24, 0.45, 0.7, '#2c4052'], [-0.35, -0.3, -4.2, 0.7, 0.6, 1.7, '#33495c'], [-1.5, 0, -5, 3, 0.18, 0.9, '#2c4052'], [-0.08, 0.85, 1.5, 0.16, 1.5, 0.16, '#dff0f4'], [-0.35, 2.2, 1.25, 0.7, 0.3, 0.7, '#eef8fa']] }[kind];
+  return mesh(B, 12, 0.04);
+}
+/** Landmarks, standing on ground whose height `y(x, z)` gives. */
+export function landmark(kind, y, icy) {
+  const B = [], st = icy > 1 ? ['#34363c', '#44474e', '#dfe9f0'] : ['#8f9190', '#7d7f7e', '#a09f98'], put = (x, h, z, w, t, d, c, f) => B.push([x - w / 2, h, z - d / 2, w, t, d, c, f]), base = y(0, 0);
+  if (kind === 'ring') { for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283, x = Math.cos(a) * 8, z = Math.sin(a) * 8, g = y(x, z), h = 3 + hash2(k, 3) * 1.2; put(x, g - 1, z, 1.1, h + 1, 1.1, st[k % 3]); if (k % 3) { const b = (k + 0.5) / 14 * 6.283; put(Math.cos(b) * 8, g + h, Math.sin(b) * 8, 2.2, 0.6, 2.2, st[(k + 1) % 3]); } } put(0, base - 0.5, 0, 2.6, 1.3, 1.5, st[2]); put(3, y(3, 1) - 1, 1, 1.4, 5.6, 1.4, st[0]); put(-3, y(-3, 1) - 1, 1, 1.4, 5.6, 1.4, st[1]); put(0, base + 4.4, 1, 8, 0.8, 1.6, st[2]); }
+  if (kind === 'tree') { for (let k = 0; k < 12; k++) { const w = 5.2 - k * 0.24; put(Math.sin(k * 0.5) * 0.4, base - 1 + k * 1.5, 0, w, 1.52, w, k % 2 ? '#6b4a30' : '#775438'); } for (let k = 0; k < 9; k++) { const a = k * 0.7; put(Math.cos(a) * 3.6, y(Math.cos(a) * 3.6, Math.sin(a) * 3.6) - 0.5, Math.sin(a) * 3.6, 1.6, 1.4 + (k % 3) * 0.7, 1.6, '#5f412a'); } for (let k = 0; k < 46; k++) { const a = k * 2.4, u = k / 46, r = 11.5 * Math.sin(0.6 + u * 2.2), s = 5.4 - u * 1.6; put(Math.cos(a) * r, base + 13 + u * 13, Math.sin(a) * r, s, 3, s, ['#4f7a34', '#5d8a3c', '#6b9844'][k % 3]); } }
+  if (kind === 'horse') { const M = ['....................XX..', '...................XXXX.', '..................XXX.XX', 'X..XXXXXXXXXXXXXXXXX....', '.XXXXXXXXXXXXXXXXXX.....', '...XXXXXXXXXXXXXX.......', '..XX..XX.....XX.XX......', '.XX....XX...XX...XXX....', 'XX......XX.XX......XX...', '.........XXX............']; M.forEach((row, j) => [...row].forEach((c, i) => { if (c === 'X') { const x = (i - 12) * 1.7, z = (j - 5) * 1.9; put(x, y(x, z) - 0.6, z, 1.75, 1.25, 1.95, '#f4f1e6'); } })); }
+  if (kind === 'tower') { for (let k = 0; k < 13; k++) for (let e = 0; e < 14; e++) { if (k > 7 && hash2(e, 4) < (k - 7) * 0.17) continue; const a = (e + (k % 2) * 0.5) / 14 * 6.283; put(Math.cos(a) * 3.3, base - 1 + k * 1.05, Math.sin(a) * 3.3, 1.55, 1.07, 1.55, st[(k * 3 + e) % 3]); } for (let k = 0; k < 9; k++) { const x = hash2(k, 1) * 16 - 8, z = hash2(k, 2) * 16 - 8; put(x, y(x, z) - 0.3, z, 1.4, 0.9, 1.1, st[k % 3]); } }
+  if (kind === 'arch') { const c = icy > 1 ? ['#8cc0dc', '#b4dcf0', '#74aacb'] : icy ? ['#77797b', '#8b8d8e', '#66686b'] : ['#a3603c', '#b8754c', '#94532f']; for (let k = 0; k < 19; k++) { const a = k / 18 * Math.PI, x = -Math.cos(a) * 9, h = Math.sin(a) * 13, w = 4.6 - Math.sin(a) * 1.6; put(x, base - 2 + h, 0, w, 3.1, w * 0.9, c[k % 3]); if (k < 3 || k > 15) put(x * 1.05, base - 4, 0, w + 1.4, 6, w + 1, c[(k + 1) % 3]); } }
+  if (kind === 'barrow') { for (let k = 0; k < 6; k++) { const r = 9 - k * 1.5; put(0, base - 1 + k, 0, r * 2, 1.05, r * 1.7, k % 2 ? '#7f9a48' : '#8ba652'); } put(0, base, 7.6, 3, 2.6, 1.6, '#3a332c'); put(-1.9, base, 8, 1, 3.1, 1.4, st[0]); put(1.9, base, 8, 1, 3.1, 1.4, st[1]); put(0, base + 3, 8, 5, 0.8, 1.6, st[2]); for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283, x = Math.cos(a) * 12.5, z = Math.sin(a) * 12; put(x, y(x, z) - 0.5, z, 0.7, 2.6 + (k % 3) * 0.7, 0.7, st[k % 3]); } }
+  if (kind === 'boat') { const w = ['#7a5536', '#8a6240', '#6b4a2f']; put(0, base - 0.2, 0, 0.8, 0.9, 17, w[2]); for (let k = 0; k < 9; k++) { const z = -7.6 + k * 1.9, r = 3.1 * Math.sin((k + 1) / 10 * Math.PI); for (const e of [-1, 1]) for (let j = 0; j < 4; j++) put(e * (0.5 + r * Math.sin((j + 1) * 0.38)), base + 0.4 + j * 1.05, z, 0.45, 1.15, 0.45, w[(k + j) % 3]); } for (const e of [-1, 1]) for (let k = 0; k < 6; k++) if (hash2(k, e + 2) > 0.3) put(e * 2.9, base + 1.5 + (k % 2) * 1.1, -5 + k * 1.9, 0.25, 0.7, 2.6, w[k % 3]); put(0.6, base + 1, 0, 0.6, 9, 0.6, w[1]); put(0.6, base + 7.4, 0, 5.5, 0.4, 0.4, w[0]); put(0, base + 3, 8.4, 0.7, 4, 0.7, w[2]); put(0, base + 6.6, 8.8, 1.2, 0.9, 1.6, '#b8432f'); }
+  if (kind === 'head') { const c = ['#b89468', '#c8a478', '#a88458']; put(0, base - 4, 0, 9, 9, 8, c[0]); put(0, base + 5, -0.5, 8, 2.6, 7, c[1]); put(0, base + 0.6, 4.4, 1.8, 3.4, 1.8, c[1]); for (const e of [-1, 1]) { put(e * 2.4, base + 3.1, 4.1, 2.2, 0.8, 0.6, c[2]); put(e * 2.4, base + 2.2, 3.95, 1.7, 0.5, 0.4, '#6e5438'); put(e * 4.9, base + 0.5, 0, 1, 3.2, 2, c[2]); } put(0, base - 0.7, 4.2, 3.4, 0.6, 0.7, c[2]); for (let k = 0; k < 7; k++) put(-3.6 + k * 1.2, base + 7.4, -0.2, 0.8, 1.6 + (k % 2), 5.4, k % 2 ? '#3f7f8f' : '#d0a23c'); }
+  if (kind === 'gate') { for (const e of [-1, 1]) { put(e * 4.6, base - 2, 0, 1.3, 13, 1.3, '#b8382a'); put(e * 4.6, base - 1.6, 0, 1.9, 2.2, 1.9, '#3a332c'); } put(0, base + 8, 0, 12, 0.9, 1, '#b8382a'); put(0, base + 10.7, 0, 14.6, 1, 1.7, '#c4402f'); put(0, base + 11.7, 0, 16.2, 0.5, 2.3, '#2e2a28'); for (const e of [-1, 1]) put(e * 7.9, base + 12, 0, 1.5, 0.5, 2, '#2e2a28'); put(0, base + 8.8, 0, 1.4, 1.9, 0.6, '#e0b04a'); for (let k = 0; k < 6; k++) for (const e of [-1, 1]) { const z = 4 + k * 3; put(e * 3, y(e * 3, z) - 0.3, z, 0.8, 1.9, 0.8, st[k % 3]); put(e * 3, y(e * 3, z) + 1.6, z, 1.1, 0.5, 1.1, '#ffd890', { glow: 1 }); } }
+  if (kind === 'temple') { const c = ['#8d8a72', '#9b987f', '#7a7a62']; for (let k = 0; k < 7; k++) { const w = 21 - k * 2.7; put(0, base - 1.5 + k * 1.9, 0, w, 1.92, w, c[k % 3]); for (const e of [-1, 1]) put(e * w * 0.36, base + 0.4 + k * 1.9, w * 0.36, 1.6, 0.6, 1.6, '#5f8a3c'); } for (let k = 0; k < 13; k++) put(0, base - 1.5 + k, 11.2 - k * 0.72, 3.8, 1.02, 1.4, c[(k + 1) % 3]); put(0, base + 11.8, 0, 3.6, 3.2, 3.6, c[1]); put(0, base + 12, 1.7, 1.4, 2.2, 0.4, '#1f1c18'); put(0, base + 15, 0, 4.6, 0.7, 4.6, c[2]); put(0, base + 15.7, 0, 1, 1.4, 1, '#e0b04a'); }
+  if (kind === 'cairn') { for (let k = 0; k < 9; k++) { const w = 4.4 - k * 0.42; put(hash2(k, 5) * 0.5, base - 0.5 + k * 0.75, hash2(k, 6) * 0.5, w, 0.77, w, st[k % 3]); } put(0.2, base + 6, 0.2, 0.2, 5, 0.2, '#6b4a2f'); put(1.2, base + 9.6, 0.2, 1.9, 1.1, 0.08, '#c4402f'); }
+  return mesh(B, 14, 0.06);
+}

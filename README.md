@@ -167,6 +167,13 @@ JavaScript with a vendored three.js, so it needs no build step.
   valley, each with its own terrain, river and climate. You play one at a time; stewards run the
   rest by a cheaper daily model with the same storms, and goods and people can be sent between them.
   The kind of valley is part of the seed, so terrain, flood maps and saves always agree.
+- **The world** (`js/globe.js`, `js/wilds.js`, `js/outland.js`) has no edge. Any point of it is worked
+  out from the world's number: seas, mountain ranges, ice and valleys, five degrees of latitude to a
+  land, with climate and seasons to match (reversed in the south). Each land has a character of its
+  own: ground, colours, plants, animals and a landmark. Ground is streamed around the camera a few
+  milliseconds a frame. Lands nobody has seen lie under cloud, and the camera cannot enter them
+  until scouts, sent from the map in Towns, come home. Villages are built inside their own
+  128 x 128 valley; the country between can be looked at but not built on.
 - **The sky** shows rainbows opposite a low sun after rain, and northern lights on clear dark nights.
 
 Tests: `npx vitest run tests/highwater`.

@@ -28,10 +28,10 @@ class App {
 
   use(game) {
     this.game = game; this.stage = null; this.world.overlay = null; this.replay = null; this.floodBusy = false; this.job = null;
-    this.world.attach(game); this.fx.attach(game); this.askRisk();
+    this.world.attach(game, this.realm?.globe ? this.realm : null); this.fx.attach(game); this.askRisk();
   }
   /** Take up a whole region: the settlement being played, and the rest under their stewards. */
-  rule(realm) { this.realm = realm; realm.on((t, d) => { if (t === 'settled') { this.ui.settled(d); this.save(true); } }); this.use(realm.game); }
+  rule(realm) { this.realm = realm; realm.on((t, d) => { if (t === 'settled') { this.ui.settled(d); this.save(true); } if (t === 'charted') { this.ui.charted(d); this.save(); } if (t === 'settled' || t === 'charted' || t === 'lost') this.world.out?.refresh(); }); this.use(realm.game); }
   /** Ride to another settlement and carry on from there. */
   visit(id) {
     const T = this.realm.town(id); if (!T || this.riding || T.id === this.realm.here) return; this.riding = true; if (this.mode) this.endMode(); this.ui.close();
@@ -51,7 +51,7 @@ class App {
     this.playing = false; document.body.classList.add('titled'); $('#title').classList.remove('gone');
     const saved = this.saved, b = $('#tbtn');
     b.innerHTML = (saved ? '<button class="btn go" data-t="go">Continue</button><button class="btn" data-t="new">Start anew</button>' : '<button class="btn go" data-t="new">Light the first fire</button>');
-    b.onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (!t) return; this.sound.start(); if (t === 'go') { try { this.rule(Realm.load(JSON.parse(JSON.stringify(this.saved)))); } catch (err) { console.error(err); this.rule(new Realm(this.seed())); } this.begin(); } else this.newGame(); };
+    b.onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (!t) return; this.sound.start(); if (t === 'go') { try { this.rule(Realm.load(JSON.parse(JSON.stringify(this.saved)))); } catch (err) { console.error(err); try { localStorage.setItem(KEY + '.kept', JSON.stringify(this.saved)); } catch {} this.rule(new Realm(this.seed())); } this.begin(); } else this.newGame(); };
     // a storm to look at while you decide
     this.game.weather.demo = { rain: 0.75, wind: 78, cloud: 0.96, hail: 0, bolt: 0.45, snow: 0, fog: 0, temp: 12, up: 0.5, dir: 0.4 };
     Object.assign(this.world.rig, { tpitch: 0.27, tdist: 27, pitch: 0.27, dist: 27 });
@@ -110,6 +110,10 @@ class App {
   ring() { if (!this.playing || this.game.over) return; this.game.ring(); this.game.autoRang = false; if (!this.game.bell) this.sound.play('good'); }
   /** Turn the view to a rainbow, opposite the sun, or to the northern lights. */
   lookSky(k) { const r = this.world.rig, s = this.world.sunDir, h = this.game.terrain.home; let a = k === 'bow' ? Math.atan2(s.x, s.z) + (window.innerWidth < window.innerHeight ? 0.44 : 0) : 0; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.13; r.tdist = 40; r.tlift = 22; r.tx = h.x; r.tz = h.z; }
+  /** Fly to the middle of a land that is known. */
+  flyTo(cx, cz) { const r = this.world.rig, o = this.world.out; if (!o || !this.realm.knows(cx, cz)) return; this.ui.close(); r.tlift = 0; const L = o.globe.land(cx, cz), a = L.mark ? Math.atan2(L.mx - cx * 320 - 64, L.mz - cz * 320 - 64) : 0, d = !L.mark ? 0 : 9, x = (L.mark ? L.mx - Math.sin(a) * d : cx * 320 + 64) - o.off[0], z = (L.mark ? L.mz - Math.cos(a) * d : cz * 320 + 64) - o.off[1], far = Math.hypot(x - r.x, z - r.z) > 500; o.last = [cx, cz]; r.tx = x; r.tz = z; r.tpitch = 0.36; r.tdist = 58; if (L.mark) r.tyaw = r.yaw + ((a + 2.75 - r.yaw + Math.PI * 9) % (Math.PI * 2)) - Math.PI; if (far) { r.x = x + (r.x < x ? -90 : 90); r.z = z; } }
+  /** Building and digging happen at home: come back first if the eye has wandered. */
+  nearHome() { const r = this.world.rig, h = this.game.terrain.home; if (!this.world.within(r.tx, r.tz)) { r.tx = r.x = h.x; r.tz = r.z = h.z; r.y = this.game.ground(h.x, h.z); this.world.updateCamera(0.001); } }
   goTo(x, z) { const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.5); r.tx = x; r.tz = z; r.tdist = Math.min(r.tdist, 30); }
   /** Turn the eye to the coming storm. */
   look(s) { const r = this.world.rig, g = this.game, h = g.terrain.home; const T = g.weather.twister; if (T) { r.tyaw = Math.atan2(h.x - T.x, h.z - T.z); r.tpitch = 0.24; r.tdist = 46; r.tlift = 14; r.tx = h.x; r.tz = h.z; return; } if (s) { let a = Math.PI / 2 - s.dir; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.2; r.tdist = 44; r.tlift = 19; r.tx = h.x; r.tz = h.z; } else { r.tx = g.terrain.riverX(h.z) - 6; r.tz = h.z; r.tpitch = 0.45; r.tdist = 38; r.tlift = 0; } }
@@ -117,7 +121,7 @@ class App {
 
   // ---------------------------------------------------------------- placing
   startPlace(k, from) {
-    const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.6); const h = this.world.pick(window.innerWidth / 2, window.innerHeight * 0.45); this.mode = { kind: 'place', what: k, x: from ? from[0] : h ? h.x : r.tx, z: from ? from[1] : h ? h.z : r.tz, rot: 0 };
+    this.nearHome(); const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.6); const h = this.world.pick(window.innerWidth / 2, window.innerHeight * 0.45); this.mode = { kind: 'place', what: k, x: from ? from[0] : h ? h.x : r.tx, z: from ? from[1] : h ? h.z : r.tz, rot: 0 };
     if (k === 'bridge') { const c = this.game.terrain.crossing; this.mode.x = c.x; this.mode.z = c.z; this.goTo(c.x, c.z); }
     else { // begin somewhere sensible
       let best = null, bd = 1e9; for (let b = -22; b <= 22; b++) for (let a = -22; a <= 22; a++) { const d = a * a + b * b; if (d < bd && this.game.canPlace(k, this.mode.x + a, this.mode.z + b, 0).ok) { bd = d; best = [this.mode.x + a, this.mode.z + b]; } } if (best) { [this.mode.x, this.mode.z] = best; r.tx = best[0]; r.tz = best[1]; }
@@ -130,7 +134,7 @@ class App {
     this.ui.tool(`<p class="${f.ok ? '' : 'no'}"><b>${d.name}.</b> ${note}</p><div class="row"><button class="btn" id="tx" aria-label="Cancel">${icon('x')}</button><button class="btn" id="tr" aria-label="Turn" ${m.what === 'bridge' ? 'disabled' : ''}>${icon('turn')}</button><button class="btn go grow" id="tok" ${f.ok ? '' : 'disabled'}>${icon('ok')}Build here</button>${WALLS.includes(m.what) || m.what === 'bridge' ? '' : `<button class="btn" id="tm" aria-pressed="${!!m.more}" aria-label="Keep building more of these">×2+</button>`}</div>`); const tm = $('#tm'); if (tm) tm.onclick = () => { m.more = !m.more; this.sound.play('tap'); this.moveGhost(); };
     $('#tx').onclick = () => { this.endMode(); this.sound.play('tap'); }; $('#tr').onclick = () => { m.rot = (m.rot + 1) % 2; this.moveGhost(); this.sound.play('tap'); }; $('#tok').onclick = () => { const b = g.place(m.what, m.x, m.z, m.rot); if (b && WALLS.includes(m.what) && g.afford(d.cost)) { this.sound.play('place'); m.x += m.rot ? 0 : 4; m.z += m.rot ? 4 : 0; this.world.rig.tx = m.x; this.world.rig.tz = m.z; this.moveGhost(); } else if (b && m.more && g.afford(d.cost)) { this.sound.play('place'); this.startPlace(m.what, [b.x + b.w / 2, b.z + b.d / 2]); this.mode.more = true; this.mode.rot = m.rot; this.moveGhost(); } else if (b) { this.sound.play('place'); this.endMode(); } else this.sound.play('no'); };
   }
-  startDig() { this.ui.close(); this.mode = { kind: 'dig', what: 'levee' }; const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.85); this.drawDig(); }
+  startDig() { this.ui.close(); this.nearHome(); this.mode = { kind: 'dig', what: 'levee' }; const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.85); this.drawDig(); }
   drawDig() {
     const m = this.mode, g = this.game, T = { levee: ['Levee', 'Drag to raise a bank. Paint again to go higher.'], ditch: ['Ditch', 'Drag to dig. Water follows it, and you get earth for levees.'], path: ['Path', 'Free. Folk walk 60% faster than on grass, until rain makes it mud.'], pave: ['Road', '1 stone a pace. Over twice as fast as grass, in any weather. Raiders use it too.'], clear: ['Clear', 'Drag to put the ground back as it was.'] };
     this.ui.tool(`<div class="row five">${Object.keys(T).map(k => `<button class="btn grow" data-w="${k}" aria-pressed="${m.what === k}">${T[k][0]}</button>`).join('')}</div><p>${T[m.what][1]} Use two fingers to move the view.</p><div class="row"><p class="grow"><b id="earth"></b></p><button class="btn" id="tstop">Drop the rest</button><button class="btn go" id="tdone">Done</button></div>`);
@@ -192,7 +196,7 @@ class App {
     addEventListener('keydown', e => { if (!this.playing || e.ctrlKey || e.metaKey) return; const k = e.key.toLowerCase(); this.keys.add(k); if (k === 'escape') { if (this.mode) this.endMode(); else this.ui.close(); } if (e.target.closest?.('button')) return; if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : 1); } if (k === 'b') this.ring(); if (k === 'r' && this.mode?.kind === 'place') { this.mode.rot ^= 1; this.moveGhost(); } if (k === 'enter' && this.mode?.kind === 'place') $('#tok')?.click(); });
   }
   tap(x, y) {
-    const h = this.world.pick(x, y), m = this.mode, g = this.game; if (m?.kind === 'dig') { this.paint(x, y); return; } if (!h) return; if (m?.kind === 'place') { m.x = h.x; m.z = h.z; this.moveGhost(); return; }
+    const h = this.world.pick(x, y), m = this.mode, g = this.game; if (m?.kind === 'dig') { this.paint(x, y); return; } if (!h) { const f = !m && this.world.pickFar(x, y); if (f) { this.sound.play('tap'); this.ui.openLand(...f.cell); } return; } if (m?.kind === 'place') { m.x = h.x; m.z = h.z; this.moveGhost(); return; }
     let who = null, wd = 26; for (const p of g.people) if (!p.inside) { const s = this.world.screen(p.x, p.y + 0.5, p.z), d = Math.hypot(s.x - x, s.y - y); if (d < wd) { wd = d; who = p; } }
     let what = null, bd = 1e9; for (const b of g.buildings) { const c = g.center(b), s = this.world.screen(c.x, b.y + 0.9, c.z), e = this.world.screen(b.x + b.w, b.y + 0.9, b.z + b.d), r = Math.max(24, Math.hypot(e.x - s.x, e.y - s.y)), d = Math.hypot(s.x - x, s.y - y); if (d < r && d < bd) { bd = d; what = b; } }
     const o = g.occ[idx(clamp(h.x | 0, 0, N - 1), clamp(h.z | 0, 0, N - 1))]; if (o) what = g.byId(o) || what;
@@ -208,7 +212,7 @@ class App {
     if (this.slice) this.slice(); this.overlayTick(dt); this.world.update(dt, gdt, this.time); this.fx.update(dt, gdt, this.time); this.world.adapt(raw * 1000); this.world.draw();
     const W = g.weather, r = this.world.rig; this.sound.update(dt, { rain: this.fx.localRain || 0, hail: this.fx.localHail || 0, gust: W.gust + W.twistAt(r.x, r.z) * 0.7 + (W.twister ? 40 * clamp(1 - Math.hypot(W.twister.x - r.x, W.twister.z - r.z) / 90) : 0), q: W.discharge, nearRiver: clamp(1.3 - Math.abs(r.x - g.terrain.riverX(r.z)) / 50) * clamp(1.4 - r.dist / 80), night: g.isNight, temp: W.now.temp });
     const sel = this.sel, ring = this.world.ring; ring.visible = !!(sel && g.people.includes(sel) && !sel.inside && this.ui.open === 'person'); if (ring.visible) { ring.position.set(sel.x, sel.y + 0.05, sel.z); this.world.rig.tx = sel.x; this.world.rig.tz = sel.z; }
-    if (this.playing) { this.uiT = (this.uiT || 0) - dt; if (this.uiT <= 0) { this.uiT = 0.25; this.ui.tick(); if (this.mode?.kind === 'dig') this.earthNote(); if (this.mode?.kind === 'place' && !BUILD[this.mode.what]) this.endMode(); } this.saveT = (this.saveT || 0) + dt; if (this.saveT > 25) { this.saveT = 0; this.save(); } }
+    if (this.playing) { this.uiT = (this.uiT || 0) - dt; if (this.uiT <= 0) { this.uiT = 0.25; this.ui.tick(); if (this.world.held) { this.world.held = false; if (!this.toldEdge || this.time - this.toldEdge > 45) { this.toldEdge = this.time; this.ui.toast('Nobody knows what lies there. Send scouts from Towns.', 'info'); } } if (this.mode?.kind === 'dig') this.earthNote(); if (this.mode?.kind === 'place' && !BUILD[this.mode.what]) this.endMode(); } this.saveT = (this.saveT || 0) + dt; if (this.saveT > 25) { this.saveT = 0; this.save(); } }
   }
 }
 
@@ -216,7 +220,7 @@ function boot(data) {
   const app = window.highwater = new App();
   try { const s = localStorage.getItem(KEY); if (s) app.saved = JSON.parse(s); } catch {}
   if (data?.save) app.saved = data.save;
-  app.use(new Game(app.saved?.seed || 7)); app.realm = { save: () => app.saved }; app.title(); requestAnimationFrame(t => app.frame(t)); app.findCloud();
+  app.realm = new Realm(app.saved?.seed || 7); app.use(app.realm.game); app.realm = { save: () => app.saved }; app.title(); requestAnimationFrame(t => app.frame(t)); app.findCloud();
   window.claude?.hot?.snapshot?.(() => (app.playing && !app.game.over ? { save: app.realm.save() } : {}));
 }
 const start = d => { try { boot(d); } catch (e) { console.error(e); const l = $('#load'); if (l) l.textContent = 'This browser could not start the 3D view. Try an up-to-date browser with WebGL 2.'; } };

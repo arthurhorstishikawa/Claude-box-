@@ -17,19 +17,22 @@ export const SITES = [
   { name: 'Deep forest', wide: 0.85, hill: 0.95, bare: 12, soil: 0.98, trees: 1.6, lean: -1, wet: 1.2, gale: 0.7 },
 ];
 export const siteOf = seed => Math.floor(seed / 1e5) % SITES.length;
+/**
+ * Latitude and coast ride in the seed too, above the site: 0 there means the first valley's own 45 degrees north,
+ * so every seed from before there was a globe still means just what it meant.
+ */
+export const codeSeed = (n, site, lat, coast) => n + site * 1e5 + (1 + (Math.round(lat) + 90) * 2 + (coast ? 1 : 0)) * 5e5;
+const code = seed => Math.floor(seed / 5e5);
+export const latOf = seed => { const c = code(seed); return c ? ((c - 1) >> 1) - 90 : 45; };
+export const coastOf = seed => { const c = code(seed); return c > 0 && ((c - 1) & 1) === 1; };
 export const KIND = { GRASS: 0, SAND: 1, ROCK: 2, BED: 3, DIRT: 4 };
 
-export class Terrain {
+/** The lie of a valley, as sums: cheap to make, and it runs on past the edges. */
+export class Shape {
   constructor(seed) {
     this.seed = seed; this.site = siteOf(seed); this.S = SITES[this.site];
-    const r = new Rng(seed);
+    const r = this.r = new Rng(seed);
     this.p1 = r.range(0, 6.28); this.p2 = r.range(0, 6.28); this.a1 = r.range(9, 13); this.a2 = r.range(3, 5);
-    this.base = new Float32Array(N * N);   // natural ground
-    this.bed = new Float32Array(N * N);    // ground with ditches and levees; what water sees
-    this.kind = new Uint8Array(N * N);
-    this.fert = new Float32Array(N * N);
-    this.dist = new Float32Array(N * N);   // distance from the river's middle
-    this.generate(r);
   }
 
   riverX(z) { return 78 + this.a1 * Math.sin(z * 0.043 + this.p1) + this.a2 * Math.sin(z * 0.105 + this.p2); }
@@ -47,9 +50,8 @@ export class Terrain {
   }
 
   /** Continuous ground height anywhere, on the map or beyond it. */
-  height(x, z) {
+  height(x, z, d = this.riverDist(x, z), west = x < this.riverX(z), F = this.plain(z)) {
     const s = this.seed & 1023;
-    const F = this.plain(z), d = this.riverDist(x, z), west = x < this.riverX(z);
     const span = (west ? 21 : 14) + (noise2(x * 0.035, z * 0.035, s) - 0.5) * 16;
     const wide = span * this.S.wide;
     let h = F + 0.012 * d + (fbm(x * 0.07, z * 0.07, s + 3, 3) - 0.5) * 1.1;
@@ -63,6 +65,19 @@ export class Terrain {
     const half = 3.6 + (noise2(z * 0.06, 1.7, s + 4) - 0.5) * 1.6;
     if (d < half + 1.6) h = lerp(F - 1.75, Math.min(h, F + 0.2), smooth(half - 1.1, half + 1.6, d));
     return h;
+  }
+
+}
+
+export class Terrain extends Shape {
+  constructor(seed) {
+    super(seed);
+    this.base = new Float32Array(N * N);   // natural ground
+    this.bed = new Float32Array(N * N);    // ground with ditches and levees; what water sees
+    this.kind = new Uint8Array(N * N);
+    this.fert = new Float32Array(N * N);
+    this.dist = new Float32Array(N * N);   // distance from the river's middle
+    this.generate(this.r);
   }
 
   generate(r) {

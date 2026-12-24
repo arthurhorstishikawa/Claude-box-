@@ -16,7 +16,7 @@ export const RECORDS = {
 };
 
 export const newBook = t => ({ from: t, day: null, days: [], years: [], rec: {}, ids: [] });
-export const dateOf = t => `${SEASONS[seasonOf(t)].toLowerCase()}, year ${yearOf(t) + 1}`;
+export const dateOf = (t, flip = 0) => `${SEASONS[seasonOf(t + flip)].toLowerCase()}, year ${yearOf(t) + 1}`;
 const freshDay = n => ({ n, hi: -99, lo: 99, sum: 0, w: 0, rain: 0, snow: 0, gust: 0, hail: 0, river: 0 });
 const freshYear = y => ({ y, hi: -99, lo: 99, rain: 0, snow: 0, gust: 0, river: 0, summer: [0, 0], winter: [0, 0], hot: 0, kinds: {} });
 export const mean = m => (m && m[1] ? m[0] / m[1] : null);
@@ -40,7 +40,7 @@ function closeDay(b, t) {
   const d = b.day, out = [], y = yearIn(b, yearOf(d.n)), m = d.w ? d.sum / d.w : (d.hi + d.lo) / 2, r = (v, k = 10) => Math.round(v * k) / k;
   for (const k of ['hi', 'lo', 'rain', 'snow', 'gust', 'hail', 'river']) d[k] = r(d[k]);
   y.hi = Math.max(y.hi, d.hi); y.lo = Math.min(y.lo, d.lo); y.rain = r(y.rain + d.rain); y.snow = r(y.snow + d.snow); y.gust = Math.max(y.gust, d.gust); y.river = Math.max(y.river, d.river); if (d.hi >= 30) y.hot++;
-  const s = seasonOf(d.n); if (s === 1 || s === 3) { const q = s === 1 ? y.summer : y.winter; q[0] = r(q[0] + m, 100); q[1]++; }
+  const s = seasonOf(d.n + (b.flip || 0)); if (s === 1 || s === 3) { const q = s === 1 ? y.summer : y.winter; q[0] = r(q[0] + m, 100); q[1]++; }
   // a record means something only once there is a year behind it
   const old = d.n - b.from >= YEAR;
   for (const k in RECORDS) {
@@ -66,14 +66,14 @@ export function tags(b, y) {
 
 /** How this summer or winter compares so far with the same season in the other whole years. */
 export function versus(b, t) {
-  const s = seasonOf(t), k = s === 1 ? 'summer' : s === 3 ? 'winter' : null, y = b.years.at(-1); if (!k || !y || y.y !== yearOf(t) || y[k][1] < 2) return null;
+  const s = seasonOf(t + (b.flip || 0)), k = s === 1 ? 'summer' : s === 3 ? 'winter' : null, y = b.years.at(-1); if (!k || !y || y.y !== yearOf(t) || y[k][1] < 2) return null;
   const o = whole(b).filter(q => q !== y); if (!o.length) return null;
   return { season: k, d: mean(y[k]) - o.reduce((a, q) => a + mean(q[k]), 0) / o.length };
 }
 
 /** A guess at the coming summer or winter. It takes two years of records, and it gets truer with every year after. */
 export function outlook(b, W, t) {
-  const n = whole(b).length; if (n < 2) return null;
+  const n = whole(b).length; if (n < 2) return null; t += b.flip || 0;
   const yr = t - yearOf(t) * YEAR, season = yr < 6 || yr >= 18 ? 'summer' : 'winter', y = yearOf(t) + (yr >= 18 ? 1 : 0), i = season === 'summer' ? 0 : 1;
   const miss = (hash2(W.seed + i * 91, y, 41) + hash2(W.seed + i * 91, y, 42) - 1) * 2, err = 4.5 / Math.sqrt(n);
   return { season, est: W.yearHeat(y, i) + miss * err, sure: clamp(1 - err / 4.5), n };

@@ -2,8 +2,9 @@
 // same rules in daily sums: their own weather breaks their roofs, fills their stores and sends word.
 import { note } from './almanac.js';
 import { Rng, clamp, hash2, lerp, smooth } from './util.js';
-import { N, SITES, Terrain, siteOf } from './terrain.js';
-import { Weather, YEAR, seasonOf } from './weather.js';
+import { N, SITES, siteOf } from './terrain.js';
+import { Weather, YEAR } from './weather.js';
+import { Globe } from './globe.js';
 import { BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
 import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
@@ -21,8 +22,6 @@ export const VALLEYS = [
   { good: 'Warm winters and few great rains.', bad: 'Dust storms, drought and hardly a tree.' },
   { good: 'Timber without end, and sheltered from the wind.', bad: 'Little open ground, wet, and fires run far in a dry year.' },
 ];
-const FIRST = [['Otter', 'Ash', 'Bram', 'Wel', 'Marl', 'Sorrel', 'Linden', 'Hart'], ['Raven', 'Stone', 'Fell', 'Crag', 'Iron', 'Frost', 'High', 'Kestrel'], ['Heron', 'Reed', 'Eel', 'Mallow', 'Silt', 'Wide', 'Sedge', 'Low'], ['Sun', 'Ember', 'Tawny', 'Salt', 'Dun', 'Amber', 'Lark', 'Bright'], ['Alder', 'Moss', 'Oaken', 'Fern', 'Birch', 'Green', 'Owl', 'Elder']];
-const LAST = [['ford', 'mere', 'holm', 'stead'], ['gate', 'combe', 'garth', 'rigg'], ['wick', 'mere', 'fleet', 'ey'], ['well', 'field', 'ham', 'barrow'], ['shaw', 'ley', 'hurst', 'den']];
 
 /** River flow at which water first reaches a building. */
 function reach(b, T, risk, banks) {
@@ -32,13 +31,20 @@ function reach(b, T, risk, banks) {
 }
 
 export class Realm {
-  constructor(seed) { this.reset(seed); this.game = new Game(seed); this.towns = [{ id: 1, name: 'Highwater', seed, days: 1 }]; }
-  reset(clim) { this.clim = clim; this.here = 1; this.nextId = 2; this.tries = 0; this.parties = []; this.loads = []; this.listeners = []; this.dirty = new Set(); }
+  constructor(seed) { this.reset(seed); this.game = new Game(seed); this.towns = [{ id: 1, name: 'Highwater', seed, days: 1, cell: [0, 0] }]; this.lay(); }
+  /** Set the settlements down in the world. Those from saves without a globe find the nearest land that suits them. */
+  lay() {
+    const first = this.towns.find(T => T.id === 1) || this.towns[0]; this.origin ??= first.id === 1 || !first.cell ? first.seed : this.clim; this.globe = new Globe(this.clim, this.origin); const G = this.globe, held = new Set(['0,0']);
+    if (!first.cell) first.cell = [0, 0]; for (const p of [...this.towns, ...this.parties]) if (p.cell) held.add(p.cell.join()); this.charted.add('0,0');
+    for (const p of [...this.towns, ...this.parties]) { if (!p.cell) { let best = null, bd = 1e9; for (let z = -4; z <= 4; z++) for (let x = -5; x <= 5; x++) { const L = G.land(x, z), d = Math.hypot(x, z) + (L.site === siteOf(p.seed) ? 0 : 1.5); if (L.kind === 'valley' && !L.folk && !held.has(x + ',' + z) && d < bd) { bd = d; best = [x, z]; } } for (let k = 6; !best; k++) if (!held.has(k + ',0')) best = [k, 0]; p.cell = best; held.add(best.join()); }
+      G.fix(...p.cell, p.seed); const [x, z] = p.cell; for (let k = 0; k <= 12; k++) this.charted.add(Math.round(x * k / 12) + ',' + Math.round(z * k / 12)); }
+  }
+  reset(clim) { this.clim = clim; this.here = 1; this.nextId = 2; this.tries = 0; this.parties = []; this.loads = []; this.scouts = []; this.charted = new Set(); this.origin = undefined; this.found = null; this.listeners = []; this.dirty = new Set(); }
   on(fn) { this.listeners.push(fn); }
   emit(t, d) { for (const f of this.listeners) f(t, d); }
   get home() { return this.towns.find(T => T.id === this.here); }
   town(id) { return this.towns.find(T => T.id === +id); }
-  get pop() { let n = this.parties.reduce((s, p) => s + p.people.length, 0) + this.loads.reduce((s, l) => s + (l.people?.length || 0), 0); for (const T of this.towns) n += T.id === this.here ? this.game.pop : T.snap.people.length; return n; }
+  get pop() { let n = [...this.parties, ...this.scouts].reduce((s, p) => s + p.people.length, 0) + this.loads.reduce((s, l) => s + (l.people?.length || 0), 0); for (const T of this.towns) n += T.id === this.here ? this.game.pop : T.snap.people.length; return n; }
   /** What any settlement holds right now, played or not. */
   view(T) {
     if (T.id === this.here) { const g = this.game; return { pop: g.pop, housing: g.housing, res: g.res, cap: g.capacity, now: g.weather.now, gust: g.weather.gust, hurt: g.buildings.filter(b => b.prog >= 1 && b.hp < 0.8).length, buildings: g.buildings, era: g.era }; }
@@ -47,17 +53,50 @@ export class Realm {
   sum(d, k) { let s = 0; for (const b of d.buildings) if (b.prog >= 1) s += rooms(b, k); return s; }
 
   // ---------------------------------------------------------------- finding and founding
-  /** Three valleys the scouts have seen. They stay the same until one is settled. */
+  /** Is this land known? Nobody may look at, or go to, a land that is not. */
+  knows(cx, cz) { if (this.charted.has(cx + ',' + cz)) return true; const f = this.globe.land(cx, cz).folk; return !!f && !!this.game.folk.find(q => q.id === f)?.met; }
+  /** On the edge of the known world, so scouts can set out for it. */
+  edge(cx, cz) { if (this.knows(cx, cz)) return false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if ((a || b) && this.knows(cx + a, cz + b)) return true; return false; }
+  at(cx, cz) { return this.towns.find(T => T.cell[0] === cx && T.cell[1] === cz); }
+  /** Days on the road between two lands. Long journeys find their stride. */
+  trek(a, b) { return Math.round((0.5 + 0.85 * Math.pow(Math.max(0.6, Math.hypot(a[0] - b[0], a[1] - b[1])), 0.8)) * 10) / 10; }
+  /** Lands that settlers could make a home in, nearest first. */
   scout() {
-    if (this.found?.key === this.tries) return this.found.list;
-    const r = new Rng(this.clim * 13 + this.tries * 977 + 5), sites = [0, 1, 2, 3, 4]; for (let i = 4; i > 0; i--) { const j = r.int(0, i); [sites[i], sites[j]] = [sites[j], sites[i]]; }
-    const taken = new Set([...this.towns, ...this.parties].map(t => t.name)), list = [];
-    for (const site of sites.slice(0, 3)) {
-      let seed, T; for (let k = 0; k < 12; k++) { seed = site * 1e5 + r.int(1, 99999); T = new Terrain(seed); if (T.home.x !== 40 || T.home.z !== 64) break; }
-      let name; for (let k = 0; k < 30; k++) { name = r.pick(FIRST[site]) + r.pick(LAST[site]); if (!taken.has(name)) break; } taken.add(name);
-      list.push({ seed, site, name, days: Math.round(r.range(1, 2.6) * 10) / 10, terrain: T });
-    }
-    this.found = { key: this.tries, list }; return list;
+    const k = `${this.charted.size},${this.towns.length},${this.parties.length},${this.here},${this.game.folk.filter(f => f.met).length}`; if (this.found?.key === k) return this.found.list; const list = [];
+    for (const c of this.charted) { const [x, z] = c.split(',').map(Number), s = this.site(x, z); if (s) list.push(s); } list.sort((a, b) => a.days - b.days); this.found = { key: k, list }; return list;
+  }
+  /** A land as a place to settle, or null if it cannot be one. */
+  site(cx, cz) {
+    const L = this.globe.land(cx, cz); if (!this.knows(cx, cz) || L.kind !== 'valley' || L.folk || this.at(cx, cz) || this.parties.some(p => p.cell && p.cell[0] === cx && p.cell[1] === cz)) return null;
+    const globe = this.globe; return { seed: L.seed, site: L.site, name: L.name, lat: L.lat, cell: [cx, cz], days: this.trek(this.home.cell, [cx, cz]), get terrain() { return globe.terrain(L); } };
+  }
+
+  // ---------------------------------------------------------------- scouts
+  /** What the edge of a land looks like from next door: enough to know what to pack. */
+  scoutCost(cx, cz) {
+    const L = this.globe.land(cx, cz), d = Math.hypot(cx - this.home.cell[0], cz - this.home.cell[1]), c = { food: 6 + Math.round(4 * Math.pow(d, 0.8)) }; if (L.kind === 'sea') { c.wood = 30; c.cloth = 4; } if (L.kind === 'range') c.cloth = 3; if (L.kind === 'ice') { c.cloth = 6; c.wood = 12; } return c;
+  }
+  scoutDays(cx, cz) { const k = this.globe.land(cx, cz).kind; return Math.round(this.trek(this.home.cell, [cx, cz]) * (k === 'range' ? 2 : k === 'ice' ? 2.2 : k === 'sea' ? 1.5 : 1.6) * 10) / 10; }
+  get bands() { return 1 + Math.min(3, Math.floor(this.game.pop / 20)); }
+  cannotScout(cx, cz) {
+    const g = this.game, c = this.scoutCost(cx, cz); if (this.knows(cx, cz)) return 'Already known'; if (!this.edge(cx, cz)) return 'Too far beyond what is known';
+    if (this.scouts.some(s => s.cell[0] === cx && s.cell[1] === cz)) return 'Scouts are on their way there'; if (this.scouts.length >= this.bands) return 'Your scouts are all out';
+    const k = Object.keys(c).find(q => g.res[q] < c[q]); if (k) return `Needs ${c[k]} ${k}`; if (g.pop < 6) return 'Too few people'; if (g.danger() || g.bell || g.raid) return 'Wait for the danger to pass'; return this.fit(g).length < 2 ? 'Too many are hurt or away' : '';
+  }
+  fit(g) { return g.people.filter(p => !p.trip && p.hp > 0.5 && grown(p, g.t)).sort((a, b) => (a.job ? 1 : 0) - (b.job ? 1 : 0)); }
+  explore(cx, cz) {
+    const why = this.cannotScout(cx, cz); if (why) return why; const g = this.game, go = this.fit(g).slice(0, 2); g.pay(this.scoutCost(cx, cz)); g.people = g.people.filter(p => !go.includes(p)); g.assignJobs();
+    this.scouts.push({ id: this.nextId++, cell: [cx, cz], from: this.here, at: g.t + this.scoutDays(cx, cz), people: go.map(pack) }); g.say(`${go.map(p => p.name).join(' and ')} set out to see what lies ${this.toward(cx, cz)}`, 'info'); return '';
+  }
+  toward(cx, cz) { const [x, z] = this.home.cell, a = cx - x, b = cz - z; return `${b < 0 ? 'north' : b > 0 ? 'south' : ''}${a < 0 ? 'west' : a > 0 ? 'east' : ''}` || 'here'; }
+  /** Scouts come home with a story, a new land on the map, and now and then a wound. */
+  chart(s) {
+    const T = this.town(s.from) || this.home, here = T.id === this.here, g = this.game, L = this.globe.land(...s.cell), r = new Rng(this.clim + s.id * 977), hard = L.kind === 'ice' ? 0.4 : L.kind === 'range' ? 0.3 : L.kind === 'sea' ? 0.28 : 0.1, hurt = r.chance(hard);
+    this.charted.add(s.cell.join()); const gift = L.kind === 'sea' ? ['food', 14] : L.kind === 'range' ? ['ore', 6] : L.kind === 'ice' ? null : L.site === 4 ? ['wood', 14] : L.site === 1 ? ['stone', 10] : ['food', 8], d = here ? g : T.snap;
+    for (const p of s.people) { const q = here ? this.join(g, p) : this.join(T.snap, p, T); remember(q, g.t, `Was first to see ${L.name}`); } if (hurt) { const q = d.people[d.people.length - 1]; q.hp = Math.min(q.hp ?? 1, 0.45); }
+    if (gift) { if (here) g.gain(...gift); else d.res[gift[0]] = Math.min(Math.max(d.res[gift[0]] || 0, 90 + this.sum(d, 'cap')), (d.res[gift[0]] || 0) + gift[1]); } if (here) g.assignJobs(); else { this.jobs(d); this.dirty.add(T.id); }
+    g.lore += 2; const S = g.stats; S.charted = (S.charted || 0) + 1; if (L.kind === 'sea') S.seas = (S.seas || 0) + 1; if (L.kind === 'ice') S.ices = (S.ices || 0) + 1;
+    g.say(`Scouts are home from ${L.name}${gift ? `, with ${gift[1]} ${gift[0]}` : ''}${hurt ? '. One is hurt' : ''}`, 'good'); this.emit('charted', { L, hurt, gift });
   }
   /** Why settlers cannot leave yet, or nothing at all. */
   cannot(n) {
@@ -69,22 +108,23 @@ export class Realm {
     const why = this.cannot(n); if (why) return why; const g = this.game, cost = settleCost(n); g.pay(cost);
     const go = g.people.filter(p => !p.trip && p.hp > 0.5 && grown(p, g.t)).sort((a, b) => (a.job ? 1 : 0) - (b.job ? 1 : 0)).slice(0, n);
     g.people = g.people.filter(p => !go.includes(p)); g.assignJobs();
-    this.parties.push({ id: this.nextId++, seed: c.seed, name: String(name || c.name).trim().slice(0, 18) || c.name, days: c.days, at: g.t + c.days, res: { ...cost, stone: 12 }, people: go.map(pack) });
+    this.parties.push({ id: this.nextId++, seed: c.seed, name: String(name || c.name).trim().slice(0, 18) || c.name, days: c.days, cell: c.cell, at: g.t + c.days, res: { ...cost, stone: 12 }, people: go.map(pack) });
     this.tries++; g.stats.founded = (g.stats.founded || 0) + 1; g.say(`${n} settlers set out for a new valley`, 'info'); return '';
   }
   arrive(p) {
+    if (!p.cell) { this.parties.push(p); this.lay(); this.parties.pop(); } this.globe.fix(...p.cell, p.seed); this.charted.add(p.cell.join());
     const g = new Game(p.seed, { t: this.game.t, clim: this.clim, people: p.people, res: p.res, known: this.game.known, folk: this.game.folk });
     for (const k of ['field', 'lumber']) { // they break ground at once
       const h = g.terrain.home; let best = null, bd = 1e9; for (let z = h.z - 22; z < h.z + 22; z++) for (let x = h.x - 20; x < h.x + 26; x++) { const d = Math.hypot(x - h.x, z - h.z) + (k === 'field' ? 6 * Math.max(0, g.terrain.base[Math.min(N * N - 1, Math.max(0, z * N + x))] - g.terrain.plain(z) - 1) : 0); if (d < bd && d > 6 && g.canPlace(k, x, z).ok) { bd = d; best = [x, z]; } }
       if (best) { const b = g.place(k, best[0] - Math.floor(BUILD[k].w / 2), best[1] - Math.floor(BUILD[k].d / 2), 0, true); b.prog = b.hp = 1; }
     }
     g.bmap = new Map(g.buildings.map(b => [b.id, b])); g.assignJobs();
-    const T = { id: this.nextId++, name: p.name, seed: p.seed, days: p.days }; this.store(T, g); this.towns.push(T);
+    const T = { id: this.nextId++, name: p.name, seed: p.seed, days: p.days, cell: p.cell }; this.store(T, g); this.towns.push(T);
     this.emit('settled', { T, n: p.people.length });
   }
 
   // ---------------------------------------------------------------- goods and folk between settlements
-  gap(a, b) { return Math.max(a.days, b.days); }
+  gap(a, b) { return this.trek(a.cell, b.cell); }
   /** Send goods or people from one settlement to another. Either may be the one being played. */
   send(from, to, k, n) {
     if (this.loads.length >= 2 + this.towns.length * 2) return 'All your carriers are on the road';
@@ -135,8 +175,9 @@ export class Realm {
   // ---------------------------------------------------------------- time
   tick(dt) {
     const g = this.game, t = g.t, now = g.weather.now;
-    if ((this.parties.length || this.loads.length) && (g.weather.gust > 72 || now.snow > 0.55 || now.dust > 0.5)) for (const p of [...this.parties, ...this.loads]) p.at += dt * 0.7; // holed up by the weather
+    if ((this.parties.length || this.loads.length || this.scouts.length) && (g.weather.gust > 72 || now.snow > 0.55 || now.dust > 0.5)) for (const p of [...this.parties, ...this.loads, ...this.scouts]) p.at += dt * 0.7; // holed up by the weather
     for (const p of this.parties.filter(p => t >= p.at)) { this.parties.splice(this.parties.indexOf(p), 1); this.arrive(p); }
+    for (const s of this.scouts.filter(s => t >= s.at)) { this.scouts.splice(this.scouts.indexOf(s), 1); this.chart(s); }
     for (const l of this.loads.filter(l => t >= l.at)) { this.loads.splice(this.loads.indexOf(l), 1); this.deliver(l); }
     for (const T of [...this.towns]) if (T.snap) for (let k = 0; k < 600 && T.t + STEP <= t && T.snap; k++) this.step(T, STEP);
   }
@@ -183,7 +224,7 @@ export class Realm {
     if (T.want > 0.8 && pop > 4 && r.chance(dt * 1.6)) { /* but a stubborn few always hold on */ this.lose(T, d, r, 'left, cold and hungry'); if (!T.snap) return; }
     for (const p of d.people) { if (p.hp < 1) p.hp = Math.min(1, p.hp + (heal ? 0.8 : 0.35) * dt); if (p.job) learn(p, kind.get(p.job), dt * 0.2); }
     this.families(T, d, dt, r, beds - pop);
-    if (T.t > (d.arriveT || 0)) { d.arriveT = T.t + r.range(0.8, 1.6); const room = beds - pop, se = seasonOf(T.t); if (room > 0 && d.spirit > 0.48 && R.food > pop * (se === 3 ? 5 : se === 2 ? 4 : 2.5) && gust < 60) { const n = Math.min(room, r.int(1, 2) + Math.floor(pop * 0.04)); for (let i = 0; i < n; i++) this.join(d, null, T); } this.jobs(d); }
+    if (T.t > (d.arriveT || 0)) { d.arriveT = T.t + r.range(0.8, 1.6); const room = beds - pop, se = T.W.season(T.t); if (room > 0 && d.spirit > 0.48 && R.food > pop * (se === 3 ? 5 : se === 2 ? 4 : 2.5) && gust < 60) { const n = Math.min(room, r.int(1, 2) + Math.floor(pop * 0.04)); for (let i = 0; i < n; i++) this.join(d, null, T); } this.jobs(d); }
   }
 
   /** Pairs, births, birthdays and old age, away from your eyes. */
@@ -248,11 +289,11 @@ export class Realm {
 
   // ---------------------------------------------------------------- save and load
   pack(T) { const { W, rng, ...o } = T; if (T.id === this.here) { o.snap = this.game.save(); o.t = this.game.t; } else { T.snap.weather = W.save(); o.snap = T.snap; } return o; }
-  save() { return { v: 2, clim: this.clim, here: this.here, nextId: this.nextId, tries: this.tries, parties: this.parties, loads: this.loads, seed: this.game.seed, towns: this.towns.map(T => this.pack(T)) }; }
+  save() { return { v: 2, clim: this.clim, here: this.here, nextId: this.nextId, tries: this.tries, parties: this.parties, loads: this.loads, scouts: this.scouts, charted: [...this.charted], origin: this.origin, seed: this.game.seed, towns: this.towns.map(T => this.pack(T)) }; }
   static load(d) {
     const R = Object.create(Realm.prototype);
-    if (!d.towns) { R.reset(d.weather?.clim ?? d.seed); R.game = Game.load(d); R.towns = [{ id: 1, name: 'Highwater', seed: d.seed, days: 1 }]; return R; } // a village from before there were others
-    R.reset(d.clim); Object.assign(R, { here: d.here, nextId: d.nextId, tries: d.tries, parties: d.parties, loads: d.loads, towns: d.towns });
+    if (!d.towns) { R.reset(d.weather?.clim ?? d.seed); R.game = Game.load(d); R.towns = [{ id: 1, name: 'Highwater', seed: d.seed, days: 1, cell: [0, 0] }]; R.lay(); return R; } // a village from before there were others
+    R.reset(d.clim); Object.assign(R, { here: d.here, nextId: d.nextId, tries: d.tries, parties: d.parties, loads: d.loads, towns: d.towns, scouts: d.scouts || [], charted: new Set(d.charted || []), origin: d.origin }); R.lay();
     const T = R.home || R.towns[0]; R.here = T.id; R.game = Game.load(T.snap); delete T.snap;
     for (const q of R.towns) if (q.snap) { q.W = Weather.load(q.snap.weather); q.W.update(q.t, 1e-6, q.t * DAY); q.news = q.news || []; }
     return R;
