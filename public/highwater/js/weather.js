@@ -50,7 +50,7 @@ const WEIGHTS = [
 ];
 /** How much each kind of weather wets the ground. */
 const HEATED = { thunder: 13, hail: 16, squall: 16, twister: 18, dry: 17, dust: 11 }; // needs a sun-warmed afternoon at least this warm, C
-const CHILLED = { snow: 3, blizzard: 2, icestorm: 3 };                                    // and these need air already this cold
+const CHILLED = { snow: 3, blizzard: 2, icestorm: 3, frost: 13, icejam: 11 };                                    // and these need air already this cold
 const SOAK = { rain: 0.4, deluge: 1, thunder: 0.32, hail: 0.3, squall: 0.2, twister: 0.25, snow: 0.35, blizzard: 0.4, icestorm: 0.4, fog: 0.05 };
 /** Ground dries with warmth, and faster beside the desert. */
 const drying = (temp, arid) => Math.max(0, temp - 3) * 0.0068 * (1 + 0.7 * arid);
@@ -131,6 +131,7 @@ export class Weather {
     scale('heat', (fail ? 1.6 : 1) * (this.arid ? 1.5 : 1) * clamp(1 + 0.3 * this.anomaly(at), 0.2, 2)); scale('rain', clamp(1 - 0.1 * this.anomaly(at), 0.6, 1.4)); scale('fog', 1 - clamp(dry * 1.4));
     // thunder, hail and squalls need warm air; snow needs cold
     scale('thunder', smooth(5, 11, T)); scale('hail', smooth(12, 18, T)); scale('squall', smooth(8, 14, T)); scale('blizzard', smooth(4, 0, T));
+    scale('frost', smooth(12, 5, T)); scale('heat', smooth(9, 16, T)); // no frost in the tropics, no heatwave near the ice
     // bare dry ground is the one thing a dust storm cannot do without
     w.dust = (this.arid ? 2.2 * smooth(0.4, 0.75, dry) : 3 * smooth(0.68, 0.95, dry)) * smooth(6, 12, T);
     w.dry = 2 * smooth(0.55, 0.85, dry) * smooth(13, 18, T);
@@ -156,19 +157,19 @@ export class Weather {
       let power = r.range(0.28, 0.78) + Math.min(0.32, year * 0.1);
       if (type === 'deluge') power += 0.12;
       if (year === 0 && ['squall', 'gale', 'hail'].includes(type)) power = Math.min(power, 0.45); // the first year is hard enough
-      const yr = ((at % YEAR) + YEAR) % YEAR;
       // A twister is a rare thing: a violent storm, in warm moist air, and even then seldom.
       const T = this.baseTemp(at) + 3;
       if ((type === 'thunder' || type === 'hail') && power > 0.66 && T > 16 && this.parch < 0.6 && at > 26 && at - (this.lastTwist || 0) > YEAR * 2 && r.chance(0.17)) type = 'twister';
       // the thaw: river ice breaks up, jams, and lets go all at once
-      if ((yr > 21.4 || yr < 1) && at > 12 && !this.systems.some(s => s.type === 'icejam')) type = 'icejam';
+      const thaw = (at + this.flip) % YEAR, mid = this.baseTemp(at - (thaw > 12 ? thaw - 20 : thaw + 4)), now = this.baseTemp(at); // only a river that froze can jam, and only as it warms
+      if ((thaw > 21.4 || thaw < 5) && mid < 1.5 && now > Math.max(mid, -5) && at > 12 && at - (this.lastJam || 0) > 12 && !this.systems.some(s => s.type === 'icejam')) type = 'icejam';
       const span = SYS[type].dur, len = r.range(span[0], span[1]);
       // Storms that feed on heat wait for the afternoon, and if the day stays cool they come to nothing but rain.
       if (HEATED[type]) {
         const hour = r.range(0.52, 0.8), mid = at + len * 0.5, peak = Math.floor(mid) + hour; at = (peak < mid ? peak + 1 : peak) - len * 0.5;
         if (!this.plausible(type, at) || !this.plausible(type, at + len * 0.5)) type = this.instead(type, at);
       } else if (!this.plausible(type, at)) type = this.instead(type, at);
-      if (type === 'twister') this.lastTwist = at;
+      if (type === 'twister') this.lastTwist = at; if (type === 'icejam') this.lastJam = at;
       if (type === 'dust') power = clamp(0.3 + this.parch * 0.5, 0.3, 0.95);
       // the hotter the afternoon, the more violent the storm
       if (['thunder', 'hail', 'squall'].includes(type)) power += clamp((this.airTemp(at) - 22) * 0.02, 0, 0.14);
@@ -408,7 +409,7 @@ export class Weather {
     return out.sort((a, b) => a.eta - b.eta);
   }
 
-  save() { return { seed: this.seed, clim: this.clim, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge, parch: this.parch, dryness: this.dryness, lastTwist: this.lastTwist }; }
+  save() { return { seed: this.seed, clim: this.clim, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge, lastJam: this.lastJam, parch: this.parch, dryness: this.dryness, lastTwist: this.lastTwist }; }
   static load(d) { const w = new Weather(d.seed); w.rng.s = d.rs; delete d.rs; const old = d.parch === undefined; Object.assign(w, d);
     if (old) for (const s of w.systems) { if (s.type === 'twister') s.type = 'thunder'; if (s.type === 'dust' || s.type === 'dry') s.type = 'heat'; } // saves from before storms had causes
     for (const s of w.systems) if (s.t0 > 7 && !w.plausible(s.type, s.t0)) { s.type = w.instead(s.type, s.t0); s.front = 0; }

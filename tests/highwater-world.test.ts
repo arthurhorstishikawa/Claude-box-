@@ -66,4 +66,11 @@ describe('Highwater, the world beyond the valley', () => {
     const b = Realm.load(JSON.parse(JSON.stringify(r.save()))); expect(b.game.seed).toBe(seed); expect(b.globe.land(0, -3)).toMatchObject({ kind: r.globe.land(0, -3).kind, lat: 33 });
     expect(new Globe(5).lat(0)).toBe(45);
   });
+  it('weather follows latitude: no ice or frost in the tropics, jams only as a frozen river thaws', () => {
+    const over = (lat: number) => { const kinds = new Set<string>(), jams: number[] = []; let sum = 0, n = 0; for (let s = 1; s <= 4; s++) { const W = new Weather(codeSeed(s * 911, 0, lat, false)), ids = new Set(); for (let t = 1; t < 97; t += 0.06) { const w = W.update(t, 0.06, t * 80); sum += w.temp; n++; if (w.storm && !ids.has(w.storm.id)) { ids.add(w.storm.id); kinds.add(w.storm.type); if (w.storm.type === 'icejam') jams.push((w.storm.t0 + W.flip) % 24); } } } return { kinds, jams, mean: sum / n }; };
+    const hot = over(8), mild = over(45), south = over(-45);
+    for (const k of ['icejam', 'frost', 'snow', 'blizzard', 'icestorm']) expect(hot.kinds.has(k)).toBe(false);
+    expect(hot.mean).toBeGreaterThan(mild.mean + 8); expect(mild.jams.length).toBeGreaterThan(2); expect(south.jams.length).toBeGreaterThan(2);
+    for (const q of [...mild.jams, ...south.jams]) expect(q > 21 || q < 5.5).toBe(true);
+  }, 20000);
 });
