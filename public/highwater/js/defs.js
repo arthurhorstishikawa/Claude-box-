@@ -22,16 +22,21 @@ export const BUILD = {
   sky:      { name: 'Sky watch', w: 2, d: 2, cost: { wood: 26, stone: 10 }, work: 1, slots: 1, resist: 96, hail: 6, desc: 'A watcher sees storms sooner and more surely, and gathers lore.' },
   market:   { name: 'Market', w: 4, d: 3, cost: { wood: 34, cloth: 6 }, work: 1.1, slots: 1, resist: 70, hail: 2.5, desc: 'Lets you send caravans and trade with other villages.' },
   well:     { name: 'Well', w: 1, d: 1, cost: { stone: 16 }, work: 0.6, resist: 200, hail: 99, desc: 'Waters fields within 11 paces when the sky will not.' },
+  cistern:  { name: 'Cistern', w: 2, d: 2, cost: { wood: 10, stone: 24 }, work: 0.9, resist: 300, hail: 99, desc: 'Catches rain and keeps it. Waters fields and helps douse fires within 14 paces, even when wells run low.' },
+  cellar:   { name: 'Storm cellar', w: 2, d: 2, cost: { wood: 14, stone: 26 }, work: 1.1, resist: 500, hail: 99, refuge: 24, desc: 'Dug into the earth. 24 people wait out wind, hail and twisters unhurt. It fills in a flood, so dig it on high ground.' },
+  mill:     { name: 'Windmill', w: 3, d: 3, cost: { wood: 44, stone: 18, cloth: 6 }, work: 1.6, slots: 1, resist: 92, hail: 5, era: 1, desc: 'Grinds grain when the wind blows, so 30 people eat a third less. Wants open ground, and a miller to furl the sails in a storm.' },
   healer:   { name: 'Healer', w: 3, d: 3, cost: { wood: 30, stone: 12, cloth: 6 }, work: 1.2, slots: 1, resist: 88, hail: 5, era: 1, desc: 'Mends the hurt twice as fast and lifts spirits.' },
   bridge:   { name: 'Bridge', w: 1, d: 2, cost: { wood: 44, stone: 12 }, work: 2, resist: 140, hail: 9, near: 'river', desc: 'Crosses the river, opening the road east. A big flood can carry it off.' },
 };
-export const BUILD_ORDER = ['field', 'hut', 'tent', 'lumber', 'fisher', 'store', 'sky', 'quarry', 'weaver', 'market', 'well', 'healer', 'bridge', 'longhouse'];
+export const BUILD_ORDER = ['field', 'hut', 'tent', 'lumber', 'fisher', 'store', 'sky', 'quarry', 'weaver', 'market', 'well', 'cistern', 'cellar', 'mill', 'healer', 'bridge', 'longhouse'];
+/** Low stone things that wind, fire and scour leave alone. */
+export const LOW = ['field', 'well', 'cistern', 'cellar'];
 
 // Homes and workshops can be built upward for ever; each floor adds as much again.
 export const TALL = ['hut', 'longhouse', 'store', 'weaver', 'fisher', 'lumber', 'quarry'];
 export const rooms = (b, k) => (BUILD[b.kind][k] || 0) * (1 + (b.lv || 0));
 export const crew = b => (BUILD[b.kind].slots || 0) + (b.lv || 0);
-export const resist = b => BUILD[b.kind].resist + (b.brace ? 32 : 0) - Math.min(18, 3 * (b.lv || 0));
+export const resist = b => BUILD[b.kind].resist + (b.brace ? 32 : 0) - (b.kind === 'mill' && !b.furl ? 18 : 0) - Math.min(18, 3 * (b.lv || 0));
 export function floorCost(b) {
   const c = BUILD[b.kind].cost, k = 1 + 0.35 * (b.lv || 0), o = {};
   o.wood = Math.round((c.wood || 0) * 0.7 * k); o.stone = Math.round(((c.stone || 0) + 8) * 1.2 * k);

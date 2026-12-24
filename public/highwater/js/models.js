@@ -63,6 +63,20 @@ function frame(w, d, h, o, wall, wall2, B) {
   B.push([-0.31, o, z0 + d - 0.12, 0.62, 1.0, 0.06, C.dark]);
 }
 
+export const MILL_Y = 3.5;
+/** Four lattice sails around the shaft, in the mill's own space. Torn sails lose their cloth. */
+function sails(hp, B, y = MILL_Y, z = 1.36, furl = false) {
+  for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+    const box = (u, v, w, h, zz, dz, c) => { // u along the arm, v across it
+      const x0 = dx ? (dx > 0 ? u : -u - w) : dy > 0 ? -v - h : v, y0 = dy ? (dy > 0 ? u : -u - w) : dx > 0 ? v : -v - h; B.push([x0, y + y0, z + zz, dx ? w : h, dx ? h : w, dz, c]);
+    };
+    box(0.1, -0.05, 2.25, 0.1, 0, 0.1, C.log); for (let k = 0; k < 5; k++) { box(0.55 + k * 0.4, 0.05, 0.05, 0.46, 0.02, 0.05, C.log2); if (hash2(k + dx * 5, dy + 3, 4) < hp * 1.1) box(0.55 + k * 0.4, furl ? 0.05 : 0.07, 0.36, furl ? 0.1 : 0.42, 0.04, furl ? 0.12 : 0.03, k % 2 ? '#e8dfc6' : C.white); }
+  }
+  B.push([-0.16, y - 0.16, z - 0.04, 0.32, 0.32, 0.2, C.dark]);
+}
+/** The turning part on its own, centred on the shaft. */
+export function rotor(b) { const B = []; sails(b.roof ?? 1, B, 0, 0, b.furl); return mesh(B, b.id); }
+
 /** A stepped gable roof of thatch blocks; `hp` drops blocks so damage can be seen. */
 function gable(w, d, o, hp, c1, c2, B, seed, step = 0.24, over = 0.28) {
   const rows = Math.ceil((d / 2 + over) / 0.36), blocks = Math.ceil((w + over * 2) / 0.5), bw = (w + over * 2) / blocks;
@@ -231,6 +245,24 @@ export function building(b) {
     case 'well': {
       for (const [x, z, w, d] of [[-0.45, -0.45, 0.9, 0.18], [-0.45, 0.27, 0.9, 0.18], [-0.45, -0.3, 0.18, 0.6], [0.27, -0.3, 0.18, 0.6]]) B.push([x, 0, z, w, 0.5, d, C.stone]);
       B.push([-0.28, 0.1, -0.28, 0.56, 0.08, 0.56, '#2c5f70'], [-0.42, 0.5, -0.05, 0.1, 0.8, 0.1, C.log], [0.32, 0.5, -0.05, 0.1, 0.8, 0.1, C.log], [-0.55, 1.25, -0.4, 1.1, 0.12, 0.8, C.thatch2], [-0.42, 1.37, -0.22, 0.84, 0.12, 0.44, C.thatch]); break;
+    }
+    case 'cistern': {
+      for (const [x, z, w, d] of [[-0.95, -0.95, 1.9, 0.24], [-0.95, 0.71, 1.9, 0.24], [-0.95, -0.71, 0.24, 1.42], [0.71, -0.71, 0.24, 1.42]]) B.push([x, 0, z, w, 0.8, d, C.stone], [x - 0.04, 0.8, z - 0.04, w + 0.08, 0.12, d + 0.08, C.stone2]);
+      B.push([-0.72, 0.1, -0.72, 1.44, 0.1 + 0.52 * (b.water ?? 0.7), 1.44, '#2f7285']);
+      for (const x of [-0.9, 0.78]) B.push([x, 0.9, -0.86, 0.12, 1.0, 0.12, C.log]);
+      B.push([-1.0, 1.86, -0.98, 2, 0.1, 0.5, C.plank, { bottom: 1 }], [-1.0, 1.72, -0.5, 2, 0.1, 0.42, C.plank2, { bottom: 1 }], [0.45, 0.9, 0.62, 0.26, 0.26, 0.26, C.log2]); break; // a little roof that tips the rain in
+    }
+    case 'cellar': {
+      B.push([-0.98, 0, -0.98, 1.96, 0.34, 1.96, '#6f8a45'], [-0.82, 0.34, -0.9, 1.64, 0.3, 1.5, '#7c994c'], [-0.6, 0.64, -0.8, 1.2, 0.2, 1.1, '#86a453']);
+      for (const x of [-0.62, 0.44]) B.push([x, 0, 0.5, 0.18, 0.86, 0.5, C.stone]); B.push([-0.62, 0.8, 0.46, 1.24, 0.16, 0.56, C.stone2], [-0.44, 0, 0.74, 0.88, 0.8, 0.08, C.plank2], [-0.03, 0.02, 0.82, 0.05, 0.76, 0.03, C.dark], [-0.3, 0.4, 0.82, 0.14, 0.06, 0.05, C.rope], [0.16, 0.4, 0.82, 0.14, 0.06, 0.05, C.rope], [0.5, 0.84, -0.3, 0.16, 0.5, 0.16, C.stone2]); break;
+    }
+    case 'mill': {
+      const o = 0.1, n = 7, hh = 0.52; B.push([-1.3, -0.1, -1.3, 2.6, 0.3, 2.6, C.stone2]);
+      for (let k = 0; k < n; k++) { const w = 2.2 - k * 0.15; B.push([-w / 2, o + k * hh, -w / 2, w, hh, w, k < 2 ? (k ? C.stone : C.stone2) : k % 2 ? '#dccfb2' : '#cfc09f']); }
+      B.push([-0.31, o, 1.06, 0.62, 1.0, 0.08, C.dark], [0.42, o + 1.5, 0.84, 0.3, 0.34, 0.1, C.glow, { glow: 1 }], [-0.7, o + 2.6, 0.72, 0.28, 0.32, 0.06, C.glow, { glow: 1 }]);
+      const t = o + n * hh; for (let k = 0; k < 4; k++) if (hash2(k, s, 5) < hp * 1.2) B.push([-0.78 + k * 0.17, t + k * 0.22, -0.8 + k * 0.1, 1.56 - k * 0.34, 0.24, 1.6 - k * 0.2, k % 2 ? C.thatch2 : C.thatch]);
+      B.push([-0.1, MILL_Y - 0.1, 0.5, 0.2, 0.2, 0.85, C.log], [-1.1, 0.2, 1.0, 0.4, 0.42, 0.36, C.hide], [-1.15, 0.2, 0.6, 0.36, 0.36, 0.36, C.hide2]);
+      if (b.sails) sails(1, B); ropes(q, 1.5, 1.5, t, B); break;
     }
     case 'healer': {
       const o = stilts(q, B); B.push([-1.25, o - 0.12, -1.15, 2.5, 0.24, 2.3, C.stone]);

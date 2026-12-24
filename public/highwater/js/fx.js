@@ -9,12 +9,18 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const BASE = 46; // cloud base height
 
 const SKY_VS = 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
-const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uTime, uCover, uNight, uFlash, uGloom, uStorm; uniform float uDusty; uniform vec2 uOff, uStormDir; uniform sampler2D uNoise;
+const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uTime, uCover, uNight, uFlash, uGloom, uStorm; uniform float uDusty, uAur; uniform vec2 uOff, uStormDir; uniform sampler2D uNoise;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){ vec3 d = normalize(vD); float y = max(d.y, 0.0);
     vec3 c = mix(uHor, uZen, pow(smoothstep(0.0, 0.75, y), 0.65));
     float s = max(dot(d, uSun), 0.0); c += uSunCol * (pow(s, 900.0) * 6.0 * (1.0 - uGloom) + pow(s, 14.0) * 0.16 * (1.0 - uGloom)) * (1.0 - uNight * 0.55);
     if (uNight > 0.02) { vec2 q = d.xz / (0.35 + y) * 60.0; vec2 k = floor(q); float st = step(0.986, h(k)) * smoothstep(0.35, 0.0, length(fract(q) - 0.5)); c += st * uNight * (1.0 - uCover) * smoothstep(0.02, 0.3, y) * (0.6 + 0.4 * sin(uTime * 3.0 + h(k) * 50.0)); }
+    // northern lights: folded curtains low in the north, green at the hem and violet above
+    if (uAur > 0.01 && d.y > 0.0) { float az = atan(d.x, -d.z), north = smoothstep(2.0, 0.5, abs(az)); vec3 au = vec3(0.0);
+      for (int i = 0; i < 3; i++) { float fi = float(i), w = texture2D(uNoise, vec2(az * 0.09 + uTime * 0.003 + fi * 0.31, fi * 0.27 + uTime * 0.0016)).b, foot = 0.13 + fi * 0.10 + (w - 0.5) * 0.42 + 0.018 * sin(az * 17.0 + w * 14.0 + uTime * 0.25), up = y - foot;
+        float ray = 0.12 + 1.15 * smoothstep(0.3, 0.75, texture2D(uNoise, vec2(az * 1.9 + w * 0.9 + uTime * 0.006, fi * 0.4 + up * 0.03)).a), k = smoothstep(-0.012, 0.02, up) * exp(-max(up, 0.0) * (5.5 + fi * 1.5)) * ray;
+        au += mix(vec3(0.16, 1.0, 0.52), vec3(0.62, 0.28, 0.95), smoothstep(0.03, 0.34, up)) * k * (0.95 - fi * 0.22); }
+      c += au * uAur * north * 0.85; }
     // layered cloud deck
     vec2 p = d.xz / (0.16 + y) * 0.16; float a = texture2D(uNoise, p * 0.55 + uOff * 0.7).b, b = texture2D(uNoise, p * 1.7 + uOff * 1.3).a, e = texture2D(uNoise, p * 4.3 + uOff * 2.2).b;
     float n = a * 0.62 + b * 0.27 + e * 0.13; float cov = smoothstep(0.78 - uCover * 0.62, 0.95 - uCover * 0.45, n) * smoothstep(0.0, 0.09, d.y);
@@ -35,11 +41,11 @@ export class Fx {
   constructor(world) {
     this.w = world; this.U = world.U; this.grp = new THREE.Group(); world.scene.add(this.grp);
     this.flash = 0; this.bolts = []; this.queue = [];
-    this.makeSky(); this.makeClouds(); this.makePrecip(); this.makeParticles(); this.makeDebris(); this.makeShafts(); this.makeFunnel(); this.makeWall();
+    this.makeSky(); this.makeClouds(); this.makePrecip(); this.makeParticles(); this.makeDebris(); this.makeShafts(); this.makeFunnel(); this.makeWall(); this.makeBow();
   }
 
   makeSky() {
-    const u = this.sky = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: this.U.uSun, uSunCol: { value: new THREE.Color() }, uTime: this.U.uTime, uCover: this.U.uCover, uNight: this.U.uNight, uFlash: this.U.uFlash, uGloom: { value: 0 }, uStorm: { value: 0 }, uDusty: { value: 0 }, uOff: this.U.uCloudOff, uStormDir: { value: new THREE.Vector2(-1, 0) }, uNoise: this.U.uNoise };
+    const u = this.sky = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: this.U.uSun, uSunCol: { value: new THREE.Color() }, uTime: this.U.uTime, uCover: this.U.uCover, uNight: this.U.uNight, uFlash: this.U.uFlash, uGloom: { value: 0 }, uStorm: { value: 0 }, uDusty: { value: 0 }, uAur: { value: 0 }, uOff: this.U.uCloudOff, uStormDir: { value: new THREE.Vector2(-1, 0) }, uNoise: this.U.uNoise };
     const m = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({ uniforms: u, vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false }));
     m.frustumCulled = false; m.renderOrder = -10; this.grp.add(m);
   }
@@ -205,6 +211,24 @@ export class Fx {
     if (dist < 40) this.w.shake = Math.max(this.w.shake || 0, 0.35 * (1 - dist / 50));
     for (let k = 0; k < 16; k++) this.puff({ x: at.x, y: at.y + 0.6, z: at.z, vx: Math.random() * 7 - 3.5, vy: 2 + Math.random() * 6, vz: Math.random() * 7 - 3.5, g: -11, s: 0.1, c: '#ffd9a0', glow: 1, life: 0.7, wind: 0.2 });
   }
+  /** A rainbow stands opposite the sun at 42 degrees, with a faint second bow, colours reversed, at 51. */
+  makeBow() {
+    const n = 96, pos = [], uv = [], ix = []; for (let b = 0; b < 2; b++) for (let i = 0; i <= n; i++) for (let j = 0; j < 2; j++) { const o = [i / n * Math.PI * 2, (b ? 50 : 40.2) + j * (b ? 3.4 : 2.6)]; pos.push(o[0], o[1] * Math.PI / 180, 0); uv.push(b ? 1 - j : j, b); }
+    for (let b = 0; b < 2; b++) for (let i = 0; i < n; i++) { const a = (b * (n + 1) + i) * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
+    this.bu = { uX: { value: V() }, uY: { value: V() }, uZ: { value: V() }, uEye: { value: V() }, uR: { value: 90 }, uK: { value: 0 } };
+    this.bow = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.bu, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: 'uniform vec3 uX, uY, uZ, uEye; uniform float uR; varying vec2 vU; void main(){ vU = uv; float s = sin(position.y); vec3 d = uZ * cos(position.y) + (uX * cos(position.x) + uY * sin(position.x)) * s; gl_Position = projectionMatrix * viewMatrix * vec4(uEye + d * uR, 1.0); }',
+      fragmentShader: 'varying vec2 vU; uniform float uK; void main(){ float h = clamp((0.8 - vU.x) / 0.64, 0.0, 1.0) * 0.76; vec3 c = clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); float e = smoothstep(0.0, 0.25, vU.x) * smoothstep(1.0, 0.8, vU.x); gl_FragColor = vec4(c * e * uK * mix(0.2, 0.07, vU.y), 1.0); }' }));
+    this.bow.frustumCulled = false; this.bow.visible = false; this.bow.renderOrder = 6; this.grp.add(this.bow);
+  }
+  updateBow(dt) {
+    const S = this.g.sky || { bow: 0, lights: 0 }, u = this.bu, k = Math.min(1, dt * 0.8);
+    this.sky.uAur.value = lerp(this.sky.uAur.value, S.lights, k); u.uK.value = lerp(u.uK.value, S.bow, k); this.bow.visible = u.uK.value > 0.01; if (!this.bow.visible) return;
+    const z = u.uZ.value.copy(this.w.sunDir).multiplyScalar(-1), low = Math.max(-0.3, z.y); z.y = 0; z.normalize().multiplyScalar(Math.sqrt(1 - low * low)); z.y = low; // the sun in this sky never dips far, so keep the arch above the hills
+    u.uX.value.set(0, 1, 0).cross(z).normalize(); u.uY.value.copy(z).cross(u.uX.value).normalize(); u.uEye.value.copy(this.w.cam.position); u.uR.value = this.w.rig.dist + 75;
+  }
+
   /** A wall of dust rolling over the land: blocky billows, tallest in the middle, that break into haze on arrival. */
   makeWall() {
     const n = 1300, m = this.wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.8, depthWrite: true }), n); m.frustumCulled = false; m.visible = false; m.setColorAt(0, new THREE.Color()); this.grp.add(m);
@@ -289,7 +313,7 @@ export class Fx {
     this.gu.uSize.value = 0.03 + r.dist * 0.0012; this.wind.visible = this.leaves.visible = ease(this.gu.uDens, smooth(26, 95, W.gust));
     this.gu.uLeafC.value.set(g.t % 24 > 12 && g.t % 24 < 18 ? '#c47a2e' : now.temp < 1 ? '#dfe8f0' : '#7f8a3a');
     this.updateParticles(dt, gdt, dx * W.gust * 0.12, dz * W.gust * 0.12, li);
-    this.updateDebris(gdt); this.updateFunnel(gdt, time); this.updateWall(time);
+    this.updateDebris(gdt); this.updateFunnel(gdt, time); this.updateWall(time); this.updateBow(dt);
     if (now.dust > 0.15) for (let k = 0; k < 2; k++) { const a = Math.random() * 60 - 30, d = Math.random() * 50 - 40, x = r.x + dx * d - dz * a, z = r.z + dz * d + dx * a; this.puff({ x, y: g.ground(x, z) + Math.random() * 5, z, vx: dx * W.gust * 0.15, vz: dz * W.gust * 0.15, vy: 0.4, s: 0.5, grow: 1.1, c: k ? '#c49a62' : '#a87c48', life: 1.8, wind: 1 }); }
   }
 

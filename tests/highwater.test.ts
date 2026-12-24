@@ -224,4 +224,35 @@ describe('Highwater village', () => {
     g.checkGoals(); expect(g.era).toBeGreaterThan(5);
     for (let i = 0; i < 400; i++) expect(typeof g.goalAt(i).text).toBe('string');
   });
+  it('a windmill grinds only when it blows, and furls for a storm if it has a miller', () => {
+    const g = new Game(4), h = g.terrain.home; g.res = { food: 900, wood: 900, stone: 900, cloth: 90 };
+    const m = g.place('mill', h.x + 1, h.z + 5, 0, true); m.prog = 1; for (const p of g.people) p.job = 0; g.assignJobs(); expect(g.assigned(m)).toBe(1);
+    for (const t of g.trees) t.alive = false;
+    const run = (wind: number, food = 80) => { g.t = Math.floor(g.t) + 0.4; g.weather.demo = { wind, rain: 0, snow: 0, hail: 0, temp: 16, cloud: 0.3, bolt: 0 }; for (let i = 0; i < 250; i++) g.update(0.1); g.res.food = food; const a = g.res.food; g.known.smoke = true; const saved = m.power; return { saved, a }; };
+    expect(run(24).saved).toBeGreaterThan(0.4); expect(run(4).saved).toBeLessThan(0.1);
+    run(80); expect(m.furl).toBe(true); expect(m.power).toBeLessThan(0.05);
+    expect(m.roof).toBeGreaterThan(0.95);
+  });
+  it('a cistern fills in rain, then waters a dry field when the wells run low', () => {
+    const g = new Game(6), h = g.terrain.home, c = g.place('cistern', h.x + 3, h.z + 4, 0, true), f = g.place('field', h.x + 6, h.z + 4, 0, true); c.prog = f.prog = 1; g.known.seed = true;
+    g.weather.demo = { rain: 0.6, temp: 14, wind: 10, bolt: 0, hail: 0 }; for (let i = 0; i < 400; i++) g.minds(0.002);
+    g.weather.now = { ...g.weather.now, rain: 0.6 }; for (let i = 0; i < 400; i++) g.minds(0.002); expect(c.water).toBeGreaterThan(0.6);
+    g.weather.now = { ...g.weather.now, rain: 0, snow: 0, temp: 30, wind: 10 }; g.weather.cells = []; g.snow = 0; f.soil = 0.1;
+    const at = (f.z + 1) * 128 + f.x + 1; g.water.soil[at] = 0.1; const was = c.water; for (let i = 0; i < 200; i++) g.minds(0.002); expect(g.water.soil[at]).toBeGreaterThan(0.3); expect(c.water).toBeLessThan(was);
+    g.weather.dryness = 0.2; const full = g.wells; g.weather.dryness = 1.25; expect(g.wells).toBeLessThan(full * 0.3);
+  });
+  it('a storm cellar takes people in when the bell rings, stands any wind, and is useless when flooded', () => {
+    const g = new Game(7), h = g.terrain.home, c = g.place('cellar', h.x + 2, h.z + 4, 0, true); c.prog = 1; g.bell = true;
+    const p = g.people[0]; expect(g.think(p).target).toBe(c.id);
+    g.weather.gust = 240; for (let i = 0; i < 50; i++) g.weatherDamage(0.01); expect(c.hp).toBe(1);
+    g.water.h[c.z * 128 + c.x] = 0.4; expect(g.think(p).target).not.toBe(c.id);
+  });
+  it('rainbows follow rain under a low sun, northern lights keep to clear dark nights, and old villages still load', () => {
+    const g = new Game(8), sky = (t: number, o: object) => { g.t = t; g.weather.now = { ...g.weather.now, rain: 0, snow: 0, temp: 12, cloud: 0.3, wind: 10, hail: 0, bolt: 0, dust: 0, ...o }; g.lookUp(0.001); return g.sky; };
+    sky(8.34, { rain: 0.6, cloud: 0.9 }); expect(sky(8.36, {}).bow).toBeGreaterThan(0.4);          // a morning shower clears
+    sky(9.5, { rain: 0.6, cloud: 0.9 }); expect(sky(9.53, {}).bow).toBe(0);                          // high noon: the sun is too high
+    let lit = 0; for (let n = 0; n < 48; n++) { const l = sky(n + 0.02, {}).lights; if (l > 0.4) { lit++; expect(n % 24 > 13 || n % 24 < 5).toBe(true); } expect(sky(n + 0.5, {}).lights).toBe(0); expect(sky(n + 0.02, { cloud: 0.9 }).lights).toBe(0); }
+    expect(lit).toBeGreaterThan(3); expect(lit).toBeLessThan(16);
+    const d = JSON.parse(JSON.stringify(g.save())); delete d.book; const o = Game.load(d); for (let i = 0; i < 40; i++) o.update(0.1); expect(Number.isFinite(o.res.food)).toBe(true);
+  });
 });

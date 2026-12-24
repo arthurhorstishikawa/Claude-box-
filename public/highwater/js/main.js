@@ -75,6 +75,8 @@ class App {
 
   setSpeed(v) { this.speed = v; document.querySelectorAll('#speed button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v)); }
   ring() { if (!this.playing || this.game.over) return; this.game.ring(); this.game.autoRang = false; if (!this.game.bell) this.sound.play('good'); }
+  /** Turn the view to a rainbow, opposite the sun, or to the northern lights. */
+  lookSky(k) { const r = this.world.rig, s = this.world.sunDir, h = this.game.terrain.home; let a = k === 'bow' ? Math.atan2(s.x, s.z) + (window.innerWidth < window.innerHeight ? 0.44 : 0) : 0; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.13; r.tdist = 40; r.tlift = 22; r.tx = h.x; r.tz = h.z; }
   goTo(x, z) { const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.5); r.tx = x; r.tz = z; r.tdist = Math.min(r.tdist, 30); }
   /** Turn the eye to the coming storm. */
   look(s) { const r = this.world.rig, g = this.game, h = g.terrain.home; const T = g.weather.twister; if (T) { r.tyaw = Math.atan2(h.x - T.x, h.z - T.z); r.tpitch = 0.24; r.tdist = 46; r.tlift = 14; r.tx = h.x; r.tz = h.z; return; } if (s) { let a = Math.PI / 2 - s.dir; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.2; r.tdist = 44; r.tlift = 19; r.tx = h.x; r.tz = h.z; } else { r.tx = g.terrain.riverX(h.z) - 6; r.tz = h.z; r.tpitch = 0.45; r.tdist = 38; r.tlift = 0; } }

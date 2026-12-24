@@ -1,5 +1,5 @@
 // Heads-up display, sheets and cards. Phone first, thumbs first.
-import { BUILD, BUILD_ORDER, FOLK, LORE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, resist, rooms } from './defs.js';
+import { BUILD, BUILD_ORDER, LOW, FOLK, LORE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, resist, rooms } from './defs.js';
 import { BELL, BIG, HORIZON, SEASON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf } from './weather.js';
 import { N, idx } from './terrain.js';
 import { RECORDS, dateOf, mean, outlook, tags, versus, whole } from './almanac.js';
@@ -126,7 +126,7 @@ export class UI {
   bell() { const b = $('#bell'), on = this.g.bell; b.setAttribute('aria-pressed', on); b.innerHTML = icon('bell') + (on ? 'All clear' : 'Shelter'); }
 
   toast(text, tone = 'info', at) {
-    const b = document.createElement('button'); b.className = tone; b.textContent = text; b.onclick = () => { if (at) this.app.goTo(at.x, at.z); b.remove(); };
+    const b = document.createElement('button'); b.className = tone; b.textContent = text; b.onclick = () => { if (at?.sky) this.app.lookSky(at.sky); else if (at) this.app.goTo(at.x, at.z); b.remove(); };
     const box = $('#toasts'); box.prepend(b); while (box.children.length > 4) box.lastChild.remove(); setTimeout(() => b.remove(), tone === 'bad' ? 8000 : 5500);
   }
   card(html) { const c = $('#card'); c.innerHTML = html; c.hidden = false; clearTimeout(this.cardT); }
@@ -218,6 +218,7 @@ export class UI {
     } else out.push(`Each day is written down. After ${2 - whole(b).length === 1 ? 'one more full year' : 'two full years'}, the book can guess at the season to come.`);
     return out.map(q => `<p>${q}</p>`).join('');
   }
+  sights() { const s = this.g.book.sights || {}, n = (k, a, b) => s[k] ? `${s[k]} ${s[k] > 1 ? b : a}` : '', t = [n('bow', 'rainbow', 'rainbows'), n('lights', 'night of northern lights', 'nights of northern lights')].filter(Boolean).join(' and '); return t ? `<p>Also seen: ${t}.</p>` : ''; }
   riverAt(q) { const s = this.stage(q); return s >= 0 ? `${(s * 2).toFixed(1)} m over` : `${(-s * 2).toFixed(1)} m below`; }
   vBook() {
     const g = this.g, b = g.book, ys = b.years.slice(-40).reverse();
@@ -226,7 +227,7 @@ export class UI {
     return ['Weather book', `
       <div class="panel">${this.bookLines()}</div>
       <div class="panel"><h3>The last ${Math.max(1, b.days.length)} days</h3><p id="dayread" aria-live="polite"></p><canvas id="days" role="img" aria-label="Daily high and low temperature, with rain below"></canvas><div class="key"><span><i style="background:#f0c457"></i>low to high, °C</span><span><i style="background:#8fd3e8"></i>rain, mm</span></div></div>
-      <div class="panel"><h3>Records</h3>${recs || '<p>None yet. The first days are still being written.</p>'}</div>
+      <div class="panel"><h3>Records</h3>${recs ? recs + this.sights() : '<p>None yet. The first days are still being written.</p>'}</div>
       <div class="panel"><h3>Year by year</h3>${ys.length ? `<table class="years"><thead><tr><th>Year</th><th>Summer</th><th>High</th><th>Low</th><th>Rain</th><th>Gust</th></tr></thead><tbody>${ys.map(row).join('')}</tbody></table><p>Summer is the average. Rain in mm, gusts in km/h.</p>` : '<p>The first year has only begun.</p>'}</div>
       <div class="row"><button class="btn" data-act="sky">Back to the sky</button></div>`];
   }
@@ -249,17 +250,21 @@ export class UI {
   vBuilding() {
     const g = this.g, b = this.data, d = BUILD[b.kind]; if (!g.buildings.includes(b)) { setTimeout(() => this.close()); return ['', '']; }
     const rows = []; const c = g.center(b);
-    if (b.prog < 1) rows.push(`<p>Being built.</p>${meter(b.prog, '#f0c457')}`); else if (b.kind !== 'field') rows.push(`${(b.kind === 'bridge' ? [['Piles', b.base]] : b.kind === 'well' ? [] : [['Roof', b.roof], ['Walls', b.wall], ['Footings', b.base]]).map(([k, v]) => `<div class="line"><span>${k}</span><b>${v < 0.1 && k === 'Roof' ? 'Gone' : Math.round(v * 100) + '%'}</b></div>${meter(v, v < 0.5 ? '#ff5b3d' : '')}`).join('')}${b.hp < 0.92 && b.kind !== 'well' ? `<p>${b.roof < 0.1 ? 'Open to the sky: wind now works on the walls.' : b.base < 0.5 ? 'The river has undercut it and it leans.' : 'Free hands will mend it, using wood.'}</p>` : ''}`);
+    if (b.prog < 1) rows.push(`<p>Being built.</p>${meter(b.prog, '#f0c457')}`); else if (b.kind !== 'field') rows.push(`${(b.kind === 'bridge' ? [['Piles', b.base]] : LOW.includes(b.kind) ? [] : [['Roof', b.roof], ['Walls', b.wall], ['Footings', b.base]]).map(([k, v]) => `<div class="line"><span>${k}</span><b>${v < 0.1 && k === 'Roof' ? 'Gone' : Math.round(v * 100) + '%'}</b></div>${meter(v, v < 0.5 ? '#ff5b3d' : '')}`).join('')}${b.hp < 0.92 && b.kind !== 'well' ? `<p>${b.roof < 0.1 ? 'Open to the sky: wind now works on the walls.' : b.base < 0.5 ? 'The river has undercut it and it leans.' : 'Free hands will mend it, using wood.'}</p>` : ''}`);
     if (b.kind === 'field' && b.prog >= 1) rows.push(`<div class="line"><span>Growth</span><b>${Math.round(b.grow * 100)}%</b></div>${meter(b.grow, '#f0c457')}<div class="line"><span>Crop health</span><b>${Math.round(b.health * 100)}%</b></div>${meter(b.health)}<p>${b.wet > 0.1 ? 'Standing water is drowning the roots.' : b.soil < 0.12 ? 'The soil is parched.' : b.soil > 0.9 ? 'The soil is soaked.' : 'The soil is good and damp.'} ${b.fert > 1.1 ? 'River mud has made it rich.' : b.fert > 0.85 ? 'Rich ground.' : 'Thin ground.'}</p>`);
     if (b.kind === 'lumber' && b.idle) rows.push('<p><b>No grown trees within reach.</b></p>'); if (b.kind === 'fisher' && b.eff !== undefined) rows.push(`<p>${b.eff < 0.4 ? 'Little to catch in this weather.' : 'The fishing is good.'}</p>`);
+    if (b.kind === 'well' && b.prog >= 1) rows.push(`<p>${g.wells > 0.9 ? 'The water stands high.' : g.wells > 0.45 ? 'The water is sinking in the drought.' : 'Nearly dry. Only rain or a cistern will help.'}</p>`);
+    if (b.kind === 'cistern' && b.prog >= 1) rows.push(`<div class="line"><span>Water</span><b>${Math.round((b.water || 0) * 100)}%</b></div>${meter(b.water || 0, '#8fd3e8')}<p>${(b.water || 0) < 0.02 ? 'Empty. It fills when it rains.' : 'It waters dry fields and feeds the bucket line within 14 paces.'}</p>`);
+    if (b.kind === 'cellar' && b.prog >= 1) rows.push(`<p>${g.cellarWet(b) ? '<b>Flooded. Nobody can shelter here.</b>' : `Room for <b>${d.refuge}</b> when the bell rings. No wind can touch it.`}</p>`);
+    if (b.kind === 'mill' && b.prog >= 1) rows.push(`<div class="line"><span>Wind on the sails</span><b>${Math.round(g.millWind(b))} km/h</b></div>${meter(b.power || 0, '#f0c457')}<p>${b.roof < 0.3 ? 'The sails are torn.' : b.furl ? 'Sails furled for the storm.' : !g.assigned(b) ? 'No miller. The sails will be left to tear in a storm.' : (b.power || 0) < 0.08 ? 'Hardly turning. It wants wind.' : `Bread for <b>${Math.round(30 * b.power)}</b> people, who eat a third less grain.`}</p>`);
     if (b.kind === 'hearth') rows.push('<p>Folk with nowhere drier to go shelter here. The bell calls everyone in.</p>');
-    if (d.resist < 200 && b.kind !== 'bridge') rows.push(`<p>Stands wind to <b>${resist(b)} km/h</b>${d.hail < 9 ? `, hail to <b>${d.hail} cm</b>` : ''}. Trees upwind here cut the wind by <b>${Math.round(g.shelterAt(c.x, c.z) * 100)}%</b>.</p>`);
+    if (d.resist < 200 && b.kind !== 'bridge') rows.push(`<p>Stands wind to <b>${resist(b)} km/h</b>${b.kind === 'mill' && !b.furl ? `, or <b>${resist({ ...b, furl: true })}</b> with sails furled` : ''}${d.hail < 9 ? `, hail to <b>${d.hail} cm</b>` : ''}. Trees upwind here cut the wind by <b>${Math.round(g.shelterAt(c.x, c.z) * 100)}%</b>.</p>`);
     const r = g.floodRisk(b); if (r !== null && b.kind !== 'bridge') rows.push(`<p>${b.stilts ? 'Raised above most floods.' : r > 0.9 ? 'Floods here in most wet years.' : r > 0.6 ? 'A big flood would reach it.' : r > 0.3 ? 'Only a great flood would reach it.' : 'High and dry.'}</p>`);
     const crew = d.slots && b.prog >= 1 ? `<div class="panel line"><span>Crew (${g.assigned(b)} at it)</span><div class="step"><button data-act="less" aria-label="Fewer">−</button><b>${b.want}/${crewOf(b)}</b><button data-act="more" aria-label="More">+</button></div></div>` : '';
     const up = []; const U = (k, n, can) => up.push(`<button class="btn" data-act="up" data-k="${k}" ${can ? '' : 'disabled'}>${n}</button>`);
     if (g.canRise(b)) { const c = floorCost(b), gain = d.house ? `room for ${d.house} more` : d.cap ? `holds ${d.cap} more` : 'one more worker'; U('floor', `${b.kind === 'quarry' ? 'Dig another terrace' : 'Add a floor'}, ${gain}${cost(c, g.res)}`, g.afford(c)); }
     if (d.house && b.prog >= 1) rows.push(`<p>Room for <b>${rooms(b, 'house')}</b>${b.lv ? ` on ${b.lv + 1} floors` : ''}.</p>`);
-    if (b.prog >= 1) { if (g.known.stilts && !b.stilts && !['field', 'well', 'bridge', 'hearth', 'market', 'quarry', 'sky'].includes(b.kind)) U('stilts', 'Raise on stilts, 14 wood', g.res.wood >= 14); if (g.era >= 1 && !b.foot && !['field', 'well', 'bridge', 'hearth', 'market', 'quarry', 'sky', 'tent'].includes(b.kind)) U('foot', 'Stone footings against scour, 12 stone', g.res.stone >= 12); if (g.known.brace && !b.brace && !['field', 'well', 'bridge', 'hearth', 'market', 'quarry'].includes(b.kind)) U('brace', 'Rope the roof, 8 wood 2 stone', g.res.wood >= 8 && g.res.stone >= 2); if (g.known.mats && b.kind === 'field' && !b.mats) U('mats', 'Hail mats, 4 cloth', g.res.cloth >= 4); }
+    if (b.prog >= 1) { if (g.known.stilts && !b.stilts && !['field', 'well', 'cistern', 'cellar', 'mill', 'bridge', 'hearth', 'market', 'quarry', 'sky'].includes(b.kind)) U('stilts', 'Raise on stilts, 14 wood', g.res.wood >= 14); if (g.era >= 1 && !b.foot && !['field', 'well', 'cistern', 'cellar', 'bridge', 'hearth', 'market', 'quarry', 'sky', 'tent'].includes(b.kind)) U('foot', 'Stone footings against scour, 12 stone', g.res.stone >= 12); if (g.known.brace && !b.brace && !['field', 'well', 'cistern', 'cellar', 'bridge', 'hearth', 'market', 'quarry'].includes(b.kind)) U('brace', 'Rope the roof, 8 wood 2 stone', g.res.wood >= 8 && g.res.stone >= 2); if (g.known.mats && b.kind === 'field' && !b.mats) U('mats', 'Hail mats, 4 cloth', g.res.cloth >= 4); }
     return [d.name, `<div class="panel">${rows.join('')}</div>${crew}${up.length ? `<div class="panel">${up.join('')}</div>` : ''}${b.kind === 'hearth' ? '' : `<div class="row"><button class="btn" data-act="raze">${this.sure === b.id ? 'Tap again to take it down' : 'Take down'}</button></div>`}`];
   }
 

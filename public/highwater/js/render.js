@@ -2,7 +2,7 @@
 import { N, KIND, idx } from './terrain.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
-import { building, trees as treeGeo, part, mesh } from './models.js';
+import { MILL_Y, rotor, building, trees as treeGeo, part, mesh } from './models.js';
 import { BUILD } from './defs.js';
 const THREE = window.THREE;
 
@@ -215,7 +215,7 @@ export class World {
     this.updateData(true); game.treesDirty = true;
     game.on((t, d) => {
       if (t === 'built' || t === 'changed' || t === 'damaged') this.syncBuilding(d.b);
-      if (t === 'removed') { const m = this.bmesh.get(d.b.id); if (m) { this.root.remove(m); m.geometry.dispose(); this.bmesh.delete(d.b.id); } this.shadowDirty = true; this.grassDirty = true; }
+      if (t === 'removed') { const m = this.bmesh.get(d.b.id); if (m) { this.root.remove(m); m.geometry.dispose(); m.children[0]?.geometry.dispose(); this.bmesh.delete(d.b.id); } this.shadowDirty = true; this.grassDirty = true; }
       if (t === 'built') { this.grassDirty = true; }
       if (t === 'learned') for (const c of this.chunks) this.shadowDirty = true;
     });
@@ -385,7 +385,11 @@ export class World {
     m.geometry = building(b); m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2); m.rotation.y = b.rot % 2 && b.kind !== 'bridge' ? Math.PI / 2 : 0;
     // undermined footings: the whole frame leans and sinks at one corner
     const lean = b.kind === 'field' || b.kind === 'bridge' ? 0 : (1 - (b.base ?? 1)) * 0.2; m.rotation.z = lean * (b.id % 2 ? 1 : -1); m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1); m.position.y = b.y - lean * 1.6;
-    m.userData.step = Math.floor(b.prog * 6); this.shadowDirty = true;
+    if (b.kind === 'mill' && b.prog >= 1) {
+      let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; q.position.set(0, MILL_Y, 1.36); m.add(q); } else q.geometry.dispose();
+      q.geometry = rotor(b); m.userData.furl = !!b.furl;
+    }
+    m.userData.step = Math.floor(b.prog * 6); m.userData.water = Math.round((b.water || 0) * 6); this.shadowDirty = true;
   }
 
   buildTrees() {
@@ -568,7 +572,7 @@ export class World {
   ghost(kind, f, rot, ok) {
     if (this.gh) { this.root.remove(this.gh); this.gh.children[0].geometry.dispose(); this.gh = null; }
     if (!kind) return;
-    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, w: f.w, d: f.d, rot, prog: 1, hp: 1, id: 3, health: 1 }), ok ? this.ghostOk : this.ghostNo);
+    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, w: f.w, d: f.d, rot, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
     m.rotation.y = rot % 2 && kind !== 'bridge' ? Math.PI / 2 : 0; G.add(m);
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(f.w, f.d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: ok ? '#bff7dc' : '#ff5a3c', transparent: true, opacity: 0.4, depthWrite: false })); pad.position.y = 0.06; G.add(pad);
     let y = f.y; if (y === undefined) { y = -99; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) y = Math.max(y, this.g.ground(x, z)); }
@@ -583,7 +587,7 @@ export class World {
     r.setPixelRatio(1); r.setSize(S, S, false); r.setClearColor(0, 0);
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     for (const k of kinds) {
-      const d = BUILD[k], g = building({ kind: k, w: k === 'bridge' ? 9 : d.w, d: d.d, rot: 0, prog: 1, hp: 1, id: 3, health: 1 }), m = new THREE.Mesh(g, mat); s.add(m);
+      const d = BUILD[k], g = building({ kind: k, w: k === 'bridge' ? 9 : d.w, d: d.d, rot: 0, prog: 1, hp: 1, id: 3, health: 1, sails: true }), m = new THREE.Mesh(g, mat); s.add(m);
       g.computeBoundingSphere(); const b = g.boundingSphere, q = b.radius * (k === 'bridge' ? 2.7 : 3.7); c.position.set(b.center.x + q * 0.58, b.center.y + q * 0.52, b.center.z + q * 0.72); c.lookAt(b.center);
       r.toneMappingExposure = 1; r.render(s, c); out[k] = r.domElement.toDataURL('image/png'); s.remove(m); g.dispose();
     }
@@ -607,6 +611,12 @@ export class World {
     if (this.frame % 8 === 0) this.updateData();
     if (this.frame % 15 === 0) this.updateCrops();
     if (this.frame % 10 === 0) for (const b of g.buildings) if (b.prog < 1) { const m = this.bmesh.get(b.id); if (m && m.userData.step !== Math.floor(b.prog * 6)) this.syncBuilding(b); }
+    for (const b of g.buildings) {
+      if (b.kind !== 'mill' && b.kind !== 'cistern') continue; const m = this.bmesh.get(b.id); if (!m || b.prog < 1) continue;
+      if (b.kind === 'cistern') { if (m.userData.water !== Math.round((b.water || 0) * 6)) this.syncBuilding(b); continue; }
+      if (m.userData.furl !== !!b.furl) this.syncBuilding(b); const q = m.children[0]; if (!q) continue;
+      m.userData.spin = lerp(m.userData.spin || 0, b.furl || b.roof < 0.12 ? 0 : clamp(g.millWind(b) / 26, 0, 4), Math.min(1, gdt * 0.8)); q.rotation.z -= m.userData.spin * gdt * 1.6;
+    }
     this.updatePeople(g.real);
     this.updateLight(dt); this.updateCamera(dt);
     this.U.uTime.value = time;

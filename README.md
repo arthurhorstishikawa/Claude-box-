@@ -144,6 +144,9 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **The weather book** (`js/almanac.js`) records daily highs, lows, rain and gusts, keeps all-time
   records and compares years. After two full years it guesses at the next summer or winter.
 - **Buildings** have a roof, walls and footings that fail separately.
+  Windmills run on the wind, cisterns save rain for drought and fire, and storm cellars shelter
+  people from anything but a flood.
+- **The sky** shows rainbows opposite a low sun after rain, and northern lights on clear dark nights.
 
 Tests: `npx vitest run tests/highwater.test.ts`.
 
