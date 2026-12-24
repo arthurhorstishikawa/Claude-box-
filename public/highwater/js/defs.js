@@ -44,6 +44,12 @@ export const BUILD = {
   smithy:   { name: 'Smithy', w: 3, d: 2, cost: { wood: 26, brick: 14, stone: 8 }, work: 1.4, slots: 1, resist: 108, hail: 7, fire: 0.6, era: 1, desc: 'Keeps tools sharp with a little iron, so all work goes 20% faster. Forges iron straps for roofs.' },
   rod:      { name: 'Lightning rod', w: 1, d: 1, cost: { wood: 8, iron: 5 }, work: 0.5, resist: 300, hail: 99, fire: 0, desc: 'Draws lightning within 18 paces safely into the ground.' },
   glass:    { name: 'Glasshouse', w: 4, d: 3, cost: { wood: 20, brick: 24, iron: 10 }, work: 2, slots: 1, resist: 84, hail: 1.3, era: 2, desc: 'Greens all year, even in snow, as long as there is sun. Hail is its ruin.' },
+  guard:    { name: 'Guard hall', w: 4, d: 3, cost: { wood: 38, stone: 14 }, work: 1.5, slots: 4, resist: 100, hail: 6, era: 1, desc: 'Four guards drill here and meet raiders spear to spear. A drilled guard is worth nearly two.' },
+  tower:    { name: 'Watchtower', w: 2, d: 2, cost: { wood: 22, stone: 18 }, work: 1.2, slots: 1, resist: 96, hail: 7, era: 1, desc: 'An archer who sees raiders most of a day off and shoots 15 paces. Wind, rain and fog spoil the aim.' },
+  wall:     { name: 'Palisade', w: 4, d: 1, cost: { wood: 12 }, work: 0.5, resist: 118, hail: 99, tough: 1, era: 1, desc: 'Raiders must hack through it or go round. Your own folk use the gates. A great gale can flatten it.' },
+  rampart:  { name: 'Stone wall', w: 4, d: 1, cost: { stone: 26 }, work: 1.1, resist: 420, hail: 99, tough: 3.5, fire: 0, rot: 0.3, era: 2, desc: 'Stands three times longer against axes, and wind and fire do nothing to it.' },
+  ballista: { name: 'Great bow', w: 2, d: 2, cost: { wood: 34, iron: 8, cloth: 4 }, work: 1.6, slots: 1, resist: 130, hail: 8, era: 2, desc: 'One bolt fells a raider at 26 paces. Wet strings and high wind silence it.' },
+  armoury:  { name: 'Armoury', w: 3, d: 3, cost: { wood: 24, brick: 20, stone: 10 }, work: 1.6, slots: 1, resist: 112, hail: 8, fire: 0.6, era: 2, desc: 'Turns 2 iron and 1 wood into helm, shield and spear for one guard, who then fights half as hard again.' },
   bridge:   { name: 'Bridge', w: 1, d: 2, cost: { wood: 44, stone: 12 }, work: 2, resist: 140, hail: 9, near: 'river', desc: 'Crosses the river, opening the road east. A big flood can carry it off.' },
 };
 export const GROUPS = {
@@ -52,6 +58,7 @@ export const GROUPS = {
   Work: ['lumber', 'sawmill', 'quarry', 'weaver', 'claypit', 'kiln', 'mine', 'furnace', 'smithy'],
   Weather: ['sky', 'well', 'cistern', 'cellar', 'rod'],
   Folk: ['market', 'healer', 'bridge'],
+  Guard: ['guard', 'tower', 'wall', 'rampart', 'ballista', 'armoury'],
 };
 export const BUILD_ORDER = Object.values(GROUPS).flat();
 /** What the fires turn into what, per piece made, and how many a full crew makes in a day. */
@@ -60,10 +67,12 @@ export const RECIPE = {
   furnace: { from: { ore: 2, wood: 2 }, to: 'iron', rate: 4.5 },
 };
 /** Low stone things that wind, fire and scour leave alone. */
+/** Built in runs. They stop raiders, not your own people. */
+export const WALLS = ['wall', 'rampart'];
 export const LOW = ['field', 'well', 'cistern', 'cellar', 'claypit'];
 
 // Homes and workshops can be built upward for ever; each floor adds as much again.
-export const TALL = ['hut', 'pile', 'round', 'longhouse', 'brickhouse', 'town', 'court', 'store', 'granary', 'weaver', 'fisher', 'lumber', 'quarry', 'claypit', 'kiln', 'mine', 'furnace', 'smithy'];
+export const TALL = ['hut', 'pile', 'round', 'longhouse', 'brickhouse', 'town', 'court', 'store', 'granary', 'weaver', 'fisher', 'lumber', 'quarry', 'claypit', 'kiln', 'mine', 'furnace', 'smithy', 'guard', 'tower', 'armoury'];
 /** Worked downward or outward, so a floor more changes nothing about the wind. */
 export const DEEP = ['quarry', 'claypit', 'mine', 'kiln', 'furnace'];
 export const rooms = (b, k) => (BUILD[b.kind][k] || 0) * (1 + (b.lv || 0));

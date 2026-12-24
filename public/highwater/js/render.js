@@ -461,6 +461,9 @@ export class World {
       leg: mk(part([[-0.065, -0.3, -0.07, 0.13, 0.3, 0.14, '#ffffff']])),
       arm: mk(part([[-0.05, -0.32, -0.06, 0.1, 0.36, 0.12, '#ffffff']])),
       tool: mk(part([[-0.025, -0.75, -0.02, 0.05, 0.75, 0.05, '#8d6240'], [-0.03, -0.82, -0.16, 0.07, 0.12, 0.34, '#9aa0a3']])),
+      spear: mk(part([[-0.025, -0.55, -0.025, 0.05, 1.55, 0.05, '#8d6240'], [-0.05, 1.0, -0.03, 0.1, 0.24, 0.06, '#c4ccd0']])),
+      helm: mk(part([[-0.17, 0.88, -0.17, 0.34, 0.16, 0.34, '#ffffff'], [-0.04, 1.02, -0.18, 0.08, 0.08, 0.36, '#ffffff']])),
+      shield: mk(part([[-0.05, -0.24, -0.2, 0.07, 0.48, 0.4, '#ffffff'], [-0.09, -0.07, -0.07, 0.06, 0.14, 0.14, '#9aa0a3']])),
       hand: mk(part([[-0.2, 0.05, -0.2, 0.4, 0.34, 0.4, '#a87d4f']])),
     };
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.6, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.8, depthWrite: false })); this.ring.visible = false; this.root.add(this.ring);
@@ -472,26 +475,32 @@ export class World {
     this.root.remove(m); m.dispose(); this.root.add(b); return b;
   }
   updatePeople(time) {
-    for (const k in this.pp) this.pp[k] = this.roomFor(this.pp[k], this.g.people.length * (k === 'leg' || k === 'arm' ? 2 : 1));
+    const units = this.g.raid?.units || [], all = units.length ? [...this.g.people, ...units] : this.g.people, guard = new Set(); for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id); let arm = Math.floor(this.g.arms || 0), sp = 0, hm = 0, sh = 0;
+    for (const k in this.pp) this.pp[k] = this.roomFor(this.pp[k], all.length * (k === 'leg' || k === 'arm' ? 2 : 1));
     const p = this.pp, O = new THREE.Object3D(), L = new THREE.Object3D(), M = new THREE.Matrix4(), c = new THREE.Color(), g = this.g; let n = 0, tool = 0, pack = 0;
     const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
-    for (const q of g.people) {
-      if (q.inside || q.away) continue;
-      const wk = q.moving && !q.swept ? Math.sin(time * 11 + q.id) : 0, busy = !q.moving && ['chop', 'pick', 'hoe'].includes(q.tool) && ['work', 'build', 'dig', 'forage'].includes(q.at);
+    for (const q of all) {
+      const post = q.side ? q.side : q.job && guard.has(q.job) ? 'guard' : '', mail = post === 'guard' && this.g.bmap?.get(q.job)?.kind === 'guard' && arm-- > 0;
+      if (q.inside || q.away || q.delay > 0) continue;
+      const wk = q.moving && !q.swept ? Math.sin(time * 11 + q.id) : 0, jab = !q.moving && q.at === 'fight', busy = !q.moving && !jab && ['chop', 'pick', 'hoe'].includes(q.tool) && ['work', 'build', 'dig', 'forage'].includes(q.at);
       O.position.set(q.x, q.y + Math.abs(wk) * 0.05, q.z); O.rotation.set(0, q.face, 0);
       const lean = g.weather.gust > 45 && q.moving ? 0.22 : busy ? 0.12 + 0.1 * Math.max(0, Math.sin(time * 5 + q.id)) : 0; O.rotation.order = 'YXZ'; O.rotation.x = q.swept ? 0.9 : lean;
       O.scale.setScalar(1.12); O.updateMatrix();
-      p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, c.set(tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, c.set(skin[q.skin])); p.hair.setMatrixAt(n, O.matrix); p.hair.setColorAt(n, c.set(hair[q.id % 5]));
+      p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, c.set(q.side === 'foe' ? '#3a3230' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, c.set(skin[q.skin])); p.hair.setMatrixAt(n, O.matrix); p.hair.setColorAt(n, c.set(hair[q.id % 5]));
       for (const s of [0, 1]) {
         L.position.set(s ? 0.09 : -0.09, 0.3, 0); L.rotation.set(wk * (s ? 0.8 : -0.8), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.leg.setMatrixAt(n * 2 + s, M);
-        const swing = q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && s ? -1.35 + Math.sin(time * 5 + q.id) * 1.0 : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);
+        const swing = jab && s ? -1.5 + Math.sin(time * 9 + q.id) * 0.35 : q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && s ? -1.35 + Math.sin(time * 5 + q.id) * 1.0 : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);
         L.position.set(s ? 0.225 : -0.225, 0.66, 0); L.rotation.set(swing, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.arm.setMatrixAt(n * 2 + s, M); p.arm.setColorAt(n * 2 + s, c.set(skin[q.skin]));
         if (busy && s) { L.position.set(0.225, 0.4, 0.22); L.rotation.set(swing - 1.2, 0, 0); L.position.y += Math.cos(swing) * -0.05 + 0.1; L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.tool.setMatrixAt(tool++, M); }
       }
-      if (q.trip) { L.position.set(0, 0.32, -0.3); L.rotation.set(0, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.hand.setMatrixAt(pack++, M); }
+      if (post) {
+        const j = jab ? 0.22 * Math.max(0, Math.sin(time * 9 + q.id)) : 0; L.position.set(0.3, jab ? 0.62 : 0.55, 0.14 + j); L.rotation.set(jab ? 1.35 : 0.08, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.spear.setMatrixAt(sp++, M);
+        if (post !== 'guard' || mail) { p.helm.setMatrixAt(hm, O.matrix); p.helm.setColorAt(hm++, c.set(q.side === 'foe' ? '#8f2a1c' : '#a7b0b5')); L.position.set(-0.31, 0.5, 0.08); L.rotation.set(0, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.shield.setMatrixAt(sh, M); p.shield.setColorAt(sh++, c.set(q.side === 'foe' ? '#5b4636' : q.side === 'ally' ? q.hue : '#b8432f')); }
+      }
+      if ((q.trip && !post) || q.load) { L.position.set(0, 0.32, -0.3); L.rotation.set(0, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.hand.setMatrixAt(pack++, M); }
       n++;
     }
-    for (const k in p) { const m = p[k]; m.count = k === 'tool' ? tool : k === 'hand' ? pack : k === 'leg' || k === 'arm' ? n * 2 : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const k in p) { const m = p[k]; m.count = k === 'tool' ? tool : k === 'spear' ? sp : k === 'helm' ? hm : k === 'shield' ? sh : k === 'hand' ? pack : k === 'leg' || k === 'arm' ? n * 2 : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
 
   // ---------------------------------------------------------------- light and air

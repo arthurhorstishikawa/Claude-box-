@@ -5,6 +5,7 @@ import { Rng, clamp, hash2, lerp, smooth } from './util.js';
 import { N, SITES, Terrain, siteOf } from './terrain.js';
 import { Weather, seasonOf } from './weather.js';
 import { BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
+import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
 
@@ -60,7 +61,7 @@ export class Realm {
   /** Why settlers cannot leave yet, or nothing at all. */
   cannot(n) {
     const g = this.game, c = settleCost(n); if (g.pop < Math.max(SETTLE.need, n + SETTLE.leave)) return `Needs ${Math.max(SETTLE.need, n + SETTLE.leave)} people here`;
-    const k = Object.keys(c).find(q => g.res[q] < c[q]); if (k) return `Needs ${c[k]} ${k}`; if (g.danger() || g.bell) return 'Wait for the storm to pass';
+    const k = Object.keys(c).find(q => g.res[q] < c[q]); if (k) return `Needs ${c[k]} ${k}`; if (g.danger() || g.bell || g.raid) return 'Wait for the danger to pass';
     return g.people.filter(p => !p.trip && p.hp > 0.5).length < n ? 'Too many are hurt or away' : '';
   }
   settle(c, n, name) {
@@ -108,9 +109,9 @@ export class Realm {
   // ---------------------------------------------------------------- moving the eye from one to another
   /** Put a settlement in a steward's hands. */
   store(T, g) {
-    g.bell = false; g.request = null; const d = T.snap = JSON.parse(JSON.stringify(g.save())); T.t = g.t; T.W = Weather.load(JSON.parse(JSON.stringify(d.weather))); T.W.update(T.t, 1e-6, T.t * DAY);
+    let raid = null; if (landed(g)) raid = g.raid.units.filter(u => u.side === 'foe').length; g.raid = null; g.bell = false; g.request = null; const d = T.snap = JSON.parse(JSON.stringify(g.save())); T.t = g.t; T.W = Weather.load(JSON.parse(JSON.stringify(d.weather))); T.W.update(T.t, 1e-6, T.t * DAY);
     const banks = g.water.leveeCells.length > 10; for (const b of d.buildings) b.fq = reach(b, g.terrain, g.risk, banks);
-    T.away = g.t; T.news = T.news || []; this.dirty.add(T.id);
+    T.away = g.t; T.news = T.news || []; if (raid) this.raided(T, d, T.W.now, raid); this.dirty.add(T.id);
   }
   /** Step into another settlement and play it. */
   visit(id) {
@@ -169,6 +170,8 @@ export class Realm {
     }
     if (free > 2 && gust < 50 && T.gone?.length && !lean) { const b = T.gone[0], c = BUILD[b.kind].cost; if (Object.keys(c).every(k => R[k] >= c[k] + (k === 'wood' ? 10 : 0))) { for (const k in c) R[k] -= c[k]; T.gone.shift(); d.buildings.push(Object.assign(b, { prog: 0.01, hp: 1, roof: 1, wall: 1, base: 1, lv: 0, brace: false, strap: false, fire: 0, want: BUILD[b.kind].slots || 0 })); } }
     gain('food', free * (lean ? 1.6 : 1.15) * DUTY * bad * (now.temp > 8 ? 1 : now.temp > 1 ? 0.65 : 0.3) * dt); gain('wood', free * 0.22 * dt);
+    d.raidT ??= T.t + r.range(5, 9); if (now.temp < -4 || W.dryness > 0.8) d.raidT -= dt * 0.7; if (T.t > d.raidT && pop >= 22 && gust < 55 && q < 34 && now.rain < 0.5) this.raided(T, d, now, Math.max(3, Math.round(bandSize(pop, d.era) * r.range(0.5, 0.85))));
+    for (const p of d.people) if (p.job && isPost(d.buildings.find(b => b.id === p.job)?.kind)) p.drill = Math.min(1, (p.drill || 0) + 0.1 * dt);
     // stomachs and hearths
     R.food -= (pop - Math.min(pop, bread) / 3) * 0.78 * dt; const kept = clamp(keep / Math.max(1, R.food)); R.food -= Math.max(0, R.food) * (1 - 0.7 * kept) * dt * (d.known.smoke ? 0.006 : 0.018) * (now.temp > 26 ? 2 : now.temp < 2 ? 0.3 : 1);
     const burn = pop * Math.max(0, 7 - now.temp) * 0.017 * dt * (1 - (beds ? warm / Math.max(beds, pop) : 0)), cold = burn > 0 && R.wood < burn; R.wood = Math.max(0, R.wood - burn);
@@ -206,6 +209,11 @@ export class Realm {
       const what = { gale: 'the gale', squall: 'the squall', hail: 'hail', thunder: 'thunder', twister: 'a twister', icestorm: 'ice', blizzard: 'the blizzard', deluge: 'the flood', icejam: 'the flood' }[hit.name] || 'the storm', tally = {}; for (const k of hit.lost) tally[k] = (tally[k] || 0) + 1; const list = Object.entries(tally).map(([k, n]) => (n > 1 ? `${n} ${k}s` : /^a /.test(k) ? k : /s$/.test(k) ? `the ${k}` : `a ${k}`));
       this.tell(T, hit.lost.length ? `${what} took ${list.length > 2 ? hit.lost.length + ' buildings' : list.join(' and ')}${hit.dead ? `, and ${hit.dead} died` : ''}. We are rebuilding.` : `${what} damaged some roofs. We are mending them.`, hit.lost.length ? 'bad' : 'warn'); T.hit = { dmg: 0, lost: [], dead: 0, id: hit.id };
     } else if (now.stormK < 0.1) hit.dmg = Math.max(0, hit.dmg - dt * 0.2);
+  }
+  /** Raiders reach a village you are not watching. */
+  raided(T, d, now, n) {
+    const r = T.rng ||= new Rng(T.seed + 5), { won, taken } = ledgerRaid(d, r, now, n, T.W), got = Object.entries(taken).map(([k, v]) => `${v} ${k}`).join(' and '); d.raidT = T.t + r.range(9, 15); d.raid = null;
+    this.tell(T, won ? `${n} raiders came, and our guard sent them home with nothing` : `${n} raiders came${got ? ` and carried off ${got}` : ''}`, won ? 'good' : 'bad'); if (!won) d.spirit = clamp(d.spirit - 0.08);
   }
   crop(b, d, now, W, C, q, n, wet, dt, gain, r) {
     const hardy = d.known.seed, damp = Math.max(1 - 0.85 * Math.min(1, W.dryness), wet ? 0.6 : 0), fT = now.temp < 4 ? 0 : smooth(4, 14, now.temp) * (1 - 0.6 * smooth(30, 38, now.temp));
