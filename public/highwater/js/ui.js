@@ -2,6 +2,7 @@
 import { BUILD, BUILD_ORDER, FOLK, LORE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, resist, rooms } from './defs.js';
 import { BELL, BIG, HORIZON, SEASON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf } from './weather.js';
 import { N, idx } from './terrain.js';
+import { RECORDS, dateOf, mean, outlook, tags, versus, whole } from './almanac.js';
 import { clamp, lerp } from './util.js';
 import { icon, iconImage } from './icons.js';
 
@@ -64,7 +65,7 @@ export class UI {
     const n = Object.keys(LORE).filter(k => !g.known[k] && LORE[k].cost <= g.lore).length; const lb = $('#bar [data-k=lore]'); lb.querySelector('i')?.remove(); if (n) lb.insertAdjacentHTML('beforeend', `<i>${n}</i>`);
     if (this.open && this.live.includes(this.open)) this.render(true);
   }
-  live = ['sky', 'building'];
+  live = ['sky', 'building', 'book'];
 
   condition(n) {
     if (this.g.weather.twister) return ['twister', 'Twister on the ground']; if (n.hail > 0.6) return ['hail', 'Hail']; if (n.glaze > 0.2) return ['icestorm', 'Freezing rain']; if (n.dust > 0.25) return ['dust', 'Dust storm']; if (n.jam > 0.3) return ['icejam', 'Ice jam upstream']; if (n.bolt > 0.2 && n.rain < 0.1) return ['dry', 'Dry lightning']; if (n.bolt > 0.2) return ['thunder', 'Thunderstorm']; if (n.snow > 0.6 && n.wind > 45) return ['blizzard', 'Blizzard']; if (n.snow > 0.05) return ['snow', 'Snow'];
@@ -147,8 +148,8 @@ export class UI {
   show(k, data) { if (this.app.mode) this.app.endMode(); this.open = k; this.data = data; $('#sheet').hidden = false; $('#sbody').scrollTop = 0; $('#sheet').style.animation = ''; this.render(); }
   close() { this.open = null; $('#sheet').hidden = true; this.app.select && this.app.select(null); }
   render(soft) {
-    const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', building: 'vBuilding', person: 'vPerson' }[this.open]]; if (!v) return;
-    const [t, h] = v.call(this); $('#shead h2').textContent = t; if (h !== this._body || !soft) { this._body = h; $('#sbody').innerHTML = h; } if (this.open === 'sky') this.drawChart();
+    const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', book: 'vBook', building: 'vBuilding', person: 'vPerson' }[this.open]]; if (!v) return;
+    const [t, h] = v.call(this); $('#shead h2').textContent = t; if (h !== this._body || !soft) { this._body = h; $('#sbody').innerHTML = h; } if (this.open === 'sky') this.drawChart(); if (this.open === 'book') this.drawDays();
   }
 
   vBuild() {
@@ -196,6 +197,7 @@ export class UI {
       <div class="panel"><p>${this.signs()}${W.arid ? ' Desert lies to the west, and dust comes off it when the ground dries.' : ''}</p><div class="line"><span>River</span><b>${st >= 0 ? `${(st * 2).toFixed(1)} m over the bank` : `${(-st * 2).toFixed(1)} m below the bank`}</b></div><div class="line"><span>Ground</span><b>${this.ground()}</b></div><div class="line"><span>Likely crest in three days</span><b>${cs >= 0 ? `${(cs * 2).toFixed(1)} m over` : `${(-cs * 2).toFixed(1)} m below`}</b></div></div>
       <div class="panel"><h3>Next three days</h3><canvas id="chart"></canvas><div class="key"><span><i style="background:#8fd3e8"></i>rain</span><span><i style="background:#f3efe2"></i>wind</span><span><i style="background:#ff5b3d"></i>river level, shaded where unsure</span><span><i style="background:#a08050"></i>river bank</span></div></div>
       <div class="panel"><h3>What the watchers see</h3>${w.length ? w.map(u => { const s = severity(u.as, u.p), clear = u.on || g.skill > 0 || u.eta < 0.2, b = [], sp = u.err * 0.9; if (s.wind > 50) b.push(`${Math.round(s.wind * (1 - sp) / 5) * 5} to ${Math.round(s.wind * (1.1 + sp) / 5) * 5} km/h`); if (s.hail > 0.7) b.push(`hail to ${Math.max(1, s.hail * (1 + sp)).toFixed(0)} cm`); return `<div class="warn">${icon(clear ? u.as : 'cloud')}<div><em>${clear ? SYS[u.as].name + (!u.on && u.chance < 0.62 ? `, or ${SYS[u.alt].name.toLowerCase()}` : '') : 'Something unsettled'}</em><p>${clear ? (u.on ? '' : `About ${odds(u.chance)} in 10. `) + (b.length ? b.join(', ') + '. ' : '') + tip[u.as] + (u.s.front > 0.2 && u.as === u.s.type ? ' It drives a wall of dust ahead of it.' : '') : 'Too far off to read. A sky watch would tell you more.'}</p></div><b>${u.on ? 'Now' : when(u)}</b></div>`; }).join('') : `<p>Nothing within sight${g.skill === 0 ? ', though without a sky watch you barely see half a day ahead' : ''}.</p>`}<p>Watchers are often wrong. Far-off storms can change their kind, come early or late, or never come. Squalls and twisters give almost no warning.</p></div>
+      <div class="panel"><h3>Weather book</h3>${this.bookLines()}<button class="btn" data-act="book">Open the weather book</button></div>
       <div class="panel"><h3>Flood reading</h3><p>${canRun ? 'Runs the coming river over your land as it stands now, banks and ditches included, and plays it on the map.' : 'With a sky watch and the lore of river reading, you can watch a coming flood before it comes. Until then, blue shading while you build shows where floods have reached before.'}</p><button class="btn go" data-act="flood" ${canRun && !this.app.floodBusy ? '' : 'disabled'}>${this.app.floodBusy ? 'Reading the river' : 'Show the coming flood'}</button></div>`];
   }
   drawChart() {
@@ -204,6 +206,44 @@ export class UI {
     x.strokeStyle = '#a08050'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, Y(0)); x.lineTo(w, Y(0)); x.stroke(); const err = [0.8, 0.5, 0.35, 0.22][this.g.skill], off = i => Math.min(1.6, i / 12) * err; x.beginPath(); f.forEach((s, i) => x.lineTo(X(i), Y(this.stage(s.discharge * (1 + off(i)) + 9 * off(i))))); for (let i = n - 1; i >= 0; i--) x.lineTo(X(i), Y(this.stage(Math.max(4, f[i].discharge * (1 - off(i) * 0.6))))); x.fillStyle = 'rgba(255,91,61,.28)'; x.fill();
     x.beginPath(); f.forEach((s, i) => x.lineTo(X(i), Y(this.stage(s.discharge)))); x.strokeStyle = '#ff5b3d'; x.lineWidth = 3; x.stroke();
     x.fillStyle = '#b9cbc3'; x.font = '13px "Atkinson Hyperlegible", sans-serif'; const g = this.g; x.textAlign = 'left'; x.fillText('Now', 4, h - 4); x.textAlign = 'center'; for (let d = Math.ceil(g.t); d < g.t + 3; d++) { const p = (d + 0.5 - g.t) / 3 * w; if (p > 50 && p < w - 24) x.fillText(`Day ${d}`, p, h - 4); }
+  }
+
+  /** The season so far against the book, and its guess at the next. */
+  bookLines() {
+    const g = this.g, b = g.book, v = versus(b, g.t), o = outlook(b, g.weather, g.t), deg = Math.abs(v?.d ?? 0).toFixed(1), out = [];
+    if (v) out.push(`This ${v.season} is running <b>${deg}° ${v.d >= 0 ? 'warmer' : 'cooler'}</b> than the others in the book.`);
+    if (o) {
+      const e = o.est, hot = o.season === 'summer', far = Math.abs(e) > 2.2 ? 'much ' : '';
+      out.push(`The next ${o.season} looks <b>${Math.abs(e) < 0.8 ? 'much like most' : `${far}${hot ? (e > 0 ? 'hotter' : 'cooler') : (e > 0 ? 'milder' : 'colder')} than most`}</b>. ${Math.abs(e) < 0.8 ? '' : hot ? (e > 0 ? 'Expect long heat, dust and hard squalls. ' : 'Expect more rain and less heat. ') : e > 0 ? 'Less snow, and a smaller thaw. ' : 'Stock wood early. '}${o.n < 4 ? 'With so few years written down, this is a rough guess.' : o.n < 9 ? 'The book is right more often than not.' : 'The book is seldom far wrong.'}`);
+    } else out.push(`Each day is written down. After ${2 - whole(b).length === 1 ? 'one more full year' : 'two full years'}, the book can guess at the season to come.`);
+    return out.map(q => `<p>${q}</p>`).join('');
+  }
+  riverAt(q) { const s = this.stage(q); return s >= 0 ? `${(s * 2).toFixed(1)} m over` : `${(-s * 2).toFixed(1)} m below`; }
+  vBook() {
+    const g = this.g, b = g.book, ys = b.years.slice(-40).reverse();
+    const recs = Object.entries(RECORDS).filter(([k]) => b.rec[k]).map(([k, R]) => `<div class="rec">${icon(R.icon)}<div><em>${R.name}</em><p>${dateOf(b.rec[k].t).replace(/^./, c => c.toUpperCase())}</p></div><b>${R.say ? R.say(b.rec[k].v) : this.riverAt(b.rec[k].v)}</b></div>`).join('');
+    const row = y => { const s = mean(y.summer), t = tags(b, y), now = y.y === yearOf(g.t), any = y.hi > -99; return `<tr><th scope="row">${y.y + 1}</th><td>${s === null ? '–' : s.toFixed(1) + '°'}</td><td>${any ? Math.round(y.hi) + '°' : '–'}</td><td>${any ? Math.round(y.lo) + '°' : '–'}</td><td>${Math.round(y.rain)}</td><td>${Math.round(y.gust)}</td></tr>${t.length || now ? `<tr class="tag"><td></td><td colspan="5">${[now ? 'So far' : '', ...t.slice(0, 2)].filter(Boolean).join(', ')}</td></tr>` : ''}`; };
+    return ['Weather book', `
+      <div class="panel">${this.bookLines()}</div>
+      <div class="panel"><h3>The last ${Math.max(1, b.days.length)} days</h3><p id="dayread" aria-live="polite"></p><canvas id="days" role="img" aria-label="Daily high and low temperature, with rain below"></canvas><div class="key"><span><i style="background:#f0c457"></i>low to high, °C</span><span><i style="background:#8fd3e8"></i>rain, mm</span></div></div>
+      <div class="panel"><h3>Records</h3>${recs || '<p>None yet. The first days are still being written.</p>'}</div>
+      <div class="panel"><h3>Year by year</h3>${ys.length ? `<table class="years"><thead><tr><th>Year</th><th>Summer</th><th>High</th><th>Low</th><th>Rain</th><th>Gust</th></tr></thead><tbody>${ys.map(row).join('')}</tbody></table><p>Summer is the average. Rain in mm, gusts in km/h.</p>` : '<p>The first year has only begun.</p>'}</div>
+      <div class="row"><button class="btn" data-act="sky">Back to the sky</button></div>`];
+  }
+  /** Each day's low to high as one bar, with rain on its own strip beneath, on the same days. */
+  drawDays() {
+    const c = $('#days'), b = this.g.book, D = b.days; if (!c) return; const q = this.canvas(c), read = $('#dayread'); if (!q) return; const [x, w, h] = q;
+    if (!D.length) { read.textContent = 'The first full day will appear here.'; return; }
+    const L = 34, n = 24, step = (w - L) / n, X = i => L + (i + n - D.length + 0.5) * step, bw = Math.max(4, step - 3), top = 16, mid = h * 0.66, rb = h - 20, rt = mid + 18;
+    let lo = Math.min(...D.map(d => d.lo)), hi = Math.max(...D.map(d => d.hi)); lo = Math.floor((lo - 1) / 5) * 5; hi = Math.ceil((hi + 1) / 5) * 5; const Y = v => mid - (v - lo) / (hi - lo) * (mid - top), rm = Math.max(20, ...D.map(d => d.rain));
+    x.font = '12px "Atkinson Hyperlegible", sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'right'; const gap = hi - lo > 30 ? 20 : 10;
+    for (let v = Math.ceil(lo / gap) * gap; v <= hi; v += gap) { x.fillStyle = v === 0 ? 'rgba(243,239,226,.45)' : 'rgba(243,239,226,.14)'; x.fillRect(L, Math.round(Y(v)), w - L, 1); x.fillStyle = '#b9cbc3'; x.fillText(`${v}°`, L - 6, Y(v)); }
+    x.fillStyle = 'rgba(243,239,226,.3)'; x.fillRect(L, rb, w - L, 1); x.fillStyle = '#b9cbc3'; x.fillText(Math.round(rm), L - 6, rt + 2);
+    const at = this.pick ?? D.length - 1, bar = (X0, y0, y1, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X0 - bw / 2, y0, bw, Math.max(2, y1 - y0), Math.min(4, bw / 2)); x.fill(); };
+    D.forEach((d, i) => { if (i === at) { x.fillStyle = 'rgba(243,239,226,.13)'; x.fillRect(X(i) - step / 2, top - 8, step, rb - top + 8); } bar(X(i), Y(d.hi), Y(d.lo), '#f0c457'); if (d.rain > 0.5) bar(X(i), rb - d.rain / rm * (rb - rt), rb, '#8fd3e8'); });
+    x.textAlign = 'center'; x.fillStyle = '#b9cbc3'; let last = -99; D.forEach((d, i) => { if ((i === 0 || seasonOf(d.n) !== seasonOf(d.n - 1)) && X(i) - last > 56 && X(i) < w - 22) { last = X(i); x.fillText(SEASONS[seasonOf(d.n)], Math.max(L + 22, X(i)), h - 7); } });
+    const d = D[at]; read.innerHTML = `Day ${d.n}, ${dateOf(d.n)}: <b>${Math.round(d.lo)}° to ${Math.round(d.hi)}°</b>${d.rain >= 1 ? `, ${Math.round(d.rain)} mm rain` : ''}${d.snow >= 1 ? `, ${Math.round(d.snow)} cm snow` : ''}, gusts to ${Math.round(d.gust)} km/h${d.kind && SYS[d.kind] ? `. ${SYS[d.kind].name}` : ''}`;
+    c.onpointerdown = c.onpointermove = e => { if (e.type === 'pointermove' && e.pointerType === 'mouse' ? false : e.type === 'pointermove' && !e.buttons) return; const r = c.getBoundingClientRect(), i = clamp(Math.round((e.clientX - r.left - L) / step - 0.5) - (n - D.length), 0, D.length - 1); if (i !== this.pick) { this.pick = i; this.drawDays(); } };
   }
 
   vBuilding() {
@@ -242,6 +282,7 @@ export class UI {
     if (a === 'raze') { if (this.sure === this.data.id) { g.remove(this.data); this.sure = 0; this.close(); s.play('crash'); } else { this.sure = this.data.id; this.render(); } }
     if (a === 'autobell') { if (!g.count('sky') && !g.autoBell) { this.toast('Build a sky watch first', 'warn'); s.play('no'); } else g.autoBell = !g.autoBell; this.render(); }
     if (a === 'sound') { app.sound.toggle(); this.render(); }
+    if (a === 'book' || a === 'sky') { this.pick = null; s.play('tap'); this.show(a); }
     if (a === 'flood') { app.readFlood(); this.render(); }
     if (a === 'title') { app.save(true); app.toTitle(); }
     if (a === 'new') { this.hideCard(); app.newGame(); }

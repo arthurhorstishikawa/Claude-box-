@@ -139,6 +139,10 @@ JavaScript with a vendored three.js, so it needs no build step.
   (`js/water.js`, `js/weather.js`).
 - **Weather** includes hail, squalls, twisters, ice storms, dust storms, dry lightning and
   river ice jams. Forecasts carry honest odds: storms can arrive early, change kind or never come.
+  Storms need real causes (warm afternoons, dry ground, near-freezing air), and some years run
+  hotter or colder than others.
+- **The weather book** (`js/almanac.js`) records daily highs, lows, rain and gusts, keeps all-time
+  records and compares years. After two full years it guesses at the next summer or winter.
 - **Buildings** have a roof, walls and footings that fail separately.
 
 Tests: `npx vitest run tests/highwater.test.ts`.

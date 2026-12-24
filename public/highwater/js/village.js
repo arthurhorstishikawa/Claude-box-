@@ -1,5 +1,6 @@
 // The tribe: people, buildings, crops, trade, and what the weather does to all of them.
 // No rendering here, so the whole game can be run and balanced headless.
+import { newBook, note } from './almanac.js';
 import { Rng, clamp, lerp, packBytes, smooth, unpackBytes } from './util.js';
 import { N, Terrain, idx, inside, KIND, makeTree } from './terrain.js';
 import { Water } from './water.js';
@@ -20,7 +21,7 @@ export class Game {
     this.listeners = [];
     this.setup();
     this.t = 1.28;
-    this.weather = new Weather(seed);
+    this.weather = new Weather(seed); this.book = newBook(this.t);
     this.res = { food: 55, wood: 62, stone: 16, cloth: 10 };
     this.earth = 24; this.lore = 0; this.known = {};
     this.era = 0; this.spirit = 0.7; this.goal = 0; this.stats = { storms: 0, trades: 0, lost: 0, crest: 0, levee: 0 };
@@ -1023,6 +1024,7 @@ export class Game {
     this.real += dt; this.t += dd;
     this.bmap = new Map(this.buildings.map(b => [b.id, b]));
     const now = W.update(this.t, dd, this.real);
+    for (const e of note(this.book, this.t, dd, now, W.gust, W.discharge)) { if (e.kind === 'record') this.lore++; this.say(e.text, 'info'); }
     // snow lying on the ground, and hail for a while
     this.snow = clamp((this.snow || 0) + (now.snow * 2.6 - Math.max(0, now.temp) * 0.16 - now.rain * 1.5) * dd);
     this.hailLie = clamp((this.hailLie || 0) + (now.hail > 0.4 ? now.hail * 3.2 * dd : -dd * (1.5 + Math.max(0, now.temp) * 0.3)));
@@ -1079,7 +1081,7 @@ export class Game {
     const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
     return {
       v: 1, seed: this.seed, t: this.t, real: this.real, rs: this.rng.s, weather: this.weather.save(),
-      ...pick(this, ['res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie']),
+      ...pick(this, ['res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'book']),
       buildings: this.buildings.map(b => ({ ...b, rocks: undefined })),
       people: this.people.map(p => pick(p, ['id', 'name', 'x', 'z', 'hp', 'job', 'home', 'tint', 'skin', 'face', 'inside', 'trip', 'away'])),
       trees: this.trees.filter(t => t.alive && !t.fall).map(t => [idx(t.x, t.z), t.type, Math.round(t.size * 100)]).flat(),
@@ -1099,6 +1101,7 @@ export class Game {
     u(d.silt, 100, 0, (i, v) => { W.silt[i] = v; }); u(d.hp, 60, 0, (i, v) => { W.leveeHp[i] = v; }); u(d.levee, 8, 0, (i, v) => { W.levee[i] = v; });
     g.weather = Weather.load(d.weather);
     for (const k of ['t', 'real', 'res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'buildings', 'works']) g[k] = d[k];
+    g.book = d.book || newBook(g.t); // villages from before the weather book start writing now
     g.fires = []; g.debris = []; g.log = []; g.report = null; g.over = false;
     g.trees = T.trees = []; g.treeAt.clear();
     for (let i = 0; i < d.trees.length; i += 3) { const c = d.trees[i], t = makeTree(c % N, (c / N) | 0, d.trees[i + 1], d.trees[i + 2] / 100); g.trees.push(t); g.treeAt.set(c, t); }

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error untyped module
 import { Water } from '../public/highwater/js/water.js';
 // @ts-expect-error untyped module
+import { mean, newBook, note, outlook, whole } from '../public/highwater/js/almanac.js';
+// @ts-expect-error untyped module
 import { Weather, YEAR, seasonOf } from '../public/highwater/js/weather.js';
 // @ts-expect-error untyped module
 import { Game } from '../public/highwater/js/village.js';
@@ -138,6 +140,34 @@ describe('Highwater weather', () => {
       }
     }
     expect(n).toBeGreaterThan(40); expect(hot / n).toBeGreaterThan(0.6); expect(squalls35).toBeGreaterThan(5);
+  });
+  it('some years run hotter than others, without sudden jumps, and hot summers bring more heat', () => {
+    const cool: number[] = [], hot: number[] = [];
+    for (let seed = 1; seed <= 30; seed++) {
+      const w = new Weather(seed); let hi = -99, year = 1;
+      for (let t = 0; t < YEAR * 9; t += 0.05) {
+        expect(Math.abs(w.baseTemp(t + 0.05) - w.baseTemp(t))).toBeLessThan(0.35);
+        const v = w.update(t, 0.05, t * 55).temp;
+        if (Math.floor(t / YEAR) !== year) { const a = w.yearHeat(year); if (a > 2) hot.push(hi); if (a < -2) cool.push(hi); hi = -99; year = Math.floor(t / YEAR); }
+        hi = Math.max(hi, v); expect(v).toBeLessThan(45);
+      }
+    }
+    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    expect(hot.length).toBeGreaterThan(15); expect(cool.length).toBeGreaterThan(15);
+    expect(avg(hot) - avg(cool)).toBeGreaterThan(5);
+  });
+  it('the weather book keeps true highs, lows and records, and its outlook gets better with years', () => {
+    const w = new Weather(3), b = newBook(1.28); let hi = -99, lo = 99, gust = 0, told = 0;
+    for (let t = 1.28; t < YEAR * 5; t += 0.02) {
+      const n = w.update(t, 0.02, t * 55); for (const e of note(b, t, 0.02, n, w.gust, w.discharge)) { expect(e.text).not.toMatch(/NaN|undefined/); if (e.kind === 'record') { told++; expect(t).toBeGreaterThan(YEAR); } }
+      hi = Math.max(hi, n.temp); lo = Math.min(lo, n.temp); gust = Math.max(gust, w.gust);
+    }
+    expect(b.rec.hot.v).toBeCloseTo(hi, 0); expect(-b.rec.cold.v).toBeCloseTo(lo, 0); expect(b.rec.gust.v).toBeCloseTo(gust, 0);
+    expect(told).toBeGreaterThan(0); expect(b.days.length).toBe(24); expect(whole(b).length).toBeGreaterThanOrEqual(4);
+    expect(mean(b.years[1].summer)).toBeGreaterThan(mean(b.years[1].winter) + 10);
+    expect(outlook(newBook(0), w, 5)).toBeNull();
+    const right = (n: number) => { let ok = 0, all = 0; for (let seed = 1; seed <= 1500; seed++) { const v = new Weather(seed), a = v.yearHeat(n), y = { summer: [9, 6], winter: [0, 6] }; if (Math.abs(a) < 0.8) continue; const o = outlook({ years: Array(n).fill(y) }, v, n * YEAR + 3)!; all++; if (Math.sign(o.est) === Math.sign(a)) ok++; } return ok / all; };
+    const early = right(2), late = right(9); expect(early).toBeGreaterThan(0.6); expect(early).toBeLessThan(0.9); expect(late).toBeGreaterThan(early + 0.05);
   });
   it('a squall over dry ground drives its dust ahead of the rain', () => {
     const w = new Weather(3); w.systems.length = 0; w.head = 99; w.add('squall', 34, 0.25, 0.7).front = 0.9;

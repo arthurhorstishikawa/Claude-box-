@@ -102,14 +102,24 @@ export class Weather {
     return s;
   }
 
-  /** Some summers the rains simply fail. */
-  drought(t) { return seasonOf(t) === 1 && hash2(this.seed, yearOf(t), 23) < 0.28; }
+  /** Every year has its own character: degrees above or below normal for its summer (0) or winter (1). */
+  yearHeat(y, winter = 0) {
+    const h = hash2(this.seed * 3 + winter, y, 61 + winter) * 2 - 1, swing = Math.sin(y / 7 * Math.PI * 2 + hash2(this.seed, 5, 77) * 6.28); // plus a slow run of warm and cool years
+    return clamp(h * 3.6 + swing * 1.1, -4, 4.5) * (winter ? 0.75 : 1) * (y <= 0 ? 0.35 : 1);
+  }
+  /** The same, blended through the year so spring and autumn lead from one to the next. */
+  anomaly(t) {
+    const u = (t - 8.5) / 12, i = Math.floor(u), at = k => this.yearHeat(Math.floor(k / 2), ((k % 2) + 2) % 2);
+    return lerp(at(i), at(i + 1), smooth(0.2, 0.8, u - i));
+  }
+  /** In some hot summers the rains fail as well. */
+  drought(t) { return seasonOf(t) === 1 && this.yearHeat(yearOf(t)) > 1 && hash2(this.seed, yearOf(t), 23) < 0.68; }
 
   /** What the sky could plausibly do, given season, warmth and how dry the ground has become. */
   odds(at) {
     const w = { ...WEIGHTS[seasonOf(at)] }, T = this.baseTemp(at), dry = this.parch, fail = this.drought(at), scale = (k, n) => { if (w[k]) w[k] *= n; };
     for (const k of ['rain', 'deluge', 'thunder', 'hail']) scale(k, (fail ? 0.3 : 1) * (this.arid ? 0.7 : 1));
-    scale('heat', (fail ? 2 : 1) * (this.arid ? 1.5 : 1)); scale('fog', 1 - clamp(dry * 1.4));
+    scale('heat', (fail ? 1.6 : 1) * (this.arid ? 1.5 : 1) * clamp(1 + 0.3 * this.anomaly(at), 0.2, 2)); scale('rain', clamp(1 - 0.1 * this.anomaly(at), 0.6, 1.4)); scale('fog', 1 - clamp(dry * 1.4));
     // thunder, hail and squalls need warm air; snow needs cold
     scale('thunder', smooth(5, 11, T)); scale('hail', smooth(12, 18, T)); scale('squall', smooth(8, 14, T)); scale('blizzard', smooth(4, 0, T));
     // bare dry ground is the one thing a dust storm cannot do without
@@ -202,7 +212,7 @@ export class Weather {
 
   baseTemp(t) {
     const yr = ((t % YEAR) + YEAR) % YEAR;
-    return 11 + 13 * Math.cos((yr - 8) / YEAR * Math.PI * 2);
+    return 11 + 13 * Math.cos((yr - 8) / YEAR * Math.PI * 2) + this.anomaly(t);
   }
 
   /** Weather at the centre of the valley. `warp` lets forecasts bend timing and strength. */
@@ -253,6 +263,7 @@ export class Weather {
         case 'fog': o.fog += k * (0.5 + 0.5 * p); o.wind *= 1 - 0.75 * k; break;
       }
     }
+    if (o.temp > 34) o.temp = 34 + (o.temp - 34) * 0.65; // the worst heat has a ceiling
     if (o.temp < 0.5 && o.rain > 0 && o.glaze < 0.05) { o.snow += o.rain * 0.8; o.rain = 0; o.up *= 0.15; }
     o.rain = clamp(o.rain); o.snow = clamp(o.snow); o.up = clamp(o.up, 0, 1.1); o.dust = clamp(o.dust) * (1 - 0.85 * smooth(0.1, 0.5, o.rain)); o.glaze = clamp(o.glaze); o.jam = clamp(o.jam);
     if (this.demo) Object.assign(o, this.demo);
