@@ -38,6 +38,8 @@ function noiseTexture(n = 128) {
   return t;
 }
 
+const FALL = 0.8; // how far water drops between two cells before it hangs as a fall
+const EDGE = [[1, 2], [3, 0], [0, 1], [2, 3]], TWIN = [[0, 3], [2, 1], [3, 2], [1, 0]]; // corners on each side of a cell, and the same corners as its neighbour counts them
 export class World {
   constructor(canvas) {
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -171,6 +173,7 @@ export class World {
         uniform float uTime, uRain, uFlash, uNight, uIce, uFogD, uCover, uGust; uniform vec2 uWind, uCloudOff; uniform vec3 uSky, uSun, uSunCol, uAmb, uFogCol; uniform sampler2D uNoise;
         vec2 h22(vec2 p){ vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
         void main(){
+          if (abs(vN.y) < 0.5 && dot(vN, cameraPosition - vW) < 0.0) discard; // a fall is only seen from in front
           float d = vWt.x, turb = vWt.y; vec2 fl = vWt.zw; float sp = length(fl);
           // flow-mapped ripples: two samples carried downstream, cross-faded so they never stretch
           float t = uTime * 0.55; float p0 = fract(t), p1 = fract(t + 0.5); float w = abs(1.0 - 2.0 * p0);
@@ -298,40 +301,42 @@ export class World {
   }
 
   updateWater() {
-    const W = this.g.water, H = W.h, B = W.bed, S = this.surf, g = this.water.geometry;
+    const W = this.g.water, H = W.h, B = W.bed, S = this.surf, g = this.water.geometry, C = this.wcor ||= new Float32Array(N * N * 4 * 6), V2 = this.wvel ||= new Float32Array(N * N * 2);
     const P = g.attributes.position.array, Nn = g.attributes.normal.array, A = g.attributes.aW.array, F = g.attributes.aFoam.array;
     const MIN = 0.035, v = { x: 0, z: 0 }; let n = 0;
-    for (let i = 0; i < N * N; i++) S[i] = H[i] > MIN ? B[i] + H[i] : -99;
-    const ch = [0, 0, 0, 0], cd = [0, 0, 0, 0];
-    const OFF = [[0, 1], [1, 1], [1, 0], [0, 0]];
+    for (let i = 0; i < N * N; i++) { S[i] = H[i] > MIN ? B[i] + H[i] : -99; if (S[i] > -50) { W.velocity(i, v); V2[i * 2] = v.x; V2[i * 2 + 1] = v.z; } }
+    const OFF = [[0, 1], [1, 1], [1, 0], [0, 0]], near = [0, 0, 0, 0], kOf = [0, 0, 0, 0];
+    // Every corner is worked out once and handed to all the cells that meet there, so the sheet has no
+    // cracks. Cells at a similar level share it, which makes a rapid one slope; a real drop splits it.
+    for (let cz = 0; cz <= N; cz++) for (let cx = 0; cx <= N; cx++) {
+      const c0 = cz * N + cx; if (cx > 0 && cz > 0 && cx < N && cz < N && S[c0] < -50 && S[c0 - 1] < -50 && S[c0 - N] < -50 && S[c0 - N - 1] < -50) continue; // nearly all of the valley is dry
+      let m = 0, dry = 1e9, dry2 = 1e9;
+      for (let b = -1; b <= 0; b++) for (let a = -1; a <= 0; a++) {
+        const qx = cx + a, qz = cz + b; if (qx < 0 || qz < 0 || qx >= N || qz >= N) continue; const j = qz * N + qx;
+        if (S[j] < -50) { if (B[j] < dry) { dry2 = dry; dry = B[j]; } else if (B[j] < dry2) dry2 = B[j]; continue; }
+        let k = m++; while (k > 0 && S[near[k - 1]] > S[j]) { near[k] = near[k - 1]; kOf[k] = kOf[k - 1]; k--; } near[k] = j; kOf[k] = a ? (b ? 1 : 2) : (b ? 0 : 3);
+      }
+      for (let p = 0; p < m;) {
+        let e = p + 1; while (e < m && S[near[e]] - S[near[e - 1]] < FALL && S[near[e]] - S[near[p]] < FALL * 1.3) e++;
+        let y = 0, d = 0, tb = 0, vx = 0, vz = 0; const c = e - p;
+        for (let q = p; q < e; q++) { const j = near[q]; y += S[j]; d += H[j]; tb += Math.min(1, W.sed[j] / Math.max(H[j], 0.05)); vx += V2[j * 2]; vz += V2[j * 2 + 1]; }
+        y /= c; let dm = c; if (dry < y + 0.12 && dry > y - 0.3) dm++; if (dry2 < y + 0.12 && dry2 > y - 0.3) dm++; d /= dm; tb /= c; vx /= c; vz /= c;
+        const steep = clamp((S[near[e - 1]] - S[near[p]] - 0.22) * 1.1) * clamp(Math.hypot(vx, vz) * 0.8), foam = Math.max(steep * 0.6, clamp((Math.hypot(vx, vz) - 1.6) * 0.15 / (0.35 + d)));
+        for (let q = p; q < e; q++) { const o = (near[q] * 4 + kOf[q]) * 6; C[o] = Math.max(y, B[near[q]] + 0.03); C[o + 1] = d; C[o + 2] = tb; C[o + 3] = vx; C[o + 4] = vz; C[o + 5] = foam; }
+        p = e;
+      }
+    }
+    const put = (o, x, y, z, nx, ny, nz, d, vz, foam) => { const p = n * 3, q = n * 4; P[p] = x; P[p + 1] = y; P[p + 2] = z; Nn[p] = nx; Nn[p + 1] = ny; Nn[p + 2] = nz; A[q] = d; A[q + 1] = C[o + 2]; A[q + 2] = C[o + 3]; A[q + 3] = vz; F[n] = foam; n++; };
     for (let z = 0; z < N && n < this.wcap - 24; z++) for (let x = 0; x < N; x++) {
       const i = z * N + x, s = S[i]; if (s < -50) continue;
-      // Corner heights blend with neighbours at a similar level, so calm water is one sheet
-      // while drops stay sharp and become falls.
-      for (let k = 0; k < 4; k++) {
-        const cx = x + OFF[k][0], cz = z + OFF[k][1]; let sum = 0, m = 0, ds = 0, dm = 0;
-        for (let b = -1; b <= 0; b++) for (let a = -1; a <= 0; a++) {
-          const qx = cx + a, qz = cz + b; if (qx < 0 || qz < 0 || qx >= N || qz >= N) continue;
-          const j = qz * N + qx, t = S[j];
-          if (t > -50) { if (Math.abs(t - s) < 0.42) { sum += t; m++; ds += H[j]; dm++; } } else if (B[j] < s + 0.12) { if (B[j] > s - 0.3) dm++; }
-        }
-        ch[k] = sum / m; cd[k] = ds / dm;
-      }
-      W.velocity(i, v); const sp = Math.hypot(v.x, v.z), tb = Math.min(1, W.sed[i] / Math.max(H[i], 0.05));
-      const rough = clamp((sp - 1.6) * 0.15 / (0.35 + H[i]));
-      for (let k = 0; k < 4; k++) {
-        const p = n * 3, q = n * 4; P[p] = x + OFF[k][0]; P[p + 1] = ch[k]; P[p + 2] = z + OFF[k][1]; Nn[p] = 0; Nn[p + 1] = 1; Nn[p + 2] = 0;
-        A[q] = cd[k]; A[q + 1] = tb; A[q + 2] = v.x; A[q + 3] = v.z; F[n] = rough; n++;
-      }
-      // falls
+      for (let k = 0; k < 4; k++) { const o = (i * 4 + k) * 6; put(o, x + OFF[k][0], C[o], z + OFF[k][1], 0, 1, 0, C[o + 1], C[o + 4], C[o + 5]); }
+      // where the sheet is split, water hangs from the upper corner exactly to the lower one
       for (let e = 0; e < 4; e++) {
         const dx = [1, -1, 0, 0][e], dz = [0, 0, 1, -1][e], a = x + dx, b = z + dz; if (a < 0 || b < 0 || a >= N || b >= N) continue;
-        const j = b * N + a, low = S[j] > -50 ? S[j] : B[j]; if (s - low < (S[j] > -50 ? 0.3 : 0.1)) continue;
-        const [k0, k1] = [[1, 2], [3, 0], [0, 1], [2, 3]][e], fo = clamp((s - low) * 1.6) * clamp(sp * 0.7 + 0.15);
-        for (const [k, top] of [[k0, 0], [k1, 0], [k1, 1], [k0, 1]]) {
-          const p = n * 3, q = n * 4; P[p] = x + OFF[k][0] + dx * 0.03; P[p + 1] = top ? ch[k] : low; P[p + 2] = z + OFF[k][1] + dz * 0.03; Nn[p] = dx; Nn[p + 1] = 0; Nn[p + 2] = dz;
-          A[q] = 0.35; A[q + 1] = tb; A[q + 2] = v.x; A[q + 3] = v.z + 1; F[n] = fo; n++;
-        }
+        const j = b * N + a, wet = S[j] > -50; if (wet ? S[j] >= s : s - B[j] < 0.1) continue;
+        const [k0, k1] = EDGE[e], o0 = (i * 4 + k0) * 6, o1 = (i * 4 + k1) * 6, l0 = wet ? C[(j * 4 + TWIN[e][0]) * 6] : B[j], l1 = wet ? C[(j * 4 + TWIN[e][1]) * 6] : B[j], drop = Math.max(C[o0] - l0, C[o1] - l1); if (drop < 0.004) continue;
+        const flat = drop < 0.3, nx = flat ? 0 : dx, ny = flat ? 1 : 0, nz = flat ? 0 : dz, sp = Math.hypot(C[o0 + 3], C[o0 + 4]), fo = clamp((drop - 0.2) * 1.4) * clamp(sp * 0.7 + 0.15);
+        for (const [o, k, y] of [[o0, k0, Math.min(l0, C[o0])], [o1, k1, Math.min(l1, C[o1])], [o1, k1, C[o1]], [o0, k0, C[o0]]]) put(o, x + OFF[k][0], y, z + OFF[k][1], nx, ny, nz, flat ? C[o + 1] : 0.35, C[o + 4] + (flat ? 0 : 1), flat ? C[o + 5] : fo);
       }
     }
     for (const k of ['position', 'normal', 'aW', 'aFoam']) { const a = g.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
@@ -665,7 +670,7 @@ export class World {
     if (g.treesDirty && (this.frame % 2 === 0)) { g.treesDirty = false; this.updateTrees(); }
     if (this.grassDirty && this.frame % 20 === 0) { this.grassDirty = false; this.updateGrass(); }
     if (Math.floor(g.t * 6) !== this.treeTick) { this.treeTick = Math.floor(g.t * 6); g.treesDirty = true; }
-    if (this.frame % 2 === 0) this.updateWater();
+    if (this.frame % (this.water.geometry.drawRange.count > 36000 ? 3 : 2) === 0) this.updateWater(); // a wide flood is a lot of water to shape
     if (this.frame % 8 === 0) this.updateData();
     if (this.frame % 15 === 0) this.updateCrops();
     if (this.frame % 10 === 0) for (const b of g.buildings) if (b.prog < 1) { const m = this.bmesh.get(b.id); if (m && m.userData.step !== Math.floor(b.prog * 6)) this.syncBuilding(b); }
