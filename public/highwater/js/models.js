@@ -477,6 +477,12 @@ export function trees(low = false) {
   const all = [mesh(O, 2), mesh(P, 3), mesh(Bi, 5), mesh(S, 6)]; // broad, pine, then their cousins: birch and spruce
   return leafy(all);
 }
+/** What is left of trees: a bare standing trunk, a stump, and the blue band tied round one worth saving. */
+export function remains() {
+  const a = '#8a7256', b = '#7a644a', S = [[-0.15, 0, -0.15, 0.3, 0.9, 0.3, b], [-0.12, 0.9, -0.12, 0.24, 0.8, 0.24, a], [-0.08, 1.7, -0.07, 0.16, 0.6, 0.15, a], [-0.05, 2.3, -0.03, 0.09, 0.3, 0.09, b]];
+  for (const [y, d, l, s] of [[1.05, 0, 0.6, 1], [1.35, 1, 0.5, -1], [1.6, 0, 0.46, -1], [1.85, 1, 0.38, 1], [2.1, 0, 0.26, 1]]) for (let k = 0; k < 3; k++) { const u = s * (0.1 + (k + 0.5) * l / 3), w = 0.11 - k * 0.02; S.push([d ? -w / 2 : u - l / 6, y + k * 0.1, d ? u - l / 6 : -w / 2, d ? w : l / 3, w, d ? l / 3 : w, k % 2 ? b : a]); }
+  return leafy([mesh(S, 4), mesh([[-0.19, 0, -0.19, 0.38, 0.24, 0.38, '#6d4a30'], [-0.15, 0.24, -0.15, 0.3, 0.03, 0.3, '#d2ab74'], [-0.27, 0, -0.08, 0.1, 0.1, 0.16, '#5f4029'], [0.17, 0, -0.04, 0.1, 0.12, 0.14, '#5f4029']], 5), mesh([[-0.22, 0.42, -0.22, 0.44, 0.17, 0.44, '#3f9fe0'], [0.2, 0.26, -0.05, 0.06, 0.24, 0.1, '#7cc4f2']], 0)]);
+}
 /** Trees of other latitudes: a palm for the tropics and a tall cactus for hot deserts. */
 export function farTrees() {
   const L = ['#ffffff', '#e6e6e6'], P = [], K = []; for (let k = 0; k < 6; k++) P.push([-0.1 + k * 0.035, k * 0.42, -0.1, 0.2, 0.43, 0.2, k % 2 ? '#8a6a44' : '#9a7850']);

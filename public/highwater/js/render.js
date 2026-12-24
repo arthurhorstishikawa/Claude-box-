@@ -3,7 +3,8 @@ import { N, KIND, idx } from './terrain.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
-import { MILL_Y, beast, rotor, building, farTrees, trees as treeGeo, part, mesh } from './models.js';
+import { MILL_Y, beast, rotor, building, farTrees, remains, trees as treeGeo, part, mesh } from './models.js';
+import { thinned } from './forest.js';
 import { Outland } from './outland.js';
 import { halfDay } from './climate.js';
 import { BUILD, faces } from './defs.js';
@@ -82,7 +83,7 @@ export class World {
     mat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-        varying vec3 vW; varying vec3 vWN; varying float vGlow; varying float vMask;
+        varying vec3 vW; varying vec3 vWN; varying float vGlow; varying float vMask; varying float vThin;
         uniform float uTime, uGust, uSnow; uniform vec2 uWind; uniform sampler2D uNoise;
         ${kind === 'GROUND' ? 'attribute float mask;' : ''} ${kind === 'MODEL' ? 'attribute float glow;' : ''} ${kind === 'TREE' ? 'attribute float leaf;' : ''}`)
         .replace('#include <project_vertex>', `
@@ -93,8 +94,11 @@ export class World {
           vec3 org = vec3(0.0);
         #endif
         wp = modelMatrix * wp; wn = mat3(modelMatrix) * wn;
-        vGlow = 0.0; vMask = 0.0;
-        ${kind === 'GROUND' ? 'vMask = mask;' : ''} ${kind === 'MODEL' ? 'vGlow = glow;' : ''} ${kind === 'TREE' ? 'vMask = leaf;' : ''}
+        vGlow = 0.0; vMask = 0.0; vThin = 0.0;
+        ${kind === 'GROUND' ? 'vMask = mask;' : ''} ${kind === 'MODEL' ? 'vGlow = glow;' : ''} ${kind === 'TREE' ? `vMask = leaf;
+        #ifdef USE_INSTANCING_COLOR
+          vThin = floor(instanceColor.r / 8.0 + 0.001) / 8.0; vColor.rgb = leaf > 0.5 ? color * vec3(instanceColor.r - vThin * 64.0, instanceColor.gb) : color * instanceColor.g; // bark keeps its own colour, and the red channel also carries how thin the crown is
+        #endif` : ''}
         ${kind === 'TREE' || kind === 'TUFT' || kind === 'CROP' ? `
           float wave = texture2D(uNoise, org.xz * 0.011 - uWind * uTime * 0.05).b * 2.0 - 0.55;
           float fl = sin(uTime * (3.0 + uGust * 5.0) + org.x * 1.7 + org.z * 2.3);
@@ -105,7 +109,7 @@ export class World {
         vW = wp.xyz; vWN = normalize(wn);
         vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vW; varying vec3 vWN; varying float vGlow; varying float vMask;
+        varying vec3 vW; varying vec3 vWN; varying float vGlow; varying float vMask; varying float vThin;
         uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uWater, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData;
         float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -136,7 +140,7 @@ export class World {
         ${kind === 'TREE' ? `
           float id = h13(floor(vW * 0.2)); vec3 leafC = uLeaf;
           diffuseColor.rgb *= mix(vec3(1.0), leafC, vMask);
-          if (vMask > 0.5 && uBare > 0.0 && grain < uBare) discard; lie *= mix(1.0, 0.9, vMask);` : ''}
+          if (vMask > 0.5 && grain < max(uBare, vThin)) discard; lie *= mix(1.0, 0.9, vMask);` : ''}
         ${kind === 'TUFT' ? 'diffuseColor.rgb *= uGrass; lie *= 0.0;' : ''}
         vec3 snowC = vec3(0.90, 0.94, 1.0) * (0.95 + 0.07 * grain);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.84, 0.95) * (0.8 + 0.35 * step(0.62, grain)), uIced * 0.42); diffuseColor.rgb = mix(diffuseColor.rgb, snowC, lie * up);
@@ -214,7 +218,7 @@ export class World {
   // ---------------------------------------------------------------- load a game
   attach(game, realm) {
     if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-    this.g = game; this.root = new THREE.Group(); this.scene.add(this.root);
+    this.g = game; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root);
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
       const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; this.root.add(m); this.chunks.push(m);
@@ -368,7 +372,8 @@ export class World {
   }
   updateTrees() {
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = V(), P = V(), ax = V(), c = new THREE.Color(), g = this.g, GW = 32, bins = new Map();
-    for (const t of g.trees) if (t.alive) { const k = t.type + (hash2(t.x, t.z, 71) > (t.type ? 0.6 : 0.68) ? 2 : 0), id = ((t.z / GW) | 0) * 64 + ((t.x / GW) | 0) * 4 + k; let L = bins.get(id); if (!L) bins.set(id, L = []); L.push(t); }
+    this.updateRemains();
+    for (const t of g.trees) if (t.alive && !t.dead) { const k = t.type + (hash2(t.x, t.z, 71) > (t.type ? 0.6 : 0.68) ? 2 : 0), id = ((t.z / GW) | 0) * 64 + ((t.x / GW) | 0) * 4 + k; let L = bins.get(id); if (!L) bins.set(id, L = []); L.push(t); }
     for (const [id, m] of this.groves) if (!bins.has(id)) m.count = 0;
     for (const [id, L] of bins) {
       let m = this.groves.get(id), n = 0; if (!m || m.instanceMatrix.count < L.length) { if (m) { this.root.remove(m); m.dispose(); } m = new THREE.InstancedMesh(this.treeGeos[id % 4], this.matTree, L.length + 24); m.castShadow = m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); const gx = ((id >> 2) % 16) * GW + GW / 2, gz = (id >> 6) * GW + GW / 2; let lo = 1e9, hi = -1e9; for (const t of L) { const y = g.terrain.bed[idx(t.x, t.z)]; lo = Math.min(lo, y); hi = Math.max(hi, y); } m.boundingSphere = new THREE.Sphere(V(gx, (lo + hi) / 2 + 2, gz), Math.hypot(GW * 0.75, (hi - lo) / 2 + 4) + 3); this.root.add(m); this.groves.set(id, m); }
@@ -378,11 +383,24 @@ export class World {
       const s = t.size * 1.18; S.set(s, s * (0.95 + r * 0.25), s); P.set(t.x + 0.5, y, t.z + 0.5); M.compose(P, Q, S); m.setMatrixAt(n, M);
       const a = this.U.uAutumn.value * (k ? 0.12 : 1);
       c.setRGB(lerp(0.86 + r * 0.26, 1.5 + r * 1.1, a), lerp(0.88 + hash2(t.x, t.z, 4) * 0.2, 0.72 + r * 0.35, a), lerp(0.8 + r * 0.2, 0.3, a));
-      if (k) c.multiplyScalar(id % 4 === 3 ? 0.62 : 0.74); else if (id % 4 === 2) c.multiplyScalar(1.16); m.setColorAt(n++, c);
+      if (k) c.multiplyScalar(id % 4 === 3 ? 0.62 : 0.74); else if (id % 4 === 2) c.multiplyScalar(1.16);
+      const d = clamp(((t.dry || 0) - 0.15) / 0.6), q = t.char || 0; if (d > 0) c.setRGB(lerp(c.r, k ? 1.5 : 2.0, d), lerp(c.g, k ? 0.48 : 0.66, d), lerp(c.b, 0.5, d)); if (q > 0.05) c.multiplyScalar(1 - 0.78 * Math.min(1, q * 1.2)); c.r += Math.floor(clamp(thinned(t)) * 7.99) * 8; m.setColorAt(n++, c);
       }
       m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
     }
     this.shadowDirty = true;
+  }
+
+  /** Dead trees, stumps, and the bands on the trees being saved. */
+  updateRemains() {
+    const g = this.g, R = this.rem ||= remains().map(q => { const m = new THREE.InstancedMesh(q, this.matTree, 1200); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.root.add(m); return m; }), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = V(), P = V(), ax = V(), c = new THREE.Color(), n = [0, 0, 0];
+    const put = (k, x, z, s, h) => { S.set(s, h, s); P.set(x + 0.5, g.terrain.bed[idx(x, z)], z + 0.5); M.compose(P, Q, S); R[k].setMatrixAt(n[k], M); R[k].setColorAt(n[k]++, c); };
+    for (const t of g.trees) if (t.alive && (t.dead || t.keep) && n[0] < 1200 && n[2] < 1200) {
+      const r = hash2(t.x, t.z, 3); if (t.fall) { ax.set(Math.sin(t.dir), 0, -Math.cos(t.dir)); Q.setFromAxisAngle(ax, -t.fall * t.fall * 1.5); } else Q.setFromAxisAngle(ax.set(0, 1, 0), Math.floor(r * 4) * 1.5708);
+      if (t.dead) { const f = 1 - 0.8 * (t.char || 0); c.setRGB(f, f * 0.97, f * (0.9 + 0.1 * r)); put(0, t.x, t.z, t.size * 1.1, t.size * (0.85 + r * 0.4)); } else { c.setRGB(1, 1, 1); put(2, t.x, t.z, 0.7 + 0.3 * t.size, 0.4 + 0.6 * t.size); }
+    }
+    Q.identity(); for (const s of g.stumps || []) { const r = hash2(s.i % N, (s.i / N) | 0, 3); c.setRGB(0.85 + r * 0.3, 0.85 + r * 0.25, 0.85 + r * 0.2); put(1, s.i % N, (s.i / N) | 0, 0.85 + r * 0.35, 0.8 + r * 0.6); }
+    R.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
   }
 
   buildGrass() {
@@ -444,6 +462,8 @@ export class World {
   buildPeople() {
     const mk = (g, cast = true) => { const m = new THREE.InstancedMesh(g, this.matModel, 90); m.castShadow = cast; m.frustumCulled = false; m.count = 0; this.root.add(m); return m; };
     this.pp = {
+      pail: mk(part([[-0.09, -0.58, -0.09, 0.18, 0.18, 0.18, '#8a6238'], [-0.1, -0.53, -0.1, 0.2, 0.03, 0.2, '#5b5148'], [-0.1, -0.4, -0.015, 0.02, 0.14, 0.03, '#5b5148'], [0.08, -0.4, -0.015, 0.02, 0.14, 0.03, '#5b5148'], [-0.1, -0.27, -0.015, 0.2, 0.02, 0.03, '#5b5148']])),
+      full: mk(part([[-0.075, -0.41, -0.075, 0.15, 0.025, 0.15, '#6cc3f0']]), false),
       body: mk(part([[-0.17, 0.3, -0.11, 0.34, 0.38, 0.22, '#ffffff'], [-0.19, 0.24, -0.13, 0.38, 0.16, 0.26, '#eeeeee'], [-0.185, 0.4, -0.125, 0.37, 0.055, 0.25, '#7a5a3c'], [-0.035, 0.395, 0.12, 0.07, 0.065, 0.02, '#e0b860'], [-0.07, 0.6, 0.105, 0.14, 0.08, 0.02, '#d8d8d8']])),
       head: mk(part([[-0.13, 0.69, -0.13, 0.26, 0.26, 0.26, '#ffffff'], [-0.08, 0.8, 0.12, 0.04, 0.05, 0.02, '#222222'], [0.04, 0.8, 0.12, 0.04, 0.05, 0.02, '#222222'], [-0.025, 0.75, 0.13, 0.05, 0.05, 0.03, '#e6d2c4'], [-0.15, 0.79, -0.03, 0.03, 0.07, 0.07, '#f0e2d8'], [0.12, 0.79, -0.03, 0.03, 0.07, 0.07, '#f0e2d8']])),
       hair: mk(part([[-0.15, 0.86, -0.16, 0.3, 0.13, 0.3, '#ffffff'], [-0.15, 0.7, -0.16, 0.3, 0.2, 0.08, '#ffffff']]), false),
@@ -491,7 +511,7 @@ export class World {
     const units = this.g.raid?.units || [], all = units.length ? [...this.g.people, ...units] : this.g.people, guard = new Set(); for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id); const babe = this.g.t - 1.6 / PACE; let arm = Math.floor(this.g.arms || 0), sp = 0, hm = 0, sh = 0;
     for (const k in this.pp) this.pp[k] = this.roomFor(this.pp[k], all.length * (k === 'leg' || k === 'arm' || k === 'fist' ? 2 : 1));
     const p = this.pp, O = new THREE.Object3D(), L = new THREE.Object3D(), M = new THREE.Matrix4(), c = new THREE.Color(), g = this.g; let n = 0, pack = 0; const held = { hoe: 0, chop: 0, pick: 0, hammer: 0 };
-    const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], cloth = ['#6b5a48', '#4d4a44', '#7d6a50', '#55483c'], cape = ['#8f9a5c', '#b08a52', '#7f97a8', '#b5674a'], num = { hair: 0, long: 0, beard: 0, straw: 0, cloak: 0 }, wx = g.weather.now, foul = wx.rain > 0.12 || wx.snow > 0.1 || wx.temp < -1, hot = wx.temp > 23 && wx.cloud < 0.6 && !g.isNight, hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
+    const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], cloth = ['#6b5a48', '#4d4a44', '#7d6a50', '#55483c'], cape = ['#8f9a5c', '#b08a52', '#7f97a8', '#b5674a'], num = { pail: 0, full: 0, hair: 0, long: 0, beard: 0, straw: 0, cloak: 0 }, wx = g.weather.now, foul = wx.rain > 0.12 || wx.snow > 0.1 || wx.temp < -1, hot = wx.temp > 23 && wx.cloud < 0.6 && !g.isNight, hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
     for (const q of all) {
       const post = q.side ? q.side : q.job && guard.has(q.job) ? 'guard' : '', mail = post === 'guard' && this.g.bmap?.get(q.job)?.kind === 'guard' && arm-- > 0;
       if (q.inside || q.away || q.delay > 0 || (q.born > babe)) continue;
@@ -508,8 +528,9 @@ export class World {
       }
       for (const s of [0, 1]) {
         L.position.set(s ? 0.09 : -0.09, 0.3, 0); L.rotation.set(wk * (s ? 0.8 : -0.8), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.leg.setMatrixAt(n * 2 + s, M); p.leg.setColorAt(n * 2 + s, c.set(cloth[q.id % 4]));
-        const swing = jab && s ? -1.5 + Math.sin(time * 9 + q.id) * 0.35 : q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && (s || q.tool !== 'hammer') ? stroke + (s ? 0 : 0.14) : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);
+        const swing = jab && s ? -1.5 + Math.sin(time * 9 + q.id) * 0.35 : q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && (s || q.tool !== 'hammer') ? stroke + (s ? 0 : 0.14) : q.goal?.act === 'pour' && s ? (q.at === 'pour' ? -1.3 : -0.15) : q.at === 'fill' && s ? -0.7 : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);
         L.position.set(s ? 0.225 : -0.225, 0.66, 0); L.rotation.set(swing, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.arm.setMatrixAt(n * 2 + s, M); p.arm.setColorAt(n * 2 + s, c.set(q.side === 'foe' ? '#4a3a34' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.fist.setMatrixAt(n * 2 + s, M); p.fist.setColorAt(n * 2 + s, c.set(skin[q.skin]));
+        if (s && q.goal && (q.goal.act === 'fill' || q.goal.act === 'pour') && !q.swept) { p.pail.setMatrixAt(num.pail++, M); if (q.pail) p.full.setMatrixAt(num.full++, M); }
         if (busy && s) { L.position.set(q.tool === 'hammer' ? 0.225 : 0.1, 0.66 - 0.28 * Math.cos(swing), -0.28 * Math.sin(swing)); L.rotation.set(swing - (hoe ? 0.12 : 0.5), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p[q.tool].setMatrixAt(held[q.tool]++, M); }
       }
       if (post) {

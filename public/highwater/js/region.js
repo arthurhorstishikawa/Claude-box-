@@ -9,6 +9,7 @@ import { BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
 import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
+import { mendAway } from './forest.js';
 import { toil } from './heat.js';
 import { BEASTS, TIRED, lieFallow, mendSoil, muck, reaped, sicken, tend } from './land.js';
 import { appetite, frail, grown, learn, lives, mourn, pack, remember, settle, worth } from './people.js';
@@ -190,7 +191,7 @@ export class Realm {
     const d = T.snap, W = T.W, R = d.res, r = T.rng ||= new Rng(T.seed + 5); T.t += dt; d.t = T.t;
     const now = W.update(T.t, dt, T.t * DAY), gust = W.gust, q = W.discharge, C = W.cells || []; note(d.book, T.t, dt, now, gust, q);
     d.snow = clamp((d.snow || 0) + (now.snow * 2.6 - Math.max(0, now.temp) * 0.16 - now.rain * 1.5) * dt); d.ice = clamp((d.ice || 0) + (now.glaze * 2.1 - Math.max(0, now.temp) * 0.45 - 0.1) * dt, 0, 1.5);
-    this.weather(T, d, W, now, gust, q, C, dt);
+    this.weather(T, d, W, now, gust, q, C, dt); mendAway(d, dt);
     // hands and what they make
     const at = new Map(), kind = new Map(d.buildings.map(b => [b.id, b.kind])); let free = 0; for (const p of d.people) if (p.job) at.set(p.job, (at.get(p.job) || 0) + worth(p, kind.get(p.job), T.t)); else if (grown(p, T.t)) free++;
     const pop = d.people.length, mouths = appetite(d.people, T.t), lean = R.food < pop * 4; if (lean) for (const b of d.buildings) if (at.has(b.id) && !['field', 'fold', 'fisher', 'glass'].includes(b.kind)) { free += at.get(b.id); at.delete(b.id); } // hungry villages drop everything and forage

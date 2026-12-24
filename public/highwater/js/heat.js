@@ -3,6 +3,7 @@ import { clamp, smooth } from './util.js';
 import { N, KIND, idx, inside } from './terrain.js';
 import { BUILD } from './defs.js';
 import { frail } from './people.js';
+import { canopy } from './forest.js';
 
 const OPEN_AIR = ['field', 'fold', 'fisher', 'quarry', 'claypit', 'lumber'], AT_FIRES = ['kiln', 'furnace', 'smithy'];
 const COOLER = 6; // degrees a full tree crown takes off how hot it feels
@@ -10,7 +11,7 @@ const COOLER = 6; // degrees a full tree crown takes off how hot it feels
 /** How deep the shade is on a spot, 0 to 1, from the trees that stand over it. */
 export function shadeAt(g, x, z) {
   let n = 0; const X = x | 0, Z = z | 0;
-  for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const d = a * a + b * b; if (d < 8 && inside(X + a, Z + b)) { const t = g.treeAt.get(idx(X + a, Z + b)); if (t && t.alive && !t.fall) n += t.size * (d < 3 ? 1 : 0.45); } }
+  for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const d = a * a + b * b; if (d < 8 && inside(X + a, Z + b)) { const t = g.treeAt.get(idx(X + a, Z + b)); if (t && t.alive && !t.fall) n += canopy(t) * (d < 3 ? 1 : 0.45); } }
   return clamp(n / 1.4);
 }
 /** Shade on the four sides of a building. */

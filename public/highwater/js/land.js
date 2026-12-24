@@ -94,7 +94,7 @@ export function runout(T, i) {
 export function slopes(g) {
   if (g._hill && Math.abs(g.t - g._hill.t) < 0.5 && !g._hill.stale) return g._hill;
   const T = g.terrain, root = new Float32Array(N * N), score = new Float32Array(N * N), threat = new Float32Array(N * N), list = [];
-  for (const t of g.trees) if (t.alive && !t.fall) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (inside(t.x + a, t.z + b)) root[idx(t.x + a, t.z + b)] += (0.35 + 0.65 * t.size) * (a * a + b * b > 5 ? 0.5 : 1);
+  for (const t of g.trees) if (t.alive && !t.fall) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (inside(t.x + a, t.z + b)) root[idx(t.x + a, t.z + b)] += (0.35 + 0.65 * t.size) * (t.dead ? 0.4 : 1) * (a * a + b * b > 5 ? 0.5 : 1);
   for (let z = 5; z < N - 5; z++) for (let x = 5; x < N - 5; x++) {
     const i = idx(x, z); if (T.kind[i] === KIND.BED || T.kind[i] === KIND.ROCK || T.lip[i] < 4 || g.occ[i]) continue;
     const h = T.base[i], drop = h - Math.min(T.base[i + 5], T.base[i - 5], T.base[i + 5 * N], T.base[i - 5 * N]); if (drop < 2) continue;

@@ -154,6 +154,9 @@ JavaScript with a vendored three.js, so it needs no build step.
   Children play and eat less, the old bring lore, and heat, cold and hunger are hardest on both.
 - **A new start each time**: the first valley is drawn at random, from river valley, high valley, low
   country, dry country or deep forest, between 6 and 53 degrees north, and the world is laid out round it.
+- **Woods that suffer and mend** (`forest.js`): storms snap branches, fire scorches, drought browns and
+  standing water drowns; crowns regrow and broadleaves sprout from stump and root. Trees marked under
+  Ground, Save are spared the axe, and free hands carry them water from river, well or cistern.
 - **Great heat** (`heat.js`): outdoor work slows, the old and small suffer first, and everyone rests in
   the shade at midday. Trees and thick walls cool, flocks need water close by, and once in several
   years a heatwave sits over the land for days.
