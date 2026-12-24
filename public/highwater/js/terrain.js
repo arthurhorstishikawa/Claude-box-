@@ -4,11 +4,24 @@ import { Rng, clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 export const N = 128;
 export const idx = (x, z) => z * N + x;
 export const inside = (x, z) => x >= 0 && z >= 0 && x < N && z < N;
+/**
+ * What sort of valley a seed grows. The site is carried in the seed itself (hundred-thousands),
+ * so the flood map, the weather and a saved game all agree on it without being told.
+ * lean: degrees warmer or colder · wide: floodplain · hill: steepness · bare: height where rock shows
+ */
+export const SITES = [
+  { name: 'River valley', wide: 1, hill: 1, bare: 11, soil: 1, trees: 1, lean: 0, wet: 1, gale: 1 },
+  { name: 'High valley', wide: 0.72, hill: 1.3, bare: 6, soil: 0.86, trees: 0.9, lean: -4.5, wet: 1.05, gale: 1.5 },
+  { name: 'Low country', wide: 1.5, hill: 0.55, bare: 13, soil: 1.1, trees: 0.7, lean: 2, wet: 1.3, gale: 1.2 },
+  { name: 'Dry country', wide: 0.9, hill: 0.85, bare: 8, soil: 0.92, trees: 0.2, lean: 4, wet: 0.6, gale: 1 },
+  { name: 'Deep forest', wide: 0.85, hill: 0.95, bare: 12, soil: 0.98, trees: 1.6, lean: -1, wet: 1.2, gale: 0.7 },
+];
+export const siteOf = seed => Math.floor(seed / 1e5) % SITES.length;
 export const KIND = { GRASS: 0, SAND: 1, ROCK: 2, BED: 3, DIRT: 4 };
 
 export class Terrain {
   constructor(seed) {
-    this.seed = seed;
+    this.seed = seed; this.site = siteOf(seed); this.S = SITES[this.site];
     const r = new Rng(seed);
     this.p1 = r.range(0, 6.28); this.p2 = r.range(0, 6.28); this.a1 = r.range(9, 13); this.a2 = r.range(3, 5);
     this.base = new Float32Array(N * N);   // natural ground
@@ -37,14 +50,15 @@ export class Terrain {
   height(x, z) {
     const s = this.seed & 1023;
     const F = this.plain(z), d = this.riverDist(x, z), west = x < this.riverX(z);
-    const wide = (west ? 21 : 14) + (noise2(x * 0.035, z * 0.035, s) - 0.5) * 16;
+    const span = (west ? 21 : 14) + (noise2(x * 0.035, z * 0.035, s) - 0.5) * 16;
+    const wide = span * this.S.wide;
     let h = F + 0.012 * d + (fbm(x * 0.07, z * 0.07, s + 3, 3) - 0.5) * 1.1;
     // an old oxbow: a low swale that floods first
     const ox = Math.abs(d - wide * 0.62) / 2.6;
     if (ox < 1) h -= (1 - ox * ox) * 0.55 * smooth(0.45, 0.7, noise2(z * 0.05, 3.1, s + 9));
     h += smooth(wide, wide + 5, d) * 1.7;
     const hill = Math.max(0, d - wide - (west ? 22 : 9));
-    h += Math.pow(hill, 1.18) * 0.17 * (0.45 + 1.1 * fbm(x * 0.028, z * 0.028, s + 5, 4));
+    h += Math.pow(hill, 1.18) * 0.17 * this.S.hill * (0.45 + 1.1 * fbm(x * 0.028, z * 0.028, s + 5, 4));
     h += smooth(6, 40, hill) * (fbm(x * 0.05, z * 0.05, s + 8, 4) - 0.35) * 9;
     const half = 3.6 + (noise2(z * 0.06, 1.7, s + 4) - 0.5) * 1.6;
     if (d < half + 1.6) h = lerp(F - 1.75, Math.min(h, F + 0.2), smooth(half - 1.1, half + 1.6, d));
@@ -63,9 +77,10 @@ export class Terrain {
       let k = KIND.GRASS;
       if (above < -0.7) k = KIND.BED;
       else if (d < 7 && noise2(x * 0.3, z * 0.3, s + 2) > 0.45) k = KIND.SAND;
-      else if (above > 11 + noise2(x * 0.15, z * 0.15, s) * 5) k = KIND.ROCK;
+      else if (above > this.S.bare + noise2(x * 0.15, z * 0.15, s) * 5) k = KIND.ROCK;
+      if (this.site === 3 && k === KIND.GRASS && above > 1 && noise2(x * 0.07, z * 0.07, s + 61) > 0.6) k = KIND.SAND;
       this.kind[i] = k;
-      this.fert[i] = clamp(1.05 - Math.max(0, above) * 0.12 + (hash2(x, z, s) - 0.5) * 0.08, 0.35, 1.1);
+      this.fert[i] = this.S.soil * clamp(1.05 - Math.max(0, above) * 0.12 + (hash2(x, z, s) - 0.5) * 0.08, 0.35, 1.1);
     }
     // village heart: flat ground on the terrace, a short walk from the water
     let best = -1e9; this.home = { x: 40, z: 64 };
@@ -78,7 +93,7 @@ export class Terrain {
         if (q < 0.6) room++;
         if (Math.abs(a) < 4 && Math.abs(b) < 4) flat += q;
       }
-      const sc = room * 0.6 - flat * 3 - Math.abs(d - 26) * 0.8 - Math.abs(z - 64) * 0.15;
+      const sc = room * 0.6 - flat * 3 - Math.abs(d - 26 * Math.max(1, this.S.wide * 1.1)) * 0.8 - Math.abs(z - 64) * 0.15;
       if (sc > best) { best = sc; this.home = { x, z }; }
     }
     // rock outcrops within reach for quarrying
@@ -113,8 +128,9 @@ export class Terrain {
       if (dh < 9) continue;
       const g = fbm(x * 0.075, z * 0.075, s + 21, 3);
       let p = above > 3 ? smooth(0.42, 0.6, g) * 0.3 : above > 1.2 ? smooth(0.5, 0.64, g) * 0.24 : smooth(0.56, 0.7, g) * 0.1 + (d < 9 ? 0.05 : 0);
+      p = Math.min(0.62, p * this.S.trees);
       if (dh < 16) p *= 0.4;
-      if (hash2(x, z, s + 40) < p) this.trees.push(makeTree(x, z, above > 6 || hash2(x, z, s + 41) > 0.72 ? 1 : 0, 0.75 + hash2(x, z, s + 42) * 0.5));
+      if (hash2(x, z, s + 40) < p) this.trees.push(makeTree(x, z, above > 6 || this.site === 1 || hash2(x, z, s + 41) > 0.72 ? 1 : 0, 0.75 + hash2(x, z, s + 42) * 0.5));
     }
   }
 

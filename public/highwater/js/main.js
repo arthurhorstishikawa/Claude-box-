@@ -1,5 +1,6 @@
 // Highwater: boot, input, saving and the frame loop.
-import { Game } from './village.js';
+import { DAY, Game } from './village.js';
+import { Realm } from './region.js';
 import { World } from './render.js';
 import { Fx } from './fx.js';
 import { Sound } from './audio.js';
@@ -29,6 +30,16 @@ class App {
     this.game = game; this.stage = null; this.world.overlay = null; this.replay = null; this.floodBusy = false; this.job = null;
     this.world.attach(game); this.fx.attach(game); this.askRisk();
   }
+  /** Take up a whole region: the settlement being played, and the rest under their stewards. */
+  rule(realm) { this.realm = realm; realm.on((t, d) => { if (t === 'settled') { this.ui.settled(d); this.save(true); } }); this.use(realm.game); }
+  /** Ride to another settlement and carry on from there. */
+  visit(id) {
+    const T = this.realm.town(id); if (!T || this.riding || T.id === this.realm.here) return; this.riding = true; if (this.mode) this.endMode(); this.ui.close();
+    const v = $('#veil'); v.querySelector('p').textContent = `Riding to ${T.name}`; v.hidden = false; const speed = this.speed;
+    setTimeout(() => { // let the veil paint before the valley is carved
+      try { this.use(this.realm.visit(id)); this.begin(); this.setSpeed(speed || 1); this.save(true); this.ui.toast(`You are in ${T.name}`, 'info'); } finally { this.riding = false; this.last = 0; v.hidden = true; }
+    }, 60);
+  }
   askRisk() { const seed = this.game.seed; if (this.worker) this.worker.postMessage({ type: 'risk', seed }); else setTimeout(() => { if (this.game.seed === seed && !this.game.risk) this.fromWorker({ type: 'risk', seed, ...risk(seed) }); }, 1200); }
   fromWorker(m) {
     if (m.type === 'risk' && m.seed === this.game.seed) { this.game.risk = m.map; this.stage = m.stage; }
@@ -39,36 +50,52 @@ class App {
   title() {
     this.playing = false; document.body.classList.add('titled'); $('#title').classList.remove('gone');
     const saved = this.saved, b = $('#tbtn');
-    b.innerHTML = (saved ? '<button class="btn go" data-t="go">Continue</button><button class="btn" data-t="new">New valley</button>' : '<button class="btn go" data-t="new">Light the first fire</button>');
-    b.onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (!t) return; this.sound.start(); if (t === 'go') { try { this.use(Game.load(JSON.parse(JSON.stringify(this.saved)))); } catch (err) { console.error(err); this.use(new Game(this.seed())); } this.begin(); } else this.newGame(); };
+    b.innerHTML = (saved ? '<button class="btn go" data-t="go">Continue</button><button class="btn" data-t="new">Start anew</button>' : '<button class="btn go" data-t="new">Light the first fire</button>');
+    b.onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (!t) return; this.sound.start(); if (t === 'go') { try { this.rule(Realm.load(JSON.parse(JSON.stringify(this.saved)))); } catch (err) { console.error(err); this.rule(new Realm(this.seed())); } this.begin(); } else this.newGame(); };
     // a storm to look at while you decide
     this.game.weather.demo = { rain: 0.75, wind: 78, cloud: 0.96, hail: 0, bolt: 0.45, snow: 0, fog: 0, temp: 12, up: 0.5, dir: 0.4 };
     Object.assign(this.world.rig, { tpitch: 0.27, tdist: 27, pitch: 0.27, dist: 27 });
   }
-  toTitle() { this.ui.close(); this.saved = this.game.save(); this.title(); }
+  toTitle() { this.ui.close(); this.saved = this.realm.save(); this.title(); }
   seed() { return 1 + Math.floor(Math.random() * 99999); }
   newGame() {
-    const fresh = new Game(this.seed()); this.use(fresh); this.begin();
+    this.rule(new Realm(this.seed())); this.begin();
     this.ui.card('<h2>Eight people, one river</h2><p>The river feeds your fields and one day it will come for your homes. Watch the sky strip at the top: storms show there first.</p><p>Drag to move, pinch to zoom, twist to turn. Start with a field.</p><div class="row"><button class="btn go" data-act="hide">Begin</button></div>');
   }
   begin() {
     this.playing = true; this.game.weather.demo = null; this.game.weather.update(this.game.t, 1e-6, this.game.real); document.body.classList.remove('titled'); $('#title').classList.add('gone');
     this.ui.attach(this.game); this.ui.bell(); this.setSpeed(1); const r = this.world.rig; r.tlift = 0; r.tpitch = 0.62; r.tdist = 36; r.tyaw = 0.55;
   }
-  save() {
-    if (this.game.over) { this.saved = null; try { localStorage.removeItem(KEY); } catch {} this.cloud(null); return; }
-    const d = this.game.save(); d.at = Date.now(); this.saved = d; const s = JSON.stringify(d); try { localStorage.setItem(KEY, s); } catch {} this.cloud(s);
+  save(now) {
+    if (now) this.cloudAt = 0;
+    if (this.game.over) {
+      if (this.realm.towns.some(T => T.snap)) return; // the tribe lives on elsewhere; wait until someone picks up the thread
+      this.saved = null; try { localStorage.removeItem(KEY); } catch {} this.cloud(null); return; }
+    const d = this.realm.save(); d.at = Date.now(); this.saved = d; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {} this.cloud(d);
   }
   /** Keep a copy with the artifact, so a village survives a new phone. Quietly optional. */
-  cloud(s) {
-    if (!this.doc || this.cloudBusy) return; const now = Date.now(); if (s && now - (this.cloudAt || 0) < 40000) return; this.cloudAt = now; this.cloudBusy = true;
-    Promise.resolve(s ? this.doc.set({ save: s, at: now }) : this.doc.delete()).catch(() => {}).finally(() => { this.cloudBusy = false; });
+  cloud(d) {
+    if (!this.doc || this.cloudBusy) return; const now = Date.now(); if (d && now - (this.cloudAt || 0) < 40000) return; this.cloudAt = now; this.cloudBusy = true;
+    this.push(d, now).catch(() => {}).finally(() => { this.cloudBusy = false; });
+  }
+  /** One document for the settlement being played and one for each of the others: changed ones first, then the stalest. */
+  async push(d, now) {
+    if (!d) { await this.doc.delete(); return; }
+    const R = this.realm, away = d.towns.filter(T => T.id !== d.here), sent = this.sent ||= new Map(), due = away.filter(T => R.dirty.has(T.id) || !sent.has(T.id)); if (!due.length && away.length) due.push(away.reduce((a, b) => (sent.get(a.id) <= sent.get(b.id) ? a : b)));
+    const main = JSON.stringify({ ...d, towns: d.towns.map(T => (T.id === d.here ? T : { id: T.id, name: T.name, seed: T.seed, days: T.days, ref: true })) }), rest = due.map(T => [T.id, JSON.stringify(T)]); // written out now, before play moves on
+    for (const [id, s] of rest) { await this.doc.collection('towns').doc(`t${id}`).set({ save: s, at: now, clim: d.clim }); sent.set(id, now); R.dirty.delete(id); }
+    await this.doc.set({ save: main, at: now });
+  }
+  async pull(v) {
+    const d = JSON.parse(v.save); if (!d.towns?.some(T => T.ref)) return d;
+    const got = await Promise.all(d.towns.map(async T => { if (!T.ref) return T; const s = (await this.doc.collection('towns').doc(`t${T.id}`).get()).data(); return s && s.clim === d.clim ? JSON.parse(s.save) : null; }));
+    if (got.some(T => !T || !T.snap)) throw new Error('A settlement is missing from the cloud save'); d.towns = got; return d;
   }
   async findCloud() {
     try {
       if (!window.claude?.use) return; const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return;
       const doc = db.doc(`data/users/${id}/highwater`), snap = await doc.get(); const v = snap.exists ? snap.data() : null;
-      if (v?.save && (!this.saved || v.at > (this.saved.at || 0) + 5000)) { this.saved = JSON.parse(v.save); if (!this.playing) this.title(); }
+      if (v?.save && (!this.saved || v.at > (this.saved.at || 0) + 5000)) { this.doc = doc; const d = await this.pull(v); d.at = v.at; if (!this.playing) { this.saved = d; this.title(); } }
       this.doc = doc;
     } catch (e) { console.warn('No cloud save', e); }
   }
@@ -170,7 +197,7 @@ class App {
     requestAnimationFrame(q => this.frame(q)); const raw = this.last ? (t - this.last) / 1000 : 0.016; this.last = t; const dt = clamp(raw, 0.001, 0.1); this.time += dt; const g = this.game; if (!g) return;
     let gdt = this.playing ? dt * this.speed : dt; if (this.playing) for (const k of this.keys) { const r = this.world.rig, v = r.dist * dt * 0.9, s = Math.sin(r.yaw), c = Math.cos(r.yaw), f = { w: [-s, -c], arrowup: [-s, -c], s: [s, c], arrowdown: [s, c], a: [-c, s], arrowleft: [-c, s], d: [c, -s], arrowright: [c, -s] }[k]; if (f) { r.tx += f[0] * v; r.tz += f[1] * v; } if (k === 'q') r.tyaw -= dt * 1.4; if (k === 'e') r.tyaw += dt * 1.4; }
     if (!this.playing) { this.world.rig.tyaw += dt * 0.045; const f = g.t; g.t = 1.62; g.water.inflow = 12; g.real += dt; const now = g.weather.update(1.62, 0, g.real); g.weather.discharge = 12; g.bmap = new Map(g.buildings.map(b => [b.id, b])); g.water.advance(dt * 8, 6); if (Math.random() < dt * 0.42) { const a = Math.random() * 6.28, d = 24 + Math.random() * 34, x = clamp(64 + Math.cos(a) * d, 3, 124), z = clamp(64 + Math.sin(a) * d, 3, 124); this.fx.bolt({ x, z, y: g.ground(x, z) }); } g.t = f; }
-    else if (this.speed > 0) { const n = Math.max(1, Math.ceil(gdt / 0.06)); for (let i = 0; i < n; i++) g.update(gdt / n); } else g.weather.cells = g.weather.cellsAt(g.t);
+    else if (this.speed > 0) { const n = Math.max(1, Math.ceil(gdt / 0.06)); for (let i = 0; i < n; i++) g.update(gdt / n); if (!g.over) this.realm.tick(gdt / DAY); } else g.weather.cells = g.weather.cellsAt(g.t);
     if (this.slice) this.slice(); this.overlayTick(dt); this.world.update(dt, gdt, this.time); this.fx.update(dt, gdt, this.time); this.world.adapt(raw * 1000); this.world.draw();
     const W = g.weather, r = this.world.rig; this.sound.update(dt, { rain: this.fx.localRain || 0, hail: this.fx.localHail || 0, gust: W.gust + W.twistAt(r.x, r.z) * 0.7 + (W.twister ? 40 * clamp(1 - Math.hypot(W.twister.x - r.x, W.twister.z - r.z) / 90) : 0), q: W.discharge, nearRiver: clamp(1.3 - Math.abs(r.x - g.terrain.riverX(r.z)) / 50) * clamp(1.4 - r.dist / 80), night: g.isNight, temp: W.now.temp });
     const sel = this.sel, ring = this.world.ring; ring.visible = !!(sel && g.people.includes(sel) && !sel.inside && this.ui.open === 'person'); if (ring.visible) { ring.position.set(sel.x, sel.y + 0.05, sel.z); this.world.rig.tx = sel.x; this.world.rig.tz = sel.z; }
@@ -182,8 +209,8 @@ function boot(data) {
   const app = window.highwater = new App();
   try { const s = localStorage.getItem(KEY); if (s) app.saved = JSON.parse(s); } catch {}
   if (data?.save) app.saved = data.save;
-  app.use(new Game(app.saved?.seed || 7)); app.title(); requestAnimationFrame(t => app.frame(t)); app.findCloud();
-  window.claude?.hot?.snapshot?.(() => (app.playing && !app.game.over ? { save: app.game.save() } : {}));
+  app.use(new Game(app.saved?.seed || 7)); app.realm = { save: () => app.saved }; app.title(); requestAnimationFrame(t => app.frame(t)); app.findCloud();
+  window.claude?.hot?.snapshot?.(() => (app.playing && !app.game.over ? { save: app.realm.save() } : {}));
 }
 const start = d => { try { boot(d); } catch (e) { console.error(e); const l = $('#load'); if (l) l.textContent = 'This browser could not start the 3D view. Try an up-to-date browser with WebGL 2.'; } };
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});

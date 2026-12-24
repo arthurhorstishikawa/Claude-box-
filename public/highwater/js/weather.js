@@ -4,6 +4,7 @@
 // Everything is a pure function of time and the list of scheduled systems, so a forecast is
 // simply the same function evaluated ahead with an honest amount of error mixed in.
 import { Rng, clamp, hash2, lerp, smooth, wobble } from './util.js';
+import { SITES, siteOf } from './terrain.js';
 
 export const SEASON = 6, YEAR = 24;
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
@@ -61,11 +62,12 @@ const OPENING = [
 ];
 
 export class Weather {
-  constructor(seed) {
-    this.seed = seed;
+  /** opt.clim: the climate a whole region shares; opt.at: begin the record here instead of at the beginning. */
+  constructor(seed, opt = {}) {
+    this.seed = seed; this.clim = opt.clim ?? seed; this.site = SITES[siteOf(seed)];
     this.rng = new Rng(seed * 31 + 7);
     this.systems = [];
-    this.arid = hash2(seed, 17, 4) < 0.28 ? 1 : 0;   // about one valley in four has desert to the west
+    this.arid = siteOf(seed) ? +(siteOf(seed) === 3) : hash2(seed, 17, 4) < 0.28 ? 1 : 0;   // about one valley in four has desert to the west
     this.parch = 0.2;                                // dryness of the ground as the schedule sees it, 0 wet to 1.3
     this.dryness = 0.2;                              // and as it is right now
     this.lastTwist = 0;
@@ -73,8 +75,9 @@ export class Weather {
     this.head = 0;
     for (const o of OPENING) Object.assign(this.add(o.type, o.t0, o.dur, o.power), { eA: 0, sly: false });
     this.head = 6.6;
+    if (opt.at) { this.systems = []; this.head = opt.at + 0.8; }
     // upstream catchment
-    this.quick = 3; this.wet = 0.35; this.pack = 0.5; this.dam = 0;
+    this.quick = 3; this.wet = 0.35; this.pack = opt.at && seasonOf(opt.at) !== 3 ? 0 : 0.5; this.dam = 0;
     this.discharge = 7;
     this.gust = 0; this.now = null;
     this.demo = null;
@@ -104,7 +107,7 @@ export class Weather {
 
   /** Every year has its own character: degrees above or below normal for its summer (0) or winter (1). */
   yearHeat(y, winter = 0) {
-    const h = hash2(this.seed * 3 + winter, y, 61 + winter) * 2 - 1, swing = Math.sin(y / 7 * Math.PI * 2 + hash2(this.seed, 5, 77) * 6.28); // plus a slow run of warm and cool years
+    const h = hash2(this.clim * 3 + winter, y, 61 + winter) * 2 - 1, swing = Math.sin(y / 7 * Math.PI * 2 + hash2(this.clim, 5, 77) * 6.28); // plus a slow run of warm and cool years
     return clamp(h * 3.6 + swing * 1.1, -4, 4.5) * (winter ? 0.75 : 1) * (y <= 0 ? 0.35 : 1);
   }
   /** The same, blended through the year so spring and autumn lead from one to the next. */
@@ -113,12 +116,13 @@ export class Weather {
     return lerp(at(i), at(i + 1), smooth(0.2, 0.8, u - i));
   }
   /** In some hot summers the rains fail as well. */
-  drought(t) { return seasonOf(t) === 1 && this.yearHeat(yearOf(t)) > 1 && hash2(this.seed, yearOf(t), 23) < 0.68; }
+  drought(t) { return seasonOf(t) === 1 && this.yearHeat(yearOf(t)) > 1 && hash2(this.clim, yearOf(t), 23) < 0.68; }
 
   /** What the sky could plausibly do, given season, warmth and how dry the ground has become. */
   odds(at) {
     const w = { ...WEIGHTS[seasonOf(at)] }, T = this.baseTemp(at), dry = this.parch, fail = this.drought(at), scale = (k, n) => { if (w[k]) w[k] *= n; };
-    for (const k of ['rain', 'deluge', 'thunder', 'hail']) scale(k, (fail ? 0.3 : 1) * (this.arid ? 0.7 : 1));
+    for (const k of ['rain', 'deluge', 'thunder', 'hail']) scale(k, (fail ? 0.3 : 1) * (this.arid ? 0.7 : 1) * this.site.wet);
+    scale('gale', this.site.gale);
     scale('heat', (fail ? 1.6 : 1) * (this.arid ? 1.5 : 1) * clamp(1 + 0.3 * this.anomaly(at), 0.2, 2)); scale('rain', clamp(1 - 0.1 * this.anomaly(at), 0.6, 1.4)); scale('fog', 1 - clamp(dry * 1.4));
     // thunder, hail and squalls need warm air; snow needs cold
     scale('thunder', smooth(5, 11, T)); scale('hail', smooth(12, 18, T)); scale('squall', smooth(8, 14, T)); scale('blizzard', smooth(4, 0, T));
@@ -143,7 +147,7 @@ export class Weather {
       for (const k in w) { pick -= w[k]; if (pick <= 0) { type = k; break; } }
       // Never two years without a real flood.
       const lastBig = this.systems.filter(s => s.type === 'deluge').pop();
-      if (season !== 3 && season !== 1 && (!lastBig || at - lastBig.t0 > 15)) type = 'deluge';
+      if (season !== 3 && season !== 1 && (!lastBig || at - lastBig.t0 > 15 / Math.min(1, this.site.wet))) type = 'deluge';
       let power = r.range(0.28, 0.78) + Math.min(0.32, year * 0.1);
       if (type === 'deluge') power += 0.12;
       if (year === 0 && ['squall', 'gale', 'hail'].includes(type)) power = Math.min(power, 0.45); // the first year is hard enough
@@ -212,7 +216,7 @@ export class Weather {
 
   baseTemp(t) {
     const yr = ((t % YEAR) + YEAR) % YEAR;
-    return 11 + 13 * Math.cos((yr - 8) / YEAR * Math.PI * 2) + this.anomaly(t);
+    return 11 + 13 * Math.cos((yr - 8) / YEAR * Math.PI * 2) + this.anomaly(t) + this.site.lean;
   }
 
   /** Weather at the centre of the valley. `warp` lets forecasts bend timing and strength. */
@@ -399,7 +403,7 @@ export class Weather {
     return out.sort((a, b) => a.eta - b.eta);
   }
 
-  save() { return { seed: this.seed, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge, parch: this.parch, dryness: this.dryness, lastTwist: this.lastTwist }; }
+  save() { return { seed: this.seed, clim: this.clim, rs: this.rng.s, systems: this.systems, nextId: this.nextId, head: this.head, quick: this.quick, wet: this.wet, pack: this.pack, dam: this.dam, discharge: this.discharge, parch: this.parch, dryness: this.dryness, lastTwist: this.lastTwist }; }
   static load(d) { const w = new Weather(d.seed); w.rng.s = d.rs; delete d.rs; const old = d.parch === undefined; Object.assign(w, d);
     if (old) for (const s of w.systems) { if (s.type === 'twister') s.type = 'thunder'; if (s.type === 'dust' || s.type === 'dry') s.type = 'heat'; } // saves from before storms had causes
     for (const s of w.systems) if (s.t0 > 7 && !w.plausible(s.type, s.t0)) { s.type = w.instead(s.type, s.t0); s.front = 0; }

@@ -4,6 +4,7 @@ import { N, idx } from './terrain.js';
 import { clamp, hash2, lerp, smooth } from './util.js';
 import { mesh, part } from './models.js';
 import { BIG } from './weather.js';
+import { BUILD } from './defs.js';
 const THREE = window.THREE;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const BASE = 46; // cloud base height
@@ -325,7 +326,8 @@ export class Fx {
       this.smokeT = 0.16; const h = g.center(g.hearth), wet = g.weather.now.rain;
       if (U() > wet) this.puff({ x: h.x, y: g.hearth.y + 0.5, z: h.z + 0.4, vy: 1.4, vx: U() * 0.4 - 0.2, vz: U() * 0.4 - 0.2, s: 0.13, grow: 0.11, c: '#77767a', life: 2.8, drag: 0.5, wind: 0.9 });
       this.puff({ x: h.x + U() * 0.4 - 0.2, y: g.hearth.y + 0.25, z: h.z + 0.4 + U() * 0.4 - 0.2, vy: 1.6, s: 0.2, grow: -0.25, c: U() > 0.5 ? '#ffb347' : '#ff7a2a', glow: 1, life: 0.55, wind: 0.35 });
-      const homes = g.buildings.filter(b => (b.kind === 'hut' || b.kind === 'longhouse' || b.kind === 'healer') && b.prog >= 1);
+      const homes = g.buildings.filter(b => (BUILD[b.kind].house > 3 || b.kind === 'healer') && b.prog >= 1);
+      for (const b of g.buildings) if (b.lit > 0.2 && b.prog >= 1 && U() < 0.75) { const c = g.center(b), tall = b.kind === 'furnace' ? 2.95 : 2.05; this.puff({ x: c.x + (b.kind === 'smithy' ? -0.7 : 0), y: b.y + tall, z: c.z - 0.2, vy: 1.3, vx: U() * 0.3 - 0.15, s: 0.16, grow: 0.12, c: b.kind === 'kiln' ? '#8d8a88' : '#4d4a4a', life: 3, wind: 1, drag: 0.5 }); if (b.kind === 'furnace' && U() < 0.6) this.puff({ x: c.x - 0.2, y: b.y + tall, z: c.z - 0.25, vy: 1.8 + U(), vx: U() - 0.5, s: 0.07, grow: -0.05, c: '#ffab4a', glow: 1, life: 0.9, wind: 0.8 }); }
       if (homes.length && (night || g.weather.now.temp < 9)) { const b = homes[(U() * homes.length) | 0]; this.puff({ x: b.x + b.w / 2 + 0.7, y: g.floor(b) + 3.2, z: b.z + b.d / 2 - 0.3, vy: 0.9, s: 0.12, grow: 0.07, c: '#86868a', life: 2.6, wind: 0.9, drag: 0.5 }); }
       for (const f of g.fires) for (let k = 0; k < 3; k++) {
         const y = g.ground(f.x, f.z), hy = f.b ? 1.6 : 1.4;

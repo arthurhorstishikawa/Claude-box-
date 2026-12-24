@@ -385,20 +385,20 @@ export class World {
     m.geometry = building(b); m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2); m.rotation.y = b.rot % 2 && b.kind !== 'bridge' ? Math.PI / 2 : 0;
     // undermined footings: the whole frame leans and sinks at one corner
     const lean = b.kind === 'field' || b.kind === 'bridge' ? 0 : (1 - (b.base ?? 1)) * 0.2; m.rotation.z = lean * (b.id % 2 ? 1 : -1); m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1); m.position.y = b.y - lean * 1.6;
-    if (b.kind === 'mill' && b.prog >= 1) {
-      let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; q.position.set(0, MILL_Y, 1.36); m.add(q); } else q.geometry.dispose();
+    if ((b.kind === 'mill' || b.kind === 'sawmill') && b.prog >= 1) {
+      let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; if (b.kind === 'mill') q.position.set(0, MILL_Y, 1.36); else q.position.set(1.32, 0.62, 0); m.add(q); } else q.geometry.dispose();
       q.geometry = rotor(b); m.userData.furl = !!b.furl;
     }
     m.userData.step = Math.floor(b.prog * 6); m.userData.water = Math.round((b.water || 0) * 6); this.shadowDirty = true;
   }
 
   buildTrees() {
-    const geos = treeGeo(); this.treeMesh = geos.map(g => { const m = new THREE.InstancedMesh(g, this.matTree, 1300); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); return m; });
+    const geos = treeGeo(); this.treeMesh = geos.map(g => { const m = new THREE.InstancedMesh(g, this.matTree, 1700); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); return m; });
   }
   updateTrees() {
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = V(), P = V(), ax = V(), c = new THREE.Color(), n = [0, 0], g = this.g;
     for (const t of g.trees) {
-      if (!t.alive) continue; const k = t.type, m = this.treeMesh[k]; if (n[k] >= 1300) continue;
+      if (!t.alive) continue; const k = t.type, m = this.treeMesh[k]; if (n[k] >= 1700) continue;
       const r = hash2(t.x, t.z, 3), y = g.terrain.bed[idx(t.x, t.z)];
       if (t.fall) { ax.set(Math.sin(t.dir), 0, -Math.cos(t.dir)); Q.setFromAxisAngle(ax, -t.fall * t.fall * 1.5); } else Q.setFromAxisAngle(ax.set(0, 1, 0), Math.floor(r * 4) * 1.5708);
       const s = t.size * 1.18; S.set(s, s * (0.95 + r * 0.25), s); P.set(t.x + 0.5, y, t.z + 0.5); M.compose(P, Q, S); m.setMatrixAt(n[k], M);
@@ -522,7 +522,7 @@ export class World {
     this.scene.fog.color.copy(fc); this.scene.fog.density = S.fog; this.scene.background = null;
     const t = g.t % YEAR, green = C('#83a94c'), sum = C('#7f9d45'), aut = C('#a99850'), win = C('#8b8a60');
     const gr = t < 6 ? win.lerp(green, smooth(0, 3, t)) : t < 12 ? green.lerp(sum, smooth(7, 10, t)) : t < 18 ? sum.lerp(aut, smooth(12.5, 17, t)) : aut.lerp(win, smooth(18, 20, t));
-    if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); gr.lerp(C('#c9ad62'), 0.22 * g.weather.arid + 0.5 * smooth(0.4, 1, g.weather.dryness)); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
+    if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); gr.lerp(C(['#7fae45', '#93a471', '#84b248', '#c6b06a', '#5c9440'][g.terrain.site]), g.terrain.site ? 0.45 : 0); gr.lerp(C('#c9ad62'), 0.22 * g.weather.arid + 0.5 * smooth(0.4, 1, g.weather.dryness)); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
     U.uLeaf.value.set('#6b9a40').lerp(C('#5f8f38'), smooth(4, 9, t)); U.uAutumn.value = smooth(13, 16.5, t) * (1 - smooth(22.5, 24, t)); U.uBare.value = 0.62 * smooth(16.5, 18.6, t) * (1 - smooth(22.6, 24, t)) + 0.62 * (1 - smooth(-1, 1.6, t)) * (t < 2 ? 1 : 0);
     const spin = g.weather.gust / 100; S.gust = lerp(S.gust, spin, Math.min(1, dt * 1.6));
     U.uGust.value = S.gust; U.uWind.value.set(Math.cos(now.dir), Math.sin(now.dir));
@@ -612,8 +612,9 @@ export class World {
     if (this.frame % 15 === 0) this.updateCrops();
     if (this.frame % 10 === 0) for (const b of g.buildings) if (b.prog < 1) { const m = this.bmesh.get(b.id); if (m && m.userData.step !== Math.floor(b.prog * 6)) this.syncBuilding(b); }
     for (const b of g.buildings) {
-      if (b.kind !== 'mill' && b.kind !== 'cistern') continue; const m = this.bmesh.get(b.id); if (!m || b.prog < 1) continue;
-      if (b.kind === 'cistern') { if (m.userData.water !== Math.round((b.water || 0) * 6)) this.syncBuilding(b); continue; }
+      if (b.kind !== 'mill' && b.kind !== 'cistern' && b.kind !== 'sawmill' && b.kind !== 'mine') continue; const m = this.bmesh.get(b.id); if (!m || b.prog < 1) continue;
+      if (b.kind === 'sawmill') { if (m.children[0]) m.children[0].rotation.x += (b.power || 0) * gdt * 1.7; continue; }
+      if (b.kind !== 'mill') { if (m.userData.water !== Math.round((b.water || 0) * 6)) this.syncBuilding(b); continue; }
       if (m.userData.furl !== !!b.furl) this.syncBuilding(b); const q = m.children[0]; if (!q) continue;
       m.userData.spin = lerp(m.userData.spin || 0, b.furl || b.roof < 0.12 ? 0 : clamp(g.millWind(b) / 26, 0, 4), Math.min(1, gdt * 0.8)); q.rotation.z -= m.userData.spin * gdt * 1.6;
     }

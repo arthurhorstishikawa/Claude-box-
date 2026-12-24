@@ -23,6 +23,7 @@ svg { display: block; width: 24px; height: 24px; fill: currentColor; flex: none;
 #res { display: flex; justify-content: space-between; gap: 4px; }
 #res > button { display: flex; align-items: center; gap: 4px; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 30px; }
 #res svg { width: 19px; height: 19px; } #res small { font-weight: 400; color: var(--mute); font-size: 13px; }
+#goods { display: flex; gap: 14px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; } #goods[hidden] { display: none; } #goods span { display: inline-flex; align-items: center; gap: 4px; } #goods svg { width: 16px; height: 16px; } #goods em { font-style: normal; font-weight: 400; color: var(--mute); font-size: 13px; }
 #res .low { color: var(--alarm); }
 #sky { display: grid; grid-template-columns: auto minmax(0, 1fr) 46px; gap: 10px; align-items: center; background: var(--deep2); border-radius: 10px; padding: 6px 8px; text-align: left; width: 100%; }
 #now { display: grid; grid-template-columns: auto auto; gap: 0 6px; align-items: center; line-height: 1.15; }
@@ -68,6 +69,13 @@ svg { display: block; width: 24px; height: 24px; fill: currentColor; flex: none;
 .cost { display: flex; flex-wrap: wrap; gap: 2px 9px; font-weight: 700; font-size: 14px; } .cost span { display: inline-flex; align-items: center; gap: 3px; } .cost svg { width: 16px; height: 16px; } .cost .no { color: #ff9c86; }
 .panel { background: var(--deep2); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; } .panel h3 { font-size: 17px; } .panel p { font-size: 15px; color: var(--mute); } .panel p b { color: var(--chalk); }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .line > span:first-child { flex: 1; }
+#sbody .row { display: flex; gap: 8px; } #sbody .row .btn { flex: 1; }
+.tabs { display: flex; gap: 6px; } .tabs button { flex: 1; min-height: 42px; border-radius: 9px; background: var(--deep2); font-weight: 700; font-size: 14px; padding: 0 4px; } .panel .tabs button { background: var(--deep3); } .tabs [aria-pressed=true], .panel .tabs [aria-pressed=true] { background: var(--grain); color: #2b2003; }
+.town .sky { justify-content: flex-start; } .town .sky svg { width: 26px; height: 26px; } .news { border-left: 0; } .news.bad { color: #ff9c86; } .news.warn { color: var(--grain); }
+.valley { grid-template-columns: 104px minmax(0, 1fr); align-items: start; gap: 8px 12px; } .valley .btn { grid-column: 1 / -1; } .vmap { width: 104px; height: 104px; border-radius: 9px; image-rendering: pixelated; } .valley div { display: grid; gap: 4px; }
+.haul { display: grid; grid-template-columns: minmax(0, 1fr) 36px 40px 74px 78px; gap: 6px; align-items: center; } .haul span { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; } .haul svg { width: 18px; height: 18px; } .haul b, .haul em { text-align: right; font-variant-numeric: tabular-nums; } .haul em { font-style: normal; font-size: 13px; color: var(--mute); } .haul .btn { min-height: 42px; padding: 0 4px; font-size: 14px; }
+#sheet input { font: inherit; font-size: 17px; width: 100%; min-height: 46px; border-radius: 9px; border: 2px solid var(--deep3); background: #0e2422; color: var(--chalk); padding: 0 12px; } #sheet input:focus { outline: 3px solid var(--grain); outline-offset: 1px; }
+#veil { position: fixed; inset: 0; z-index: 9; background: var(--deep); display: grid; place-items: center; } #veil[hidden] { display: none; } #veil p { font: 700 26px/1.2 Rowdies, sans-serif; text-align: center; padding: 24px; }
 .meter { height: 9px; border-radius: 5px; background: #0e2422; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--leaf); }
 .step { display: flex; align-items: center; gap: 4px; } .step button { width: 44px; height: 44px; border-radius: 10px; background: var(--deep3); font: 700 22px/1 Rowdies, sans-serif; } .step b { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .warn { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; } .warn svg { width: 36px; height: 36px; } .warn em { font-style: normal; font-weight: 700; } .warn p { font-size: 14px; }

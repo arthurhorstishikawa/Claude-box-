@@ -1,5 +1,10 @@
 const P = {
   food: '<path d="M11 22V9h2v13zM12 1l3 4-3 4-3-4zM5 6l5 2v4L5 10zM19 6l-5 2v4l5-2zM5 12l5 2v4l-5-2zM19 12l-5 2v4l5-2z"/>',
+  clay: '<path d="M3 14c1-6 5-9 9-9s8 3 9 9l-2 6H5z"/><path d="M7 12c1-3 3-4 5-4v3c-2 0-3 1-4 2z" fill="#fff" opacity=".3"/>',
+  ore: '<path d="M4 9l6-6 8 2 4 8-4 8H7l-5-6z"/><path d="M8 9h3v3H8zM14 8h2v2h-2zM12 14h4v3h-4zM6 14h2v2H6z" fill="#e07b45"/>',
+  brick: '<path d="M2 5h9v6H2zM13 5h9v6h-9zM2 13h4v6H2zM8 13h9v6H8zM19 13h3v6h-3z"/>',
+  iron: '<path d="M6 7h12l4 11H2z"/><path d="M8 9h8l1 3H7z" fill="#fff" opacity=".4"/>',
+  towns: '<path d="M1 11l5-5 5 5v3H1zM13 9l5-6 5 6v5H13z"/><path d="M2 14h8v7H2zM14 14h8v7h-8z" opacity=".7"/><path d="M5 17h2v4H5zM17 16h2v5h-2z" fill="#000" opacity=".45"/>',
   wood: '<path d="M2 13h13v7H2zM5 5h12v7H5z"/><path d="M16 13a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM18 5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z" opacity=".65"/>',
   stone: '<path d="M7 5l8-2 6 7-2 9-9 2-7-5 1-7z"/><path d="M7 5l3 6 9-1-4-7z" fill="#fff" opacity=".35"/>',
   cloth: '<path d="M4 3h13v14a3 3 0 0 0 3 3H8a4 4 0 0 1-4-4z"/><path d="M4 7h13v2H4zM4 12h13v2H4z" fill="#000" opacity=".3"/>',

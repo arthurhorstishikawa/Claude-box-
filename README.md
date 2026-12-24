@@ -146,9 +146,16 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Buildings** have a roof, walls and footings that fail separately.
   Windmills run on the wind, cisterns save rain for drought and fire, and storm cellars shelter
   people from anything but a flood.
+- **Industry**: clay pits, kilns, mines, furnaces and a smithy make brick and iron for sturdier
+  homes, roof straps, lightning rods and glasshouses. Rain slows kilns and drowns mines, dry
+  winds carry sparks, and the river drives the sawmill.
+- **Settlements** (`js/region.js`): settlers can found any number of new villages in five kinds of
+  valley, each with its own terrain, river and climate. You play one at a time; stewards run the
+  rest by a cheaper daily model with the same storms, and goods and people can be sent between them.
+  The kind of valley is part of the seed, so terrain, flood maps and saves always agree.
 - **The sky** shows rainbows opposite a low sun after rain, and northern lights on clear dark nights.
 
-Tests: `npx vitest run tests/highwater.test.ts`.
+Tests: `npx vitest run tests/highwater`.
 
 ## Scenarios
 
