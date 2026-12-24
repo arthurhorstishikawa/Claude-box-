@@ -149,6 +149,10 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Industry**: clay pits, kilns, mines, furnaces and a smithy make brick and iron for sturdier
   homes, roof straps, lightning rods and glasshouses. Rain slows kilns and drowns mines, dry
   winds carry sparks, and the river drives the sawmill.
+- **Paths and roads**: open ground is slow and wet ground slower. Trodden paths are free but turn to
+  mud, paving costs stone and holds in any weather. Feet passing
+  the same way for days wear a trail of their own, and grass takes back what nobody walks. Walking, hauling to the nearest store and
+  raiders all use them, and fast floodwater carries them off.
 - **Raids and the guard** (`js/war.js`): raiders are people on the same ground as yours. They wade,
   bog down, drown and lose their nerve in hail, cannot cross a river in flood, and only torch what
   is dry. Guards drill, towers and great bows shoot as well as the air allows, walls must be

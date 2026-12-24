@@ -117,12 +117,12 @@ export class Terrain {
       }
     }
     this.roads(r);
-    this.bed.set(this.base);
+    this.bed.set(this.base); this.margin();
     // trees
     this.trees = [];
     for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) {
       const i = idx(x, z);
-      if (this.kind[i] !== KIND.GRASS) continue;
+      if (this.kind[i] !== KIND.GRASS || this.lip[i] < 3) continue; // the river keeps its banks clear
       const d = this.dist[i], above = this.base[i] - this.plain(z);
       const dh = Math.hypot(x - this.home.x, z - this.home.z);
       if (dh < 9) continue;
@@ -132,6 +132,12 @@ export class Terrain {
       if (dh < 16) p *= 0.4;
       if (hash2(x, z, s + 40) < p) this.trees.push(makeTree(x, z, above > 6 || this.site === 1 || hash2(x, z, s + 41) > 0.72 ? 1 : 0, 0.75 + hash2(x, z, s + 42) * 0.5));
     }
+  }
+
+  /** Steps from the river's bed, up to 4: 0 is the bed itself, 1 the water's edge. */
+  margin() {
+    this.lip = new Uint8Array(N * N).fill(4); let ring = []; for (let i = 0; i < N * N; i++) if (this.kind[i] === KIND.BED) { this.lip[i] = 0; ring.push(i); }
+    for (let k = 1; k < 4; k++) { const next = []; for (const i of ring) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i % N + a, z = ((i / N) | 0) + b; if (inside(x, z) && this.lip[idx(x, z)] > k) { this.lip[idx(x, z)] = k; next.push(idx(x, z)); } } ring = next; }
   }
 
   /** Trodden roads out of the valley, graded so carriers can always walk them when dry. */

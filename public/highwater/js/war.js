@@ -130,7 +130,7 @@ export function stepRaid(g, dt) {
       const was = b.hp; g.batter(b, 'wall', dt * 0.045 / BUILD[b.kind].tough, 'raid'); if (Math.floor(was * 8) !== Math.floor(b.hp * 8)) g.emit('changed', { b }); g.settle(b, 'raid'); return;
     }
     g._foe = u.side === 'foe'; const k = g.passCost(c, null, target); g._foe = false; if (k < 0) { u.path = null; u.wait = 0.5; return; }
-    const dx = (c % N) + 0.5 - u.x, dz = ((c / N) | 0) + 0.5 - u.z, l = Math.hypot(dx, dz) || 1, v = v0 * (g.depth(u.x, u.z) > 0.1 ? 0.55 : 1) * (u.stun > 0 ? 0.45 : 1) * (u.load ? 0.85 : 1) * (u.mode === 'out' ? 1.2 : 1), m = Math.min(l, v * dt); u.x += dx / l * m; u.z += dz / l * m; u.face = Math.atan2(dx, dz); u.moving = true; u.at = ''; if (l - m < 0.12) u.pi++;
+    const dx = (c % N) + 0.5 - u.x, dz = ((c / N) | 0) + 0.5 - u.z, l = Math.hypot(dx, dz) || 1, on = idx(clamp(u.x | 0, 0, N - 1), clamp(u.z | 0, 0, N - 1)), v = v0 * (g.occ[on] ? 1 : 0.5 + 0.625 * g.pace(on)) * (g.depth(u.x, u.z) > 0.1 ? 0.55 : 1) * (u.stun > 0 ? 0.45 : 1) * (u.load ? 0.85 : 1) * (u.mode === 'out' ? 1.2 : 1), m = Math.min(l, v * dt); u.x += dx / l * m; u.z += dz / l * m; u.face = Math.atan2(dx, dz); u.moving = true; u.at = ''; if (l - m < 0.12) u.pi++;
   }
   function foe(g, R, u, dt) {
     if (u.fight && u.mode === 'in') { u.moving = false; u.at = 'fight'; u.stun = Math.max(0, u.stun - dt); return; }

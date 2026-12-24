@@ -11,7 +11,7 @@ import { clamp } from './util.js';
 import { icon } from './icons.js';
 import { risk, forecast } from './floodworker.js';
 
-const $ = s => document.querySelector(s), KEY = 'highwater.save.v1';
+const $ = s => document.querySelector(s), KEY = 'highwater.save.v1', SKIP = 10;
 
 class App {
   constructor() {
@@ -100,7 +100,13 @@ class App {
     } catch (e) { console.warn('No cloud save', e); }
   }
 
-  setSpeed(v) { this.speed = v; document.querySelectorAll('#speed button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v)); }
+  /** What the player likes, kept on this device. */
+  get prefs() { if (!this._prefs) { this._prefs = { slow: true }; try { Object.assign(this._prefs, JSON.parse(localStorage.getItem('highwater.prefs') || '{}')); } catch {} } return this._prefs; }
+  setPref(k, v) { this.prefs[k] = v; try { localStorage.setItem('highwater.prefs', JSON.stringify(this.prefs)); } catch {} }
+  /** Something wants attention: stop hurrying. Skipping always ends here; triple speed only if asked to. */
+  notice(danger) { if (this.speed === SKIP) { this.setSpeed(1); return true; } if (danger && this.speed === 3 && this.prefs.slow) { this.setSpeed(1); return true; } return false; }
+  goHome() { const h = this.game.center(this.game.hearth), r = this.world.rig; r.tlift = 0; r.tpitch = 0.62; r.tdist = 34; r.tx = h.x; r.tz = h.z; this.ui.close(); }
+  setSpeed(v) { if (v === SKIP) { this.skipTo = Math.floor(this.game.t - 0.2) + 1.2; this.skipping = this.game.t; } this.speed = v; document.querySelectorAll('#speed button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v)); }
   ring() { if (!this.playing || this.game.over) return; this.game.ring(); this.game.autoRang = false; if (!this.game.bell) this.sound.play('good'); }
   /** Turn the view to a rainbow, opposite the sun, or to the northern lights. */
   lookSky(k) { const r = this.world.rig, s = this.world.sunDir, h = this.game.terrain.home; let a = k === 'bow' ? Math.atan2(s.x, s.z) + (window.innerWidth < window.innerHeight ? 0.44 : 0) : 0; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.13; r.tdist = 40; r.tlift = 22; r.tx = h.x; r.tz = h.z; }
@@ -110,8 +116,8 @@ class App {
   select(o) { this.sel = o; }
 
   // ---------------------------------------------------------------- placing
-  startPlace(k) {
-    const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.6); const h = this.world.pick(window.innerWidth / 2, window.innerHeight * 0.45); this.mode = { kind: 'place', what: k, x: h ? h.x : r.tx, z: h ? h.z : r.tz, rot: 0 };
+  startPlace(k, from) {
+    const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.6); const h = this.world.pick(window.innerWidth / 2, window.innerHeight * 0.45); this.mode = { kind: 'place', what: k, x: from ? from[0] : h ? h.x : r.tx, z: from ? from[1] : h ? h.z : r.tz, rot: 0 };
     if (k === 'bridge') { const c = this.game.terrain.crossing; this.mode.x = c.x; this.mode.z = c.z; this.goTo(c.x, c.z); }
     else { // begin somewhere sensible
       let best = null, bd = 1e9; for (let b = -22; b <= 22; b++) for (let a = -22; a <= 22; a++) { const d = a * a + b * b; if (d < bd && this.game.canPlace(k, this.mode.x + a, this.mode.z + b, 0).ok) { bd = d; best = [this.mode.x + a, this.mode.z + b]; } } if (best) { [this.mode.x, this.mode.z] = best; r.tx = best[0]; r.tz = best[1]; }
@@ -121,19 +127,19 @@ class App {
   moveGhost() {
     const m = this.mode, g = this.game, f = g.canPlace(m.what, m.x, m.z, m.rot); m.f = f; this.world.ghost(m.what, f, m.rot, f.ok); const d = BUILD[m.what], risk = f.ok ? g.floodRisk(f) : null; let note = f.why;
     if (f.ok) { const s = g.shelterAt(f.x + f.w / 2, f.z + f.d / 2); if (m.what === 'field') { let q = 0; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) q += g.terrain.fert[idx(x, z)] / (f.w * f.d); note = `<b>${q > 0.95 ? 'Rich soil.' : q > 0.75 ? 'Fair soil.' : 'Thin soil.'}</b> `; } else note = s > 0.12 ? `<b>Sheltered by trees.</b> ` : ''; note += risk === null ? '' : risk > 0.9 ? 'Floods in most wet years.' : risk > 0.6 ? 'A big flood would reach here.' : risk > 0.3 ? 'Only a great flood reaches here.' : 'Above every flood we remember.'; }
-    this.ui.tool(`<p class="${f.ok ? '' : 'no'}"><b>${d.name}.</b> ${note}</p><div class="row"><button class="btn" id="tx" aria-label="Cancel">${icon('x')}</button><button class="btn" id="tr" aria-label="Turn" ${m.what === 'bridge' ? 'disabled' : ''}>${icon('turn')}</button><button class="btn go grow" id="tok" ${f.ok ? '' : 'disabled'}>${icon('ok')}Build here</button></div>`);
-    $('#tx').onclick = () => { this.endMode(); this.sound.play('tap'); }; $('#tr').onclick = () => { m.rot = (m.rot + 1) % 2; this.moveGhost(); this.sound.play('tap'); }; $('#tok').onclick = () => { const b = g.place(m.what, m.x, m.z, m.rot); if (b && WALLS.includes(m.what) && g.afford(d.cost)) { this.sound.play('place'); m.x += m.rot ? 0 : 4; m.z += m.rot ? 4 : 0; this.world.rig.tx = m.x; this.world.rig.tz = m.z; this.moveGhost(); } else if (b) { this.sound.play('place'); this.endMode(); } else this.sound.play('no'); };
+    this.ui.tool(`<p class="${f.ok ? '' : 'no'}"><b>${d.name}.</b> ${note}</p><div class="row"><button class="btn" id="tx" aria-label="Cancel">${icon('x')}</button><button class="btn" id="tr" aria-label="Turn" ${m.what === 'bridge' ? 'disabled' : ''}>${icon('turn')}</button><button class="btn go grow" id="tok" ${f.ok ? '' : 'disabled'}>${icon('ok')}Build here</button>${WALLS.includes(m.what) || m.what === 'bridge' ? '' : `<button class="btn" id="tm" aria-pressed="${!!m.more}" aria-label="Keep building more of these">×2+</button>`}</div>`); const tm = $('#tm'); if (tm) tm.onclick = () => { m.more = !m.more; this.sound.play('tap'); this.moveGhost(); };
+    $('#tx').onclick = () => { this.endMode(); this.sound.play('tap'); }; $('#tr').onclick = () => { m.rot = (m.rot + 1) % 2; this.moveGhost(); this.sound.play('tap'); }; $('#tok').onclick = () => { const b = g.place(m.what, m.x, m.z, m.rot); if (b && WALLS.includes(m.what) && g.afford(d.cost)) { this.sound.play('place'); m.x += m.rot ? 0 : 4; m.z += m.rot ? 4 : 0; this.world.rig.tx = m.x; this.world.rig.tz = m.z; this.moveGhost(); } else if (b && m.more && g.afford(d.cost)) { this.sound.play('place'); this.startPlace(m.what, [b.x + b.w / 2, b.z + b.d / 2]); this.mode.more = true; this.mode.rot = m.rot; this.moveGhost(); } else if (b) { this.sound.play('place'); this.endMode(); } else this.sound.play('no'); };
   }
   startDig() { this.ui.close(); this.mode = { kind: 'dig', what: 'levee' }; const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.85); this.drawDig(); }
   drawDig() {
-    const m = this.mode, g = this.game, T = { levee: ['Levee', 'Drag to raise a bank. Paint again to go higher.'], ditch: ['Ditch', 'Drag to dig. Water follows it, and you get earth for levees.'], clear: ['Level', 'Drag to put the ground back as it was.'] };
-    this.ui.tool(`<div class="row">${Object.keys(T).map(k => `<button class="btn grow" data-w="${k}" aria-pressed="${m.what === k}">${T[k][0]}</button>`).join('')}</div><p>${T[m.what][1]} Use two fingers to move the view.</p><div class="row"><p class="grow"><b id="earth"></b></p><button class="btn go" id="tdone">Done</button></div>`);
-    $('#tool').onclick = e => { const w = e.target.closest('[data-w]')?.dataset.w; if (w) { m.what = w; this.sound.play('tap'); this.drawDig(); } }; $('#tdone').onclick = () => this.endMode(); this.earthNote();
+    const m = this.mode, g = this.game, T = { levee: ['Levee', 'Drag to raise a bank. Paint again to go higher.'], ditch: ['Ditch', 'Drag to dig. Water follows it, and you get earth for levees.'], path: ['Path', 'Free. Folk walk 60% faster than on grass, until rain makes it mud.'], pave: ['Road', '1 stone a pace. Over twice as fast as grass, in any weather. Raiders use it too.'], clear: ['Clear', 'Drag to put the ground back as it was.'] };
+    this.ui.tool(`<div class="row five">${Object.keys(T).map(k => `<button class="btn grow" data-w="${k}" aria-pressed="${m.what === k}">${T[k][0]}</button>`).join('')}</div><p>${T[m.what][1]} Use two fingers to move the view.</p><div class="row"><p class="grow"><b id="earth"></b></p><button class="btn" id="tstop">Drop the rest</button><button class="btn go" id="tdone">Done</button></div>`);
+    $('#tool').onclick = e => { const w = e.target.closest('[data-w]')?.dataset.w; if (w) { m.what = w; this.sound.play('tap'); this.drawDig(); } }; $('#tdone').onclick = () => this.endMode(); $('#tstop').onclick = () => { for (const w of g.works) { if (w.mode === 'levee') g.earth += w.steps; if (w.mode === 'pave') g.gain('stone', 1); } g.works.length = 0; this.sound.play('tap'); this.earthNote(); }; this.earthNote();
   }
-  earthNote() { const e = $('#earth'), g = this.game; if (e) e.textContent = `Earth ${g.earth}${g.works.length ? `, ${g.works.length} to dig` : ''}`; }
+  earthNote() { const e = $('#earth'), g = this.game, m0 = this.mode?.what; if (e) e.textContent = `${m0 === 'pave' ? `Stone ${Math.floor(g.res.stone)}` : `Earth ${g.earth}`}${g.works.length ? `, ${g.works.length} to dig` : ''}`; }
   paint(px, py) {
     const h = this.world.pick(px, py), m = this.mode; if (!h) return; const x = Math.floor(h.x), z = Math.floor(h.z), a = m.last || [x, z], n = Math.max(Math.abs(x - a[0]), Math.abs(z - a[1]), 1);
-    for (let k = 0; k <= n; k++) { const cx = Math.round(a[0] + (x - a[0]) * k / n), cz = Math.round(a[1] + (z - a[1]) * k / n), key = cz * N + cx; if (m.done.has(key)) continue; m.done.add(key); const r = this.game.earthwork(cx, cz, m.what); if (r === 'ok') this.sound.play('tap'); if (r === 'earth' && !m.told) { m.told = true; this.ui.toast('Out of earth. Dig a ditch to get more.', 'warn'); this.sound.play('no'); } if (r === 'deep' && !m.told) { m.told = true; this.ui.toast('Too deep to bank up here', 'warn'); } }
+    for (let k = 0; k <= n; k++) { const cx = Math.round(a[0] + (x - a[0]) * k / n), cz = Math.round(a[1] + (z - a[1]) * k / n), key = cz * N + cx; if (m.done.has(key)) continue; m.done.add(key); const r = this.game.earthwork(cx, cz, m.what); if (r === 'ok') this.sound.play('tap'); if (r === 'earth' && !m.told) { m.told = true; this.ui.toast('Out of earth. Dig a ditch to get more.', 'warn'); this.sound.play('no'); } if (r === 'stone' && !m.told) { m.told = true; this.ui.toast('Out of stone for paving', 'warn'); this.sound.play('no'); } if (r === 'deep' && !m.told) { m.told = true; this.ui.toast(m.what === 'levee' ? 'Too deep to bank up here' : 'No road can lie in the river. Build a bridge.', 'warn'); } }
     m.last = [x, z]; this.earthNote();
   }
   endMode() { this.mode = null; this.world.ghost(null); $('#tool').onclick = null; this.ui.tool(''); }
@@ -156,6 +162,7 @@ class App {
     const w = this.world, U = w.U.uOverlay; let on = 0;
     if (this.replay) { const p = this.replay; p.t += dt; const k = Math.min(p.frames.length - 1, Math.floor(p.t / 0.8)); if (k !== p.k) { p.k = k; const f = p.frames[k], o = w.overlay = new Float32Array(N * N); for (let i = 0; i < o.length; i++) o[i] = f[i] > 0.06 ? clamp(0.25 + f[i] * 0.55) : 0; } on = 1; if (p.t > p.frames.length * 0.8 + 5) this.replay = null; }
     else if (this.mode && this.game.risk) { w.overlay = this.game.risk; on = 0.8; }
+    if (on) w.U.uWater.value = this.replay ? 1 : 0; if (this.mode && this.game.risk && !this.told) { this.told = true; this.ui.toast('Orange stripes mark ground a flood can reach', 'info'); }
     U.value += (on - U.value) * Math.min(1, dt * 5); if (U.value < 0.01 && !on) { U.value = 0; w.overlay = null; }
   }
 
@@ -197,7 +204,7 @@ class App {
     requestAnimationFrame(q => this.frame(q)); const raw = this.last ? (t - this.last) / 1000 : 0.016; this.last = t; const dt = clamp(raw, 0.001, 0.1); this.time += dt; const g = this.game; if (!g) return;
     let gdt = this.playing ? dt * this.speed : dt; if (this.playing) for (const k of this.keys) { const r = this.world.rig, v = r.dist * dt * 0.9, s = Math.sin(r.yaw), c = Math.cos(r.yaw), f = { w: [-s, -c], arrowup: [-s, -c], s: [s, c], arrowdown: [s, c], a: [-c, s], arrowleft: [-c, s], d: [c, -s], arrowright: [c, -s] }[k]; if (f) { r.tx += f[0] * v; r.tz += f[1] * v; } if (k === 'q') r.tyaw -= dt * 1.4; if (k === 'e') r.tyaw += dt * 1.4; }
     if (!this.playing) { this.world.rig.tyaw += dt * 0.045; const f = g.t; g.t = 1.62; g.water.inflow = 12; g.real += dt; const now = g.weather.update(1.62, 0, g.real); g.weather.discharge = 12; g.bmap = new Map(g.buildings.map(b => [b.id, b])); g.water.advance(dt * 8, 6); if (Math.random() < dt * 0.42) { const a = Math.random() * 6.28, d = 24 + Math.random() * 34, x = clamp(64 + Math.cos(a) * d, 3, 124), z = clamp(64 + Math.sin(a) * d, 3, 124); this.fx.bolt({ x, z, y: g.ground(x, z) }); } g.t = f; }
-    else if (this.speed > 0) { const n = Math.max(1, Math.ceil(gdt / 0.06)); for (let i = 0; i < n; i++) g.update(gdt / n); if (!g.over) this.realm.tick(gdt / DAY); } else g.weather.cells = g.weather.cellsAt(g.t);
+    else if (this.speed > 0) { const n = Math.max(1, Math.ceil(gdt / 0.06)), step = gdt / n, t0 = performance.now(); let k = 0; while (k < n) { g.update(step); k++; if (this.speed === SKIP && performance.now() - t0 > 22) break; } gdt = step * k; if (this.speed === SKIP && g.t >= this.skipTo) this.setSpeed(1); if (!g.over) this.realm.tick(gdt / DAY); } else g.weather.cells = g.weather.cellsAt(g.t);
     if (this.slice) this.slice(); this.overlayTick(dt); this.world.update(dt, gdt, this.time); this.fx.update(dt, gdt, this.time); this.world.adapt(raw * 1000); this.world.draw();
     const W = g.weather, r = this.world.rig; this.sound.update(dt, { rain: this.fx.localRain || 0, hail: this.fx.localHail || 0, gust: W.gust + W.twistAt(r.x, r.z) * 0.7 + (W.twister ? 40 * clamp(1 - Math.hypot(W.twister.x - r.x, W.twister.z - r.z) / 90) : 0), q: W.discharge, nearRiver: clamp(1.3 - Math.abs(r.x - g.terrain.riverX(r.z)) / 50) * clamp(1.4 - r.dist / 80), night: g.isNight, temp: W.now.temp });
     const sel = this.sel, ring = this.world.ring; ring.visible = !!(sel && g.people.includes(sel) && !sel.inside && this.ui.open === 'person'); if (ring.visible) { ring.position.set(sel.x, sel.y + 0.05, sel.z); this.world.rig.tx = sel.x; this.world.rig.tz = sel.z; }

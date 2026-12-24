@@ -25,10 +25,10 @@ export class UI {
   constructor(app) {
     this.app = app; this.open = null; this.speed = 1; this.toasts = [];
     $('#sclose').innerHTML = icon('x'); $('#sclose').onclick = () => this.close();
-    $('#speed').innerHTML = [[0, 'pause', 'Pause'], [1, 'play', 'Normal speed'], [3, 'fast', 'Triple speed']].map(([v, i, n]) => `<button data-v="${v}" aria-label="${n}">${icon(i)}</button>`).join('');
+    $('#speed').innerHTML = [[0, 'pause', 'Pause'], [1, 'play', 'Normal speed'], [3, 'fast', 'Triple speed'], [10, 'skip', 'Skip ahead until something happens, or morning']].map(([v, i, n]) => `<button data-v="${v}" aria-label="${n}">${icon(i)}</button>`).join('');
     $('#speed').onclick = e => { const b = e.target.closest('button'); if (b) { app.setSpeed(+b.dataset.v); app.sound.play('tap'); } };
-    $('#bell').onclick = () => app.ring();
-    $('#bar').innerHTML = [['build', 'Build'], ['dig', 'Dig'], ['people', 'Tribe'], ['towns', 'Towns'], ['trade', 'Trade'], ['lore', 'Lore']].map(([k, n]) => `<button data-k="${k}">${icon(k)}<span>${n}</span></button>`).join('');
+    $('#bell').onclick = () => app.ring(); $('#home').innerHTML = icon('home'); $('#home').onclick = () => { app.sound.play('tap'); app.goHome(); };
+    $('#bar').innerHTML = [['build', 'Build'], ['dig', 'Ground'], ['people', 'Tribe'], ['towns', 'Towns'], ['trade', 'Trade'], ['lore', 'Lore']].map(([k, n]) => `<button data-k="${k}">${icon(k)}<span>${n}</span></button>`).join('');
     $('#bar').onclick = e => { const b = e.target.closest('button'); if (!b) return; app.sound.play('tap'); const k = b.dataset.k; if (k === 'dig') app.startDig(); else this.show(k); };
     $('#sky').onclick = () => { app.sound.play('tap'); this.show('sky'); };
     $('#goal').onclick = () => { const g = app.game.goalAt(app.game.goal); if (g) this.toast(g.hint, 'info'); };
@@ -45,6 +45,7 @@ export class UI {
     this.close(); this.hideCard(); $('#toasts').innerHTML = ''; this.warnedFor = null;
     g.on((t, d) => {
       const s = this.app.sound;
+      if (['raidseen', 'raidin', 'report', 'request', 'era', 'over', 'twister', 'breach'].includes(t) || (t === 'say' && (d.tone === 'bad' || d.tone === 'warn'))) this.app.notice(['raidin', 'raidseen', 'twister', 'breach'].includes(t) || (t === 'say' && d.tone === 'bad'));
       if (t === 'say') this.toast(d.text, d.tone, d.at);
       if (t === 'say' && d.tone === 'bad') s.play('bad');
       if (t === 'wrecked') s.play('crash'); if (t === 'goal') { s.play('good'); this.toast(`Done: ${d.g.text}. +2 lore`, 'good'); }
@@ -131,7 +132,7 @@ export class UI {
     } else if (g.weather.discharge > 34 || q12 > 38) { html = `<div><b>${g.weather.discharge > 34 ? 'River over its banks' : 'Flood on the way'}</b><span>${g.weather.discharge > q12 - 3 ? 'The crest is passing.' : 'Still rising. Check your levees.'}</span></div>`; cls = g.weather.discharge > 34 ? '' : 'watch'; }
     const R = g.raid; let raid = null; if (R?.units) { const f = R.units.filter(q => q.side === 'foe'); raid = f[0]; html = `<div><b>${R.rout ? 'The raiders are running' : 'Raiders in the valley'}</b><span>${f.length} of ${R.n} left${g.bell ? '' : R.rout ? '' : '. Ring the bell to get folk inside.'}</span></div>`; cls = R.rout ? 'watch' : ''; } else if (R?.seen && !html) { html = `<div><b>Raiders ${hours(Math.max(0.02, R.at - g.t))}</b><span>about ${R.n}, by the ${R.side} road</span></div>`; cls = 'watch'; }
     if (html) html += '<button data-look>Look</button>';
-    if (html !== this._alert) { this._alert = html; el.hidden = !html; el.className = cls; el.innerHTML = html; const b = el.querySelector('[data-look]'); if (b) b.onclick = () => { const q = this.g.raid, f = q?.units?.find(v => v.side === 'foe' && !(v.delay > 0)); if (f) this.app.goTo(f.x, f.z); else if (q?.seen && /Raiders/.test(this._alert)) { const e = this.g.terrain.exits[q.side]; this.app.goTo(e[0], e[1]); } else this.app.look(u ? u.s : null); }; if (u && this.warnedFor !== u.s.id) { this.warnedFor = u.s.id; this.app.sound.play('bad'); } }
+    if (html !== this._alert) { this._alert = html; el.hidden = !html; el.className = cls; el.innerHTML = html; const b = el.querySelector('[data-look]'); if (b) b.onclick = () => { const q = this.g.raid, f = q?.units?.find(v => v.side === 'foe' && !(v.delay > 0)); if (f) this.app.goTo(f.x, f.z); else if (q?.seen && /Raiders/.test(this._alert)) { const e = this.g.terrain.exits[q.side]; this.app.goTo(e[0], e[1]); } else this.app.look(u ? u.s : null); }; if (u && this.warnedFor !== u.s.id) { this.warnedFor = u.s.id; this.app.sound.play('bad'); this.app.notice(true); } }
     $('#bell').classList.toggle('urge', !g.bell && g.danger() && (BELL.includes(now.storm?.type) || landed(g)));
   }
   bell() { const b = $('#bell'), on = this.g.bell; b.setAttribute('aria-pressed', on); b.innerHTML = icon('bell') + (on ? 'All clear' : 'Shelter'); }
@@ -184,14 +185,18 @@ export class UI {
   }
 
   vTribe() {
-    const g = this.g, jobs = {}; for (const p of g.people) { const b = p.job && g.byId(p.job); const k = p.trip ? 'On the road' : b ? BUILD[b.kind].name : 'Free hands'; jobs[k] = (jobs[k] || 0) + 1; }
+    const g = this.g, needs = g.needs(), ropes = g.unroped(), free = g.people.filter(p => !p.job && !p.trip).length, away = g.people.filter(p => p.trip).length, kinds = {};
+    for (const b of g.buildings) if (b.prog >= 1 && BUILD[b.kind].slots) { const k = kinds[b.kind] ||= { at: 0, want: 0, max: 0 }; k.at += g.assigned(b); k.want += b.want; k.max += crewOf(b); }
+    this.needList = needs;
     const hurt = g.people.filter(p => p.hp < 0.7);
     return [`${eraName(g.era)} of ${g.pop}`, `
-      <div class="panel"><div class="line"><span>Spirit</span><b>${Math.round(g.spirit * 100)}</b></div>${meter(g.spirit, '#f0c457')}<p>Homes for <b>${g.housing}</b>, storage for <b>${g.capacity}</b> of each good. ${g.pop < g.housing ? 'Wanderers will come if food and spirit hold.' : 'Build homes and more will come.'}</p></div>
-      <div class="panel"><h3>Work</h3>${Object.entries(jobs).map(([k, n]) => `<div class="line"><span>${k}</span><b>${n}</b></div>`).join('')}<p>Free hands build, dig, mend and forage. Tap any workplace on the map to change its crew.</p></div>
+      ${needs.length ? `<div class="panel"><h3>What needs you</h3>${needs.slice(0, 7).map((n, i) => `<button class="need ${n.bad ? 'bad' : ''}" data-act="need" data-i="${i}">${esc(n.text)}${icon('arrow')}</button>`).join('')}</div>` : ''}
+      <div class="panel"><div class="line"><span>Spirit</span><b>${Math.round(g.spirit * 100)}</b></div>${meter(g.spirit, '#f0c457')}<div class="line"><span>Food lasts</span><b>${g.foodDays > 99 ? 'over 99' : Math.floor(g.foodDays)} days</b></div><p>Homes for <b>${g.housing}</b>, storage for <b>${g.capacity}</b> of each good. ${g.pop < g.housing ? 'Wanderers will come if food and spirit hold.' : 'Build homes and more will come.'}</p></div>
+      <div class="panel"><h3>Work</h3><div class="line"><span>Free hands</span><b>${free}</b></div>${away ? `<div class="line"><span>On the road</span><b>${away}</b></div>` : ''}${Object.entries(kinds).map(([k, v]) => `<div class="line"><span>${BUILD[k].name}${v.at < v.want ? ` <small>(${v.at} there)</small>` : ''}</span><div class="step"><button data-act="crew" data-k="${k}" data-n="-1" aria-label="Fewer at ${BUILD[k].name}">−</button><b>${v.want}/${v.max}</b><button data-act="crew" data-k="${k}" data-n="1" aria-label="More at ${BUILD[k].name}">+</button></div></div>`).join('')}<p>Free hands build, dig, mend and forage. ${g.laid ? `Your roads run <b>${g.laid}</b> paces${g.mud > 0.4 ? ', and the unpaved ones are mud' : ''}.` : 'Lay paths under Ground and everyone gets to work sooner.'}</p></div>
+      ${ropes.length ? `<div class="panel"><h3>Before the wind</h3><button class="btn" data-act="ropeall" ${g.res.wood >= 8 && g.res.stone >= 2 ? '' : 'disabled'}>Rope ${ropes.length} roofs${cost({ wood: 8 * ropes.length, stone: 2 * ropes.length }, g.res)}</button></div>` : ''}
       <div class="panel"><h3>Guard</h3><p>${soldiers(g).length ? `<b>${soldiers(g).length}</b> guards, worth <b>${Math.round(force(g))}</b> raiders.` : 'Nobody stands guard. Raiders come for full stores.'}</p><button class="btn" data-act="guard">Guard and raiders</button></div>
       ${hurt.length ? `<div class="panel"><h3>Hurt</h3>${hurt.map(p => `<div class="line"><span>${esc(p.name)}</span><div style="width:45%">${meter(p.hp, '#ff5b3d')}</div></div>`).join('')}</div>` : ''}
-      <div class="panel"><button class="switch" data-act="autobell" aria-pressed="${g.autoBell}">Let the watcher ring the storm bell</button><button class="switch" data-act="sound" aria-pressed="${this.app.sound.on}">Sound</button></div>
+      <div class="panel"><button class="switch" data-act="autobell" aria-pressed="${g.autoBell}">Let the watcher ring the storm bell</button><button class="switch" data-act="sound" aria-pressed="${this.app.sound.on}">Sound</button><button class="switch" data-act="autoslow" aria-pressed="${this.app.prefs.slow}">Drop to normal speed in danger</button></div>
       <div class="panel"><h3>Lately</h3><div class="logs">${g.log.slice(0, 12).map(l => `<div><span>Day ${Math.floor(l.t)}</span>${esc(l.text)}</div>`).join('') || '<p>Nothing yet.</p>'}</div></div>
       <div class="row"><button class="btn" data-act="title">Save and leave</button></div>`];
   }
@@ -298,6 +303,7 @@ export class UI {
     if ((b.kind === 'furnace' || b.kind === 'kiln') && b.prog >= 1) rows.push('<p>Smoke mostly drifts east. On a still, cold day it settles over the valley.</p>'); if (b.kind === 'mine' && b.prog >= 1) rows.push('<p>Its water fouls the fishing downstream, to the south.</p>');
     if (b.kind === 'well' && b.prog >= 1) rows.push(`<p>${g.wells > 0.9 ? 'The water stands high.' : g.wells > 0.45 ? 'The water is sinking in the drought.' : 'Nearly dry. Only rain or a cistern will help.'}</p>`);
     if (b.kind === 'cistern' && b.prog >= 1) rows.push(`<div class="line"><span>Water</span><b>${Math.round((b.water || 0) * 100)}%</b></div>${meter(b.water || 0, '#8fd3e8')}<p>${(b.water || 0) < 0.02 ? 'Empty. It fills when it rains.' : 'It waters dry fields and feeds the bucket line within 14 paces.'}</p>`);
+    if (d.slots && b.prog >= 1 && g.assigned(b)) { if (!b.way || g.t > b.way.till) b.way = { till: g.t + 0.15, w: g.commute(b) }; const w = b.way.w, e = g.roads && b.haul ? b.haul.ease : 1; if (w) rows.push(`<div class="line"><span>Walk to work</span><b>${Math.round(w.paces)} paces${w.saved > 0.04 ? `, ${Math.round(w.saved * 100)}% quicker by road` : ''}</b></div>${e > 1.02 ? `<div class="line"><span>Carrying goods by road</span><b>+${Math.round((e - 1) * 100)}% work</b></div>` : ''}`); }
     if (b.kind === 'cellar' && b.prog >= 1) rows.push(`<p>${g.cellarWet(b) ? '<b>Flooded. Nobody can shelter here.</b>' : `Room for <b>${d.refuge}</b> when the bell rings. No wind can touch it.`}</p>`);
     if (b.kind === 'mill' && b.prog >= 1) rows.push(`<div class="line"><span>Wind on the sails</span><b>${Math.round(g.millWind(b))} km/h</b></div>${meter(b.power || 0, '#f0c457')}<p>${b.roof < 0.3 ? 'The sails are torn.' : b.furl ? 'Sails furled for the storm.' : !g.assigned(b) ? 'No miller. The sails will be left to tear in a storm.' : (b.power || 0) < 0.08 ? 'Hardly turning. It wants wind.' : `Bread for <b>${Math.round(30 * b.power)}</b> people, who eat a third less grain.`}</p>`);
     if (b.prog >= 1) {
@@ -325,7 +331,7 @@ export class UI {
     if (g.canRise(b)) { const c = floorCost(b), gain = d.house ? `room for ${d.house} more` : d.cap ? `holds ${d.cap} more` : 'one more worker'; U('floor', `${b.kind === 'quarry' || b.kind === 'claypit' ? 'Dig another terrace' : b.kind === 'mine' ? 'Dig a deeper gallery' : DEEP.includes(b.kind) ? 'Build a bigger fire' : 'Add a floor'}, ${gain}${cost(c, g.res)}`, g.afford(c)); }
     if (d.house && b.prog >= 1) rows.push(`<p>Room for <b>${rooms(b, 'house')}</b>${b.lv ? ` on ${b.lv + 1} floors` : ''}.</p>`);
     if (b.prog >= 1) { if (g.known.stilts && !b.stilts && !FLAT.includes(b.kind) && !['mill', 'turf'].includes(b.kind)) U('stilts', 'Raise on stilts, 14 wood', g.res.wood >= 14); if (g.era >= 1 && !b.foot && !FLAT.includes(b.kind) && b.kind !== 'tent') U('foot', 'Stone footings against scour, 12 stone', g.res.stone >= 12); if (g.known.brace && !b.brace && (!FLAT.includes(b.kind) || b.kind === 'sky')) U('brace', 'Rope the roof, 8 wood 2 stone', g.res.wood >= 8 && g.res.stone >= 2); if (g.count('smithy') && !b.strap && !FLAT.includes(b.kind) && b.kind !== 'tent') U('strap', 'Iron straps: 26 km/h more wind, thicker hail, 5 iron', g.res.iron >= 5); if (g.known.mats && b.kind === 'field' && !b.mats) U('mats', 'Hail mats, 4 cloth', g.res.cloth >= 4); }
-    return [d.name, `<div class="panel">${rows.join('')}</div>${crew}${up.length ? `<div class="panel">${up.join('')}</div>` : ''}${b.kind === 'hearth' ? '' : `<div class="row"><button class="btn" data-act="raze">${this.sure === b.id ? 'Tap again to take it down' : 'Take down'}</button></div>`}`];
+    return [d.name, `<div class="panel">${rows.join('')}</div>${crew}${up.length ? `<div class="panel">${up.join('')}</div>` : ''}${b.kind === 'hearth' ? '' : `<div class="row">${b.prog < 1 || b.hp < 0.98 ? `<button class="btn ${b.first ? 'go' : ''}" data-act="first" aria-pressed="${!!b.first}">${b.first ? 'Doing this first' : b.prog < 1 ? 'Build this first' : 'Mend this first'}</button>` : ''}<button class="btn" data-act="raze">${this.sure === b.id ? 'Tap again to confirm' : b.prog < 1 ? 'Cancel, full refund' : 'Take down'}</button></div>`}`];
   }
 
   vPerson() {
@@ -383,6 +389,11 @@ export class UI {
     if (a === 'aid') { const q = g.request; this.hideCard(); if (q) { const r = g.sendCaravan(g.folk.find(f => f.id === q.id), null, q); if (r) { this.toast(r, 'warn'); s.play('no'); } else g.request = null; } }
     if (a === 'deny') { this.hideCard(); if (g.request) { const f = g.folk.find(q => q.id === g.request.id); f.rel = clamp(f.rel - 0.05); g.request = null; } }
     if (a === 'more' || a === 'less') { const b = this.data; b.want = clamp(b.want + (a === 'more' ? 1 : -1), 0, crewOf(b)); g.assignJobs(); s.play('tap'); this.render(); }
+    if (a === 'crew') { const L = g.buildings.filter(b => b.kind === d.k && b.prog >= 1), up = +d.n > 0, b = up ? L.filter(q => q.want < crewOf(q)).sort((p, q) => p.want - q.want)[0] : L.filter(q => q.want > 0).sort((p, q) => q.want - p.want)[0]; if (b) { b.want += +d.n; g.assignJobs(); s.play('tap'); } else s.play('no'); this.render(); }
+    if (a === 'need') { const n = this.needList?.[d.i]; s.play('tap'); if (n?.b && g.buildings.includes(n.b)) { app.goTo(g.center(n.b).x, g.center(n.b).z); this.show('building', n.b); } else if (n?.act === 'ropes') { $('#sbody [data-act=ropeall]')?.scrollIntoView({ block: 'center' }); } else if (n) { this.tab = { food: 'Food', wood: 'Work', homes: 'Homes', store: 'Food' }[n.act]; this.show('build'); } }
+    if (a === 'ropeall') { const n = g.ropeAll(); if (n) { s.play('place'); this.toast(`${n} roofs roped down`, 'good'); } else s.play('no'); this.render(); }
+    if (a === 'autoslow') { app.setPref('slow', !app.prefs.slow); s.play('tap'); this.render(); }
+    if (a === 'first') { const b = this.data; for (const q of g.buildings) if (q !== b) q.first = false; b.first = !b.first; for (const p of g.people) p.think = 0; s.play('tap'); this.render(); }
     if (a === 'up') { if (g.upgrade(this.data, d.k)) s.play('place'); else s.play('no'); this.render(); }
     if (a === 'raze') { if (this.sure === this.data.id) { g.remove(this.data); this.sure = 0; this.close(); s.play('crash'); } else { this.sure = this.data.id; this.render(); } }
     if (a === 'autobell') { if (!g.count('sky') && !g.autoBell) { this.toast('Build a sky watch first', 'warn'); s.play('no'); } else g.autoBell = !g.autoBell; this.render(); }

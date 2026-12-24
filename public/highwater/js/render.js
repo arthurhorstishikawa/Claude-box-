@@ -52,7 +52,7 @@ export class World {
       uTime: { value: 0 }, uWind: { value: new THREE.Vector2(1, 0) }, uGust: { value: 0.2 }, uSnow: { value: 0 }, uIced: { value: 0 }, uWet: { value: 0 }, uHail: { value: 0 }, uFlash: { value: 0 },
       uNight: { value: 0 }, uGrass: { value: new THREE.Color('#7fae45') }, uLeaf: { value: new THREE.Color('#5f9a3a') }, uAutumn: { value: 0 }, uBare: { value: 0 },
       uNoise: { value: this.noise }, uData: { value: this.dataTex }, uHgt: { value: this.hgtTex }, uCover: { value: 0.3 }, uCloudOff: { value: new THREE.Vector2() },
-      uOverlay: { value: 0 }, uSky: { value: new THREE.Color('#a9c6d6') }, uSun: { value: V(0.5, 0.8, 0.2) }, uSunCol: { value: new THREE.Color('#fff') }, uAmb: { value: new THREE.Color('#fff') },
+      uOverlay: { value: 0 }, uWater: { value: 0 }, uSky: { value: new THREE.Color('#a9c6d6') }, uSun: { value: V(0.5, 0.8, 0.2) }, uSunCol: { value: new THREE.Color('#fff') }, uAmb: { value: new THREE.Color('#fff') },
       uRain: { value: 0 }, uIce: { value: 0 }, uFogCol: { value: new THREE.Color() }, uFogD: { value: 0.005 }, uCamDist: { value: 30 },
     };
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x6b5a45, 1); this.scene.add(this.hemi);
@@ -103,7 +103,7 @@ export class World {
         vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vW; varying vec3 vWN; varying float vGlow; varying float vMask;
-        uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData;
+        uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uWater, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData;
         float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 cell = floor(vW * 4.0 - vWN * 0.02 + 0.001);
@@ -121,8 +121,12 @@ export class World {
           diffuseColor.rgb *= 1.0 - 0.34 * damp; gloss = damp * 0.55 + mud * 0.25;
           float lie = smoothstep(0.0, 0.55, uSnow + (patchy - 0.5) * 0.5 * step(0.01, uSnow)) * (1.0 - smoothstep(0.0, 0.05, dt.b));
           if (uOverlay > 0.0) {
-            float r = dt.a; float band = 0.75 + 0.25 * step(0.5, fract((vW.x + vW.z) * 0.5 - uTime * 0.25));
-            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.25, 0.62, 0.85), vec3(0.02, 0.10, 0.55), r) * band, step(0.06, r) * uOverlay * (0.45 + 0.35 * r) * up);
+            // risk is a warm hatching on the ground, never to be taken for water; only a forecast flood is blue
+            float r = dt.a, reach = step(0.06, r) * uOverlay * up; float band = 0.75 + 0.25 * step(0.5, fract((vW.x + vW.z) * 0.5 - uTime * 0.25));
+            vec3 flood = mix(diffuseColor.rgb, mix(vec3(0.25, 0.62, 0.85), vec3(0.02, 0.10, 0.55), r) * band, reach * (0.45 + 0.35 * r));
+            float hatch = step(0.66, fract((vW.x + vW.z) * 0.55)); vec3 warn = mix(vec3(0.95, 0.60, 0.10), vec3(0.80, 0.10, 0.03), smoothstep(0.25, 0.95, r));
+            vec3 risky = mix(diffuseColor.rgb, warn, reach * (0.16 + 0.62 * hatch) * (1.0 - smoothstep(0.02, 0.06, dt.b)));
+            diffuseColor.rgb = mix(risky, flood, uWater);
           }` : `
           diffuseColor.rgb *= 0.93 + 0.14 * grain; diffuseColor.rgb *= 1.0 - 0.22 * uWet;
           float lie = smoothstep(0.02, 0.5, uSnow);`}
@@ -176,7 +180,7 @@ export class World {
           }
           vec3 n = normalize(vec3(-slope.x, 1.6, -slope.y)); if (abs(vN.y) < 0.5) n = normalize(vN + vec3(slope.x, 0.25, slope.y));
           vec3 v = normalize(cameraPosition - vW); float fres = 0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-          vec3 clear = mix(vec3(0.11, 0.34, 0.34), vec3(0.02, 0.12, 0.17), smoothstep(0.1, 1.6, d));
+          vec3 clear = mix(vec3(0.13, 0.40, 0.37), vec3(0.015, 0.13, 0.20), smoothstep(0.1, 1.35, d));
           vec3 muddy = mix(vec3(0.34, 0.235, 0.13), vec3(0.20, 0.13, 0.07), smoothstep(0.1, 1.6, d));
           float mud = smoothstep(0.02, 0.55, turb); vec3 body = mix(clear, muddy, mud) * (0.74 + 0.28 * m.b);
           float shade = 1.0 - 0.35 * smoothstep(0.72 - uCover * 0.5, 0.86 - uCover * 0.45, texture2D(uNoise, vW.xz * 0.0052 + uCloudOff).b);
@@ -188,6 +192,10 @@ export class World {
           fm = max(fm, smoothstep(0.16, 0.02, d) * smoothstep(0.5, 0.62, fine.b) * smoothstep(0.2, 1.0, sp) * 0.6);
           col = mix(col, mix(vec3(0.93, 0.97, 1.0), vec3(0.80, 0.70, 0.55), mud) * (uAmb * 0.9 + uSunCol * 0.45), fm * 0.88);
           col += ripple * 0.10 * (uAmb + uSunCol * 0.4);
+          // long glints drawn out by the current, and water lapping at the edge
+          float run = smoothstep(0.25, 1.1, sp) * step(0.5, abs(vN.y)); float strand = texture2D(uNoise, vec2(vW.x * 0.22 + m.r * 0.25, vW.z * 0.035 - uTime * 0.03)).g * 0.6 + texture2D(uNoise, vec2(vW.x * 0.5 + m.g * 0.2, vW.z * 0.06 - uTime * 0.055)).b * 0.4;
+          col += (uAmb * 0.5 + uSunCol * 0.25) * smoothstep(0.56, 0.72, strand) * run * 0.13 * (1.0 - mud * 0.5); col *= 1.0 - 0.18 * smoothstep(0.46, 0.34, strand) * run;
+          float lap = smoothstep(0.30, 0.10, d + 0.07 * sin(uTime * 1.4 + m.b * 14.0)) * smoothstep(0.03, 0.09, d) * step(0.5, abs(vN.y)); col = mix(col, vec3(0.90, 0.96, 0.96) * (uAmb * 0.9 + uSunCol * 0.4), lap * (0.22 + 0.4 * smoothstep(0.45, 0.6, fine.b)) * (1.0 - mud * 0.6));
           float still = uIce * (1.0 - smoothstep(0.5, 1.3, sp)); col = mix(col, vec3(0.72, 0.84, 0.92) * light * (0.85 + 0.25 * step(0.55, m.b)), still * 0.85);
           col += vec3(0.7, 0.82, 1.0) * uFlash * (0.25 + fres);
           float alpha = clamp(0.42 + d * 0.95 + mud * 0.32, 0.0, 0.965); alpha = max(alpha, fres); alpha = max(alpha, max(fm, still) * 0.95);
@@ -223,13 +231,14 @@ export class World {
   }
 
   tint(kind, i, x, z) {
-    const g = this.g, s = 0.94 + hash2(x, z, 77) * 0.12;
-    if (g.water.levee[i] > 0) return g.known.stone ? [[0.46, 0.45, 0.43], 0] : [[0.44, 0.31, 0.19], 0];
+    const g = this.g, s = (0.94 + hash2(x, z, 77) * 0.12) * (kind === KIND.SAND && g.terrain.lip[i] === 1 ? 0.78 : 1); // the edge stays wet
+    if (g.water.levee[i] > 0 && !g.road[i]) return g.known.stone ? [[0.46, 0.45, 0.43], 0] : [[0.44, 0.31, 0.19], 0];
+    if (g.road[i] === 2) { const q = 0.36 + hash2(x, z, 31) * 0.13; return [[q, q * 0.985, q * 0.95], 0]; } if (g.road[i] === 3) { const q = 0.9 + hash2(x, z, 5) * 0.2; return [[0.43 * q, 0.37 * q, 0.2 * q], 0]; } if (g.road[i]) return [[0.45 * s, 0.335 * s, 0.215 * s], 0];
     if (g.terrain.bed[i] < g.terrain.base[i] - 0.1) return [[0.3, 0.215, 0.14], 0];
     switch (kind) {
       case KIND.SAND: return [[0.66 * s, 0.56 * s, 0.38 * s], 0];
       case KIND.ROCK: return [[0.42 * s, 0.42 * s, 0.42 * s], 0];
-      case KIND.BED: return [[0.33 * s, 0.29 * s, 0.22 * s], 0];
+      case KIND.BED: { const q = hash2(x, z, 12), v = 0.8 + hash2(x, z, 13) * 0.4; return [q > 0.72 ? [0.36 * v, 0.36 * v, 0.35 * v] : q > 0.4 ? [0.4 * v, 0.335 * v, 0.24 * v] : [0.31 * v, 0.275 * v, 0.21 * v], 0]; }
       case KIND.DIRT: return [[0.47 * s, 0.35 * s, 0.22 * s], 0];
       default: return [[s, s, s], 1];
     }
@@ -417,13 +426,27 @@ export class World {
     this.tufts = new THREE.InstancedMesh(g, this.matGrass, 5200); this.tufts.receiveShadow = true; this.tufts.frustumCulled = false; this.root.add(this.tufts);
     const fl = mesh([[-0.02, 0, -0.02, 0.04, 0.26, 0.04, '#7fae45'], [-0.07, 0.24, -0.07, 0.14, 0.1, 0.14, '#ffffff']], 1, 0);
     this.flowers = new THREE.InstancedMesh(fl, this.matCrop, 420); this.flowers.frustumCulled = false; this.root.add(this.flowers);
-    this.grassDirty = true;
+    this.grassDirty = true; this.buildBanks();
+  }
+  /** Reeds and river stones along the water's edge. */
+  buildBanks() {
+    const g = this.g, T = g.terrain, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), reeds = [], rocks = [];
+    for (let i = 0; i < N * N; i++) {
+      const x = i % N, z = (i / N) | 0, q = hash2(x, z, 51), l = T.lip[i];
+      if (l === 1 && T.base[i] - T.plain(z) < 0.6 && T.kind[i] !== KIND.DIRT && noise2(x * 0.17, z * 0.17, 52) > 0.5) for (let k = 0; k < 4; k++) reeds.push([x + hash2(k, i, 1), T.base[i], z + hash2(k, i, 2), 1.5 + hash2(k, i, 3) * 1.6, k + q * 6]);
+      if (l === 0 && q > 0.93 && T.lip[i + 1] + (T.lip[i - 1] || 0) + (T.lip[i + N] || 0) + (T.lip[i - N] || 0) > 0) rocks.push([x + 0.5, T.base[i], z + 0.5, 0.5 + hash2(x, z, 53) * 0.55, q * 90]);
+      else if (l === 1 && q > 0.95 && T.kind[i] !== KIND.DIRT) rocks.push([x + 0.5, T.base[i], z + 0.5, 0.3 + hash2(x, z, 53) * 0.35, q * 90]);
+    }
+    this.reeds = new THREE.InstancedMesh(this.tufts.geometry, this.matGrass, Math.max(1, reeds.length)); this.rocks = new THREE.InstancedMesh(mesh([[-0.5, -0.4, -0.42, 1, 0.75, 0.84, '#8b8c88'], [-0.34, 0.3, -0.3, 0.7, 0.26, 0.62, '#9b9c97'], [0.3, -0.4, 0.1, 0.42, 0.5, 0.5, '#7c7e7b']], 1, 0), this.matModel, Math.max(1, rocks.length));
+    reeds.forEach(([x, y, z, s, a], k) => { M.compose(V(x, y - 0.05, z), Q.setFromEuler(e.set(0, a, 0)), V(0.9, s, 0.9)); this.reeds.setMatrixAt(k, M); this.reeds.setColorAt(k, c.setRGB(0.72 + (k % 5) * 0.05, 0.86, 0.6)); });
+    rocks.forEach(([x, y, z, s, a], k) => { M.compose(V(x, y, z), Q.setFromEuler(e.set(0, a, 0)), V(s, s * 0.9, s)); this.rocks.setMatrixAt(k, M); });
+    this.reeds.count = reeds.length; this.rocks.count = rocks.length; this.reeds.receiveShadow = this.rocks.receiveShadow = this.rocks.castShadow = true; this.reeds.frustumCulled = this.rocks.frustumCulled = false; this.root.add(this.reeds, this.rocks);
   }
   updateGrass() {
     const g = this.g, T = g.terrain, M = new THREE.Matrix4(), c = new THREE.Color(); let n = 0, f = 0;
     for (let k = 0; k < 17000 && n < 5200; k++) {
       const x = hash2(k, 1, 3) * N, z = hash2(k, 2, 3) * N, i = idx(x | 0, z | 0);
-      if (T.kind[i] !== KIND.GRASS || g.occ[i] || g.water.levee[i] > 0 || T.bed[i] < T.base[i]) continue;
+      if (T.kind[i] !== KIND.GRASS || T.lip[i] < 1 || g.occ[i] || g.road[i] || g.water.levee[i] > 0 || T.bed[i] < T.base[i]) continue;
       if (noise2(x * 0.16, z * 0.16, 8) < 0.38) continue;
       const s = 0.8 + hash2(k, 3, 3) * 0.9; M.makeRotationY(k); M.scale(V(s, s, s)); M.setPosition(x, T.bed[i], z);
       if (hash2(k, 4, 3) > 0.94 && f < 420) { M.makeScale(1, 1, 1); M.setPosition(x, T.bed[i], z); this.flowers.setMatrixAt(f, M); this.flowers.setColorAt(f++, c.set(['#ffe27a', '#f4f1ff', '#e98aa0', '#9fb4ff'][k % 4])); continue; }

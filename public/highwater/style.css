@@ -24,6 +24,7 @@ svg { display: block; width: 24px; height: 24px; fill: currentColor; flex: none;
 #res > button { display: flex; align-items: center; gap: 4px; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 30px; }
 #res svg { width: 19px; height: 19px; } #res small { font-weight: 400; color: var(--mute); font-size: 13px; }
 #goods { display: flex; gap: 14px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; } #goods[hidden] { display: none; } #goods span { display: inline-flex; align-items: center; gap: 4px; } #goods svg { width: 16px; height: 16px; } #goods em { font-style: normal; font-weight: 400; color: var(--mute); font-size: 13px; }
+@media (max-width: 350px) { #res > button { gap: 2px; font-size: 13px; } #res svg { width: 15px; height: 15px; } #res small { font-size: 11px; } #goods { gap: 7px; font-size: 13px; } #speed button { width: 40px !important; } }
 #res .low { color: var(--alarm); }
 #sky { display: grid; grid-template-columns: auto minmax(0, 1fr) 46px; gap: 10px; align-items: center; background: var(--deep2); border-radius: 10px; padding: 6px 8px; text-align: left; width: 100%; }
 #now { display: grid; grid-template-columns: auto auto; gap: 0 6px; align-items: center; line-height: 1.15; }
@@ -43,7 +44,10 @@ svg { display: block; width: 24px; height: 24px; fill: currentColor; flex: none;
 #side[hidden] ~ #tool { margin-top: auto; }
 #side > * { pointer-events: auto; }
 #speed { background: var(--deep); border-radius: 12px; display: flex; overflow: hidden; }
-#speed button { width: 46px; height: 46px; display: grid; place-items: center; color: var(--mute); } #speed [aria-pressed=true] { background: var(--deep3); color: var(--chalk); }
+#home { width: 46px; height: 46px; border-radius: 12px; background: var(--deep); color: var(--chalk); display: grid; place-items: center; margin: 0 auto 0 8px; } #home svg { width: 22px; height: 22px; }
+.need { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; text-align: left; border-top: 1px solid rgba(243,239,226,.1); } .need::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--grain); flex: none; } .need.bad::before { background: var(--alarm); } .need svg { margin-left: auto; width: 18px; height: 18px; color: var(--mute); }
+#tool .five { gap: 5px; } #tool .five .btn { padding: 0 2px; font-size: 14px; min-width: 0; }
+#speed button { width: 44px; height: 46px; display: grid; place-items: center; color: var(--mute); } #speed [aria-pressed=true] { background: var(--deep3); color: var(--chalk); }
 #bell { width: 74px; height: 74px; border-radius: 50%; background: var(--grain); color: #2b2003; display: grid; place-items: center; align-content: center; font: 700 13px/1 Rowdies, sans-serif; box-shadow: 0 5px 0 #a37a1f; }
 #bell svg { width: 32px; height: 32px; } #bell:active { transform: translateY(4px); box-shadow: 0 1px 0 #a37a1f; }
 #bell[aria-pressed=true] { background: var(--alarm); box-shadow: 0 5px 0 #9c2a14; color: #2a0a03; } #bell[aria-pressed=true] svg { animation: ring .5s infinite alternate ease-in-out; transform-origin: 50% 10%; }

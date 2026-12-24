@@ -7,7 +7,7 @@ import { Water } from './water.js';
 import { battle, foeNear, isPost, landed, orders, stepRaid, warClock, whither } from './war.js';
 import { catchIn, plume, pool, stacks, taint } from './smoke.js';
 import { BELL, BIG, Weather, YEAR, seasonOf, severity, SYS } from './weather.js';
-import { LOW, WALLS, BUILD, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms } from './defs.js';
+import { DEEP, LOW, WALLS, BUILD, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms } from './defs.js';
 
 export const DAY = 55;           // real seconds in a day at normal speed
 export const WATER_RATE = 8;     // hydraulic seconds per real second
@@ -16,6 +16,10 @@ export const WADE = 0.5;         // deepest water people wade
 
 const none = () => Object.fromEntries(GOODS.map(k => [k, 0]));
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
+
+const WORN = 9; // passes, fading over days, that turn grass into a trail
+const OPEN = 0.8; // pace over dry, open ground
+const HAULS = ['lumber', 'quarry', 'fisher', 'weaver', 'claypit', 'kiln', 'mine', 'furnace', 'smithy', 'sawmill', 'armoury', 'field']; // work whose goods must be carried
 
 export class Game {
   /** opt: how a daughter settlement begins (its clock, climate, settlers and what they carried). */
@@ -52,6 +56,8 @@ export class Game {
     this.water.inCells = this.terrain.inflowCells();
     this.water.leveeCells = [];
     this.occ = new Int32Array(N * N);          // building id per cell
+    this.road = new Uint8Array(N * N); this.roads = 0; this.laid = 0; // 0 open ground, 1 laid path, 2 paved, 3 a trail worn by feet
+    this.tread = new Float32Array(N * N); // how often feet have passed lately
     this.treeAt = new Map();
     this.trees.forEach(t => this.treeAt.set(idx(t.x, t.z), t));
     this.real = 0; this.acc = { rain: 0, evap: 0, econ: 0, tree: 0 };
@@ -81,6 +87,7 @@ export class Game {
       const b = this.occ[i], t = this.treeAt.get(i);
       rough[i] = k[i] === KIND.BED ? 0.062 : k[i] === KIND.ROCK ? 0.08 : 0.12;
       cap[i] = k[i] === KIND.BED ? 0.01 : k[i] === KIND.ROCK ? 0.03 : 0.13;
+      if (this.road[i] === 2) { rough[i] = 0.05; cap[i] = 0.02; } else if (this.road[i]) cap[i] = 0.08; // rain runs off a paved road
       if (t && t.alive) { rough[i] = 0.2; cap[i] = 0.3; }
       if (b) rough[i] = Math.max(rough[i], 0.22);
     }
@@ -207,7 +214,7 @@ export class Game {
     if (kind === 'bridge') { b.y = Math.max(T.base[idx(f.x, f.z)], T.base[idx(f.x + f.w - 1, f.z)], T.plain(f.z)) + 0.25; }
     for (let q = f.z; q < f.z + f.d; q++) for (let a = f.x; a < f.x + f.w; a++) {
       const i = idx(a, q);
-      this.occ[i] = b.id;
+      this.occ[i] = b.id; this.road[i] = 0; this.tread[i] = 0;
       const t = this.treeAt.get(i);
       if (t) { t.alive = false; this.treeAt.delete(i); this.res && (this.res.wood += 1); this.treesDirty = true; }
       if (kind === 'field') b.fert += T.fert[i] / (f.w * f.d);
@@ -230,7 +237,7 @@ export class Game {
     this.buildings.splice(this.buildings.indexOf(b), 1);
     for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) if (this.occ[idx(x, z)] === b.id) this.occ[idx(x, z)] = 0;
     for (const p of this.people) { if (p.job === b.id) { p.job = 0; p.at = ''; p.path = null; } if (p.home === b.id) p.home = 0; }
-    if (how === 'taken down') { const c = BUILD[b.kind].cost; for (const k in c) this.gain(k, Math.floor(c[k] * 0.5 * b.hp)); }
+    if (how === 'taken down') { const c = BUILD[b.kind].cost; for (const k in c) this.gain(k, Math.floor(c[k] * (b.prog < 1 ? 1 : 0.5 * b.hp))); }
     this.refreshGround();
     this.emit('removed', { b, how });
   }
@@ -250,6 +257,39 @@ export class Game {
     this.emit('changed', { b }); return true;
   }
 
+  /** Every roof that can still be roped, and what doing them all costs. */
+  unroped() { return this.known.brace ? this.buildings.filter(b => b.prog >= 1 && !b.brace && b.kind !== 'hearth' && b.kind !== 'bridge' && b.kind !== 'market' && ![...LOW, ...WALLS, ...DEEP].includes(b.kind) && !['rod', 'glass', 'ballista', 'tower'].includes(b.kind)) : []; }
+  ropeAll() { let n = 0; for (const b of this.unroped()) if (this.upgrade(b, 'brace')) n++; return n; }
+  /** What needs a decision, worst first. Each says where to look. */
+  needs() {
+    const out = [], add = (text, bad, b, act) => out.push({ text, bad, b, act }), W = this.weather, name = b => BUILD[b.kind].name.toLowerCase(), left = this.foodDays;
+    if (this.starving) add('Folk are starving', true, null, 'food'); else if (left < 4) add(`Food for only ${Math.max(1, Math.floor(left))} days`, true, null, 'food');
+    if (this.cold || (W.now.temp < 7 && this.res.wood < this.pop * 0.6)) add('Firewood is running out', true, null, 'wood');
+    const out0 = this.people.filter(p => !p.home).length; if (out0) add(`${out0} without a home`, out0 > 3, null, 'homes');
+    for (const b of this.buildings) { if (b.prog < 1 || b.kind === 'field') continue; if (b.hp < 0.6) add(`${BUILD[b.kind].name} is badly damaged`, b.hp < 0.35, b); else if (b.lack && this.assigned(b)) add(`${BUILD[b.kind].name} waits for ${b.lack}`, false, b); else if (b.kind === 'lumber' && b.idle) add('Woodcutters have no trees left', false, b); }
+    const empty = this.buildings.filter(b => b.prog >= 1 && BUILD[b.kind].slots && b.want > 0 && !this.assigned(b)); if (empty.length) add(empty.length > 1 ? `${empty.length} workplaces stand empty` : `Nobody works the ${name(empty[0])}`, false, empty[0]);
+    const ropes = this.unroped().length; if (ropes && this.res.wood >= 8 && this.res.stone >= 2 && (seasonOf(this.t) === 1 || W.warnings(this.t, this.skill).some(u => ['gale', 'squall', 'blizzard'].includes(u.as)))) add(`${ropes} roofs are not roped`, false, null, 'ropes');
+    const full = RES.filter(k => this.res[k] >= this.capacity - 1); if (full.length) add(`Stores are full of ${full.join(' and ')}`, false, null, 'store');
+    return out.sort((a, b) => (b.bad ? 1 : 0) - (a.bad ? 1 : 0));
+  }
+  get foodDays() { let bread = 0; for (const b of this.buildings) if (b.kind === 'mill') bread += 30 * (b.power || 0); return this.res.food / Math.max(0.1, (this.pop - Math.min(this.pop, bread) / 3) * 0.78); }
+  /** Goods are carried to the nearest store. Roads shorten the carry, so the same crew gets more done; open ground is the plain rate. */
+  haul(b) {
+    if (b.haul && this.t < b.haul.till) return b.haul.ease;
+    if (!this.roads || this._hauled === this.real) return b.haul?.ease && this.roads ? b.haul.ease : 1; // one search a step at most
+    this._hauled = this.real; const c = this.center(b); let to = this.hearth, bd = 1e9;
+    for (const q of this.buildings) if ((q === this.hearth || q.kind === 'granary' || q.kind === 'pile' || q.kind === 'market') && q.prog >= 1) { const e = this.center(q), d = Math.hypot(e.x - c.x, e.z - c.z); if (d < bd) { bd = d; to = q; } }
+    const e = this.center(to), path = this.findPath(c.x, c.z, e.x, e.z, to.id, 1500); let len = 0, time = 0, x0 = c.x, z0 = c.z;
+    for (const i of path || []) { const x = i % N + 0.5, z = ((i / N) | 0) + 0.5, d = Math.hypot(x - x0, z - z0); len += d; time += d / (this.occ[i] ? 1 : this.pace(i) / OPEN); x0 = x; z0 = z; }
+    b.haul = { till: this.t + 0.6 + (b.id % 7) * 0.05, ease: path ? (18 + bd) / (18 + Math.min(bd, time)) : 1, len, to: to.kind }; return b.haul.ease;
+  }
+  /** The walk from bed to work for a crew: paces, and how much of the time a road saves. Null if nobody walks it. */
+  commute(b) {
+    let len = 0, time = 0, n = 0; const c = this.center(b);
+    for (const p of this.people) if (p.job === b.id && n < 4) { const home = p.home && this.byId(p.home), h = this.center(home || this.hearth), path = this.findPath(h.x, h.z, c.x, c.z, b.id); if (!path) continue; let x0 = h.x, z0 = h.z; n++;
+      for (const i of path) { const x = i % N + 0.5, z = ((i / N) | 0) + 0.5, d = Math.hypot(x - x0, z - z0); len += d; time += d / (this.occ[i] ? 1 : this.pace(i) / OPEN); x0 = x; z0 = z; } }
+    return n ? { paces: len / n, saved: len ? 1 - time / len : 0 } : null;
+  }
   canRise(b) { return this.era >= 1 && b.prog >= 1 && b.hp > 0.6 && TALL.includes(b.kind); }
 
   learn(k) {
@@ -269,7 +309,11 @@ export class Game {
     if (this.occ[i]) return 'blocked';
     if (this.works.some(w => w.i === i)) return 'queued';
     const T = this.terrain, W = this.water, delta = T.bed[i] - T.base[i];
-    if (mode === 'levee') {
+    if (mode === 'path' || mode === 'pave') {
+      const k = mode === 'pave' ? 2 : 1; if (T.kind[i] === KIND.BED || W.h[i] > 0.05) return 'deep'; if (this.road[i] === k || (k === 1 && this.road[i] === 2) || (k === 1 && T.kind[i] === KIND.DIRT && delta > -0.1)) return 'full';
+      if (k === 2) { if (this.res.stone < 1) return 'stone'; this.res.stone -= 1; }
+      this.works.push({ i, x, z, mode, steps: 1, left: k === 2 ? 0.022 : 0.009 });
+    } else if (mode === 'levee') {
       if (T.kind[i] === KIND.BED && W.h[i] > 0.4) return 'deep';
       if (W.levee[i] >= 1.99) return 'full';
       const steps = W.levee[i] <= 0 ? 2 : 1;
@@ -281,7 +325,7 @@ export class Game {
       if (delta <= -1.49) return 'full';
       this.works.push({ i, x, z, mode, steps: delta <= -0.49 || W.levee[i] > 0 ? 1 : 2, left: 0.03 });
     } else {
-      if (Math.abs(delta) < 0.1) return 'full';
+      if (Math.abs(delta) < 0.1 && !this.road[i]) return 'full';
       this.works.push({ i, x, z, mode, steps: 1, left: 0.015 });
     }
     const t = this.treeAt.get(i);
@@ -291,6 +335,8 @@ export class Game {
 
   finishWork(w) {
     const T = this.terrain, W = this.water, i = w.i;
+    if (w.mode === 'path' || w.mode === 'pave') { this.road[i] = w.mode === 'pave' ? 2 : 1; this.countRoads(); this.stats.road = Math.max(this.stats.road || 0, this.laid); this.refreshGround(); this.terrainDirty.add(i); return; }
+    if (this.road[i]) { if (this.road[i] === 2) this.gain('stone', 1); this.road[i] = 0; this.countRoads(); }
     if (w.mode === 'levee') {
       const add = 0.5 * w.steps;
       if (T.bed[i] < T.base[i] - 0.1) T.bed[i] = Math.min(T.base[i], T.bed[i] + add);
@@ -360,11 +406,35 @@ export class Game {
     this._y = y;
     if (d > WADE) return -1;
     if (from !== null && Math.abs(y - from) > STEP) return -1;
-    return 1 + (this._foe && o && WALLS.includes(this.bmap.get(o)?.kind) ? 9 * BUILD[this.bmap.get(o).kind].tough : 0) + d * 7 + (this.treeAt.has(i) ? 0.8 : 0) + (from !== null ? Math.abs(y - from) * 0.8 : 0);
+    const pace = o ? 1 : this.pace(i); // worth a detour, not a day trip
+    return OPEN / pace + (this._foe && o && WALLS.includes(this.bmap.get(o)?.kind) ? 9 * BUILD[this.bmap.get(o).kind].tough : 0) + d * 7 + (this.treeAt.has(i) ? 0.8 : 0) + (from !== null ? Math.abs(y - from) * 0.8 : 0);
   }
 
+  /** How fast the ground carries a walker. Open ground is slow and wet ground slower; rain spoils a path too, never paving. */
+  pace(i) {
+    const k = this.road[i] || (this.terrain.kind[i] === KIND.DIRT && this.terrain.bed[i] === this.terrain.base[i] ? 1 : 0); if (!k) return OPEN - 0.14 * this.mud;
+    return k === 2 ? 1.8 : k === 3 ? 1.08 - 0.36 * this.mud : 1.3 - 0.45 * this.mud;
+  }
+  get mud() { return this.snow > 0.3 ? 0.9 : clamp(this.muddy || 0); }
+  /** Water running hard over a road carries it off: a path soon, paving only in a great flood. */
+  wearRoads(dt) {
+    const now = this.weather.now; this.muddy = clamp((this.muddy || 0) + (now.rain * 3.2 - (now.rain < 0.05 ? 0.9 + Math.max(0, now.temp) * 0.05 : 0)) * dt);
+    // the same feet every day wear a trail; grass takes back what nobody walks
+    const T = this.terrain, fade = Math.exp(-dt / 4); let turned = 0;
+    for (let i = 0; i < N * N; i++) if (this.tread[i] > 0) {
+      const k = this.road[i], v = this.tread[i] *= fade; if (v < 0.05) this.tread[i] = 0;
+      if (!k && v > WORN && T.lip[i] > 1 && this.water.h[i] < 0.03 && (T.kind[i] === KIND.GRASS || T.kind[i] === KIND.SAND) && this.water.levee[i] <= 0 && T.bed[i] >= T.base[i] - 0.1) this.road[i] = 3; else if (k === 3 && v < WORN * 0.35) this.road[i] = 0; else continue;
+      this.terrainDirty.add(i); turned++;
+    } else if (this.road[i] === 3) { this.road[i] = 0; this.terrainDirty.add(i); turned++; }
+    if (turned) { this.countRoads(); this.refreshGround(); if (!this.warned.trail && this.roads - this.laid > 8) { this.warned.trail = true; this.say('Feet have worn a trail in the grass', 'info'); } }
+    if (!this.roads) return; let lost = 0;
+    for (let i = 0; i < N * N; i++) if (this.road[i] && this.water.h[i] > 0.2) { const v = this.water.speed(i), need = this.road[i] === 2 ? 1.9 : 0.55; if (v > need && this.rng.chance((v - need) * 6 * dt)) { if (this.road[i] !== 3) lost++; this.road[i] = 0; this.tread[i] = 0; this.terrainDirty.add(i); } }
+    if (lost) { this.countRoads(); if (!this.warned.road || this.t - this.warned.road > 1) { this.warned.road = this.t; this.say('The flood is tearing up the roads', 'warn'); } }
+  }
+  countRoads() { let n = 0, m = 0; for (let i = 0; i < N * N; i++) if (this.road[i]) { n++; if (this.road[i] !== 3) m++; } this.roads = n; this.laid = m; }
+
   /** A* over the valley floor. Water, cliffs and walls are obstacles, so floods cut roads. */
-  findPath(sx, sz, tx, tz, target = 0) {
+  findPath(sx, sz, tx, tz, target = 0, most = 12000) {
     const s = idx(clamp(sx | 0, 0, N - 1), clamp(sz | 0, 0, N - 1)), g = idx(clamp(tx | 0, 0, N - 1), clamp(tz | 0, 0, N - 1));
     if (s === g) return [];
     if (!this.pf) this.pf = { done: new Int32Array(N * N), cost: new Float32Array(N * N), from: new Int32Array(N * N), y: new Float32Array(N * N), stamp: new Int32Array(N * N), n: 0 };
@@ -380,7 +450,7 @@ export class Game {
     push(s, 0);
     const gx = g % N, gz = (g / N) | 0;
     let guard = 0;
-    while (heap.length && guard++ < 9000) {
+    while (heap.length && guard++ < most) {
       const i = pop();
       if (i === g) {
         const path = [];
@@ -400,7 +470,7 @@ export class Game {
         const nc = c0 + c * (k > 3 ? 1.41 : 1);
         if (pf.stamp[j] === tag && pf.cost[j] <= nc) continue;
         pf.stamp[j] = tag; pf.cost[j] = nc; pf.from[j] = i; pf.y[j] = y;
-        push(j, nc + 1.25 * Math.hypot(a - gx, b - gz));
+        push(j, nc + (this.roads ? 0.9 : 1.25) * Math.hypot(a - gx, b - gz));
       }
     }
     return null;
@@ -468,7 +538,7 @@ export class Game {
       }
       else p.job = 0;
     }
-    const site = this.buildings.find(b => b.prog < 1) || this.buildings.find(b => b.hp < 0.92 && b.kind !== 'field' && this.res.wood >= 1 && this.floodIn(b) < 0.1);
+    const site = this.buildings.find(b => b.first && (b.prog < 1 || b.hp < 0.98)) || this.buildings.find(b => b.prog < 1) || this.buildings.find(b => b.hp < 0.92 && b.kind !== 'field' && this.res.wood >= 1 && this.floodIn(b) < 0.1);
     const works = this.works.length ? this.works[p.id % Math.min(this.works.length, 6)] : null;
     if (works && (!site || p.id % 2)) return { key: 'dig' + works.i, x: works.x + 0.5, z: works.z + 0.5, act: 'dig', near: 1.6, work: works, tool: 'hoe' };
     if (site) { return { key: 'site' + site.id, x: site.x + (site.kind === 'bridge' ? 0 : p.id % site.w) + 0.5, z: site.z + site.d - 0.5, target: site.id, act: 'build', near: site.kind === 'bridge' ? 3 : 0.7, b: site, tool: 'chop' }; }
@@ -554,10 +624,10 @@ export class Game {
           else {
             const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz) || 1;
             const head = now.wind > 45 ? 1 - Math.min(0.45, (now.wind - 45) / 160) : 1;
-            const v = (this.bell ? 4.4 : 3.1) * (d > 0.1 ? 0.55 : 1) * (this.snow > 0.3 ? 0.75 : 1) * (this.ice > 0.3 ? 0.7 : 1) * head * (p.hp < 0.5 ? 0.75 : 1);
+            const v = (this.bell ? 4.4 : 3.1) * (d > 0.1 ? 0.55 : 1) * (this.snow > 0.3 ? 0.75 : 1) * (this.ice > 0.3 ? 0.7 : 1) * (o ? 1 : this.pace(i)) * head * (p.hp < 0.5 ? 0.75 : 1);
             const m = Math.min(l, v * dt);
             p.x += dx / l * m; p.z += dz / l * m; p.face = Math.atan2(dx, dz); p.moving = true;
-            if (l - m < 0.12) p.pi++;
+            if (l - m < 0.12) { p.pi++; if (!this.occ[c] && g.act !== 'forage' && g.act !== 'idle' && this.snow < 0.2) this.tread[c] += 1 + 0.8 * this.mud; } // soft ground wears sooner
           }
         } else { p.moving = false; if (p.path && p.pi >= p.path.length) { p.path = null; p.wait = 0.4; } }
       }
@@ -883,7 +953,7 @@ export class Game {
     // workplaces
     for (const b of this.buildings) {
       if (b.prog < 1) continue;
-      const n = this.workersAt(b), k = n * tools * mood * dt, eff = (b.flood > 0.1 ? 0 : 1) * (0.4 + 0.6 * b.hp);
+      const n = this.workersAt(b), ease = n && HAULS.includes(b.kind) ? this.haul(b) : 1, k = n * tools * mood * dt * ease, eff = (b.flood > 0.1 ? 0 : 1) * (0.4 + 0.6 * b.hp);
       if (b.kind === 'lumber') {
         b.idle = !this.nearestTree(b);
         if (!b.idle && k) { b.cut = (b.cut || 0) + k * 32 * bad * eff; if (b.cut >= 8) { b.cut -= 8; const log = 8 + Math.round(8 * this.sawing); const p = this.people.find(q => q.job === b.id && q.at === 'work' && q.spot && q.spot.alive); if (p) { const t = p.spot; t.fall = 0.001; t.dir = p.face; t.cut = true; p.spot = null; p.goalKey = ''; this.gain('wood', log); this.emit('treefall', { t, cut: true }); this.emit('gain', { res: 'wood', n: log, x: t.x, z: t.z }); } } }
@@ -895,7 +965,7 @@ export class Game {
       else if (b.kind === 'sky') this.lore += k * 0.75;
       else if (b.kind === 'armoury') { b.lack = this.res.iron < 2 ? 'iron' : this.res.wood < 6 ? 'wood' : ''; b.full = this.arms >= this.buildings.reduce((s, q) => s + (q.kind === 'guard' ? crew(q) : 0), 0); if (n && !b.lack && !b.full) { const m = k * 3 * eff; this.res.iron -= 2 * m; this.res.wood -= m; this.arms += m; } }
       else if (this.industry(b, dt, n, k, eff, bad)) { /* fires, pits and shafts look after themselves */ }
-      else if (b.kind === 'field') this.growField(b, dt, n * tools, cells);
+      else if (b.kind === 'field') this.growField(b, dt, n * tools * ease, cells);
     }
     this.sharp = Math.max(0, (this.sharp || 0) - dt); this.minds(dt); this.breathe(dt);
     // stomachs, hearth fires and spoilage
@@ -1071,7 +1141,7 @@ export class Game {
       const x = t.x + r.int(-3, 3), z = t.z + r.int(-3, 3);
       if (x < 1 || z < 1 || x > N - 2 || z > N - 2) continue;
       const i = idx(x, z);
-      if (this.occ[i] || this.treeAt.has(i) || this.terrain.kind[i] !== KIND.GRASS || this.water.h[i] > 0.05 || this.water.levee[i] > 0 || Math.hypot(x - this.hearth.x, z - this.hearth.z) < 10) continue;
+      if (this.occ[i] || this.treeAt.has(i) || this.road[i] || this.terrain.lip[i] < 3 || this.terrain.kind[i] !== KIND.GRASS || this.water.h[i] > 0.05 || this.water.levee[i] > 0 || Math.hypot(x - this.hearth.x, z - this.hearth.z) < 10) continue;
       const n = makeTree(x, z, t.type, 0.25); this.trees.push(n); this.treeAt.set(i, n); this.treesDirty = true;
     }
     if (this.trees.length > this.treeAt.size + 200) this.trees = this.trees.filter(t => t.alive);
@@ -1089,7 +1159,7 @@ export class Game {
       { text: 'Sow a field near the river', hint: 'Dark soil grows more, but it floods first.', done: () => g.count('field') > 0 },
       { text: 'Send out woodcutters', hint: 'Everything is made of wood. Build beside the trees.', done: () => g.count('lumber') > 0 },
       { text: 'Ring the bell when the storm breaks', hint: 'Folk caught in hail and lightning get hurt. Ring it again when it passes.', done: () => g.stats.rang },
-      { text: 'Raise a levee, 8 paces long', hint: 'Open Dig and drag along the river. Ditches give you earth.', done: () => g.stats.levee >= 8 },
+      { text: 'Raise a levee, 8 paces long', hint: 'Open Ground and drag along the river. Ditches give you earth.', done: () => g.stats.levee >= 8 },
       { text: 'Build a sky watch', hint: 'It turns guesses into forecasts.', done: () => g.count('sky') > 0 },
       { text: 'Give 14 people a home', hint: 'Huts beat tents when the wind gets up.', done: () => g.pop >= 14 && g.housing >= 14 },
       { text: 'Learn two pieces of lore', hint: 'Every storm you live through teaches something.', done: () => Object.keys(g.known).length >= 2 },
@@ -1202,7 +1272,7 @@ export class Game {
     if (this.acc.econ > 0.006) {
       const e = this.acc.econ; this.acc.econ = 0;
       this.weatherDamage(e); this.updateFires(e); this.economy(e); this.updateCaravans(e); warClock(this, e); this.trackStorms(); this.checkGoals();
-      this.acc.tree += e; if (this.acc.tree > 0.05) { this.growTrees(this.acc.tree); this.acc.tree = 0; this.updateFolk(); this.assignJobs(); }
+      this.acc.tree += e; if (this.acc.tree > 0.05) { this.growTrees(this.acc.tree); this.wearRoads(this.acc.tree); this.acc.tree = 0; this.updateFolk(); this.assignJobs(); }
     }
     if (this.autoBell) {
       const want = this.danger() || (this.skill > 0 && W.warnings(this.t, this.skill).some(q => q.eta < 0.04 && BELL.includes(q.as)));
@@ -1224,6 +1294,8 @@ export class Game {
     return {
       v: 1, seed: this.seed, t: this.t, real: this.real, rs: this.rng.s, weather: this.weather.save(),
       ...pick(this, ['res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'book', 'sharp', 'haze', 'arms', 'raidT', 'foe']),
+      ease: this.roads ? (L => (L.length ? L.reduce((s, b) => s + b.haul.ease, 0) / L.length : 1))(this.buildings.filter(b => b.haul)) : undefined,
+      road: this.roads ? Array.from(this.road).flatMap((v, i) => (v ? [i * 4 + v] : [])) : undefined, tread: Array.from(this.tread).flatMap((v, i) => (v > 1.5 ? [i, Math.round(v)] : [])), muddy: this.muddy,
       raid: this.raid ? { ...this.raid, units: this.raid.units?.map(u => ({ ...u, path: null })) } : null,
       buildings: this.buildings.map(b => ({ ...b, rocks: undefined })),
       people: this.people.map(p => pick(p, ['id', 'name', 'x', 'z', 'hp', 'job', 'home', 'tint', 'skin', 'face', 'inside', 'trip', 'away', 'drill'])),
@@ -1244,11 +1316,12 @@ export class Game {
     u(d.silt, 100, 0, (i, v) => { W.silt[i] = v; }); u(d.hp, 60, 0, (i, v) => { W.leveeHp[i] = v; }); u(d.levee, 8, 0, (i, v) => { W.levee[i] = v; });
     g.weather = Weather.load(d.weather);
     for (const k of ['t', 'real', 'res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'sharp', 'haze', 'arms', 'raidT', 'foe', 'raid', 'buildings', 'works']) g[k] = d[k];
+    for (const v of d.road || []) g.road[v >> 2] = v & 3; for (let k = 0; k < (d.tread || []).length; k += 2) g.tread[d.tread[k]] = d.tread[k + 1]; g.muddy = d.muddy || 0; g.countRoads();
     g.res = { ...none(), ...g.res }; // villages from before the kilns
     g.book = d.book || newBook(g.t); // villages from before the weather book start writing now
     g.fires = []; g.debris = []; g.log = []; g.report = null; g.over = false;
     g.trees = T.trees = []; g.treeAt.clear();
-    for (let i = 0; i < d.trees.length; i += 3) { const c = d.trees[i], t = makeTree(c % N, (c / N) | 0, d.trees[i + 1], d.trees[i + 2] / 100); g.trees.push(t); g.treeAt.set(c, t); }
+    for (let i = 0; i < d.trees.length; i += 3) { const c = d.trees[i]; if (g.terrain.lip[c] < 3) continue; const t = makeTree(c % N, (c / N) | 0, d.trees[i + 1], d.trees[i + 2] / 100); g.trees.push(t); g.treeAt.set(c, t); }
     for (const b of g.buildings) for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) g.occ[idx(x, z)] = b.id;
     g.hearth = g.buildings.find(b => b.kind === 'hearth');
     g.people = d.people.map(p => ({ ...p, y: g.ground(p.x, p.z), at: '', path: null, wait: 0, goalKey: '', swept: false, moving: false }));
