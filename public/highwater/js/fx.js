@@ -38,6 +38,8 @@ const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform
     #include <colorspace_fragment>
   }`;
 
+/** Where a spot on a building ends up once it is turned: chimneys go round with the house. */
+const turned = (b, x, z) => { const a = b.rot * Math.PI / 2, s = Math.sin(a), c = Math.cos(a); return [b.x + b.w / 2 + x * c + z * s, b.z + b.d / 2 - x * s + z * c]; };
 export class Fx {
   constructor(world) {
     this.w = world; this.U = world.U; this.grp = new THREE.Group(); world.scene.add(this.grp);
@@ -330,8 +332,8 @@ export class Fx {
       if (U() > wet) this.puff({ x: h.x, y: g.hearth.y + 0.5, z: h.z + 0.4, vy: 1.4, vx: U() * 0.4 - 0.2, vz: U() * 0.4 - 0.2, s: 0.13, grow: 0.11, c: '#77767a', life: 2.8, drag: 0.5, wind: 0.9 });
       this.puff({ x: h.x + U() * 0.4 - 0.2, y: g.hearth.y + 0.25, z: h.z + 0.4 + U() * 0.4 - 0.2, vy: 1.6, s: 0.2, grow: -0.25, c: U() > 0.5 ? '#ffb347' : '#ff7a2a', glow: 1, life: 0.55, wind: 0.35 });
       const homes = g.buildings.filter(b => (BUILD[b.kind].house > 3 || b.kind === 'healer') && b.prog >= 1);
-      for (const b of g.buildings) if (b.lit > 0.2 && b.prog >= 1 && U() < 0.75) { const c = g.center(b), tall = b.kind === 'furnace' ? 2.95 : 2.05; this.puff({ x: c.x + (b.kind === 'smithy' ? -0.7 : 0), y: b.y + tall, z: c.z - 0.2, vy: 1.3, vx: U() * 0.3 - 0.15, s: 0.16, grow: 0.12, c: b.kind === 'kiln' ? '#8d8a88' : '#4d4a4a', life: 3, wind: 1, drag: 0.5 }); if (b.kind === 'furnace' && U() < 0.6) this.puff({ x: c.x - 0.2, y: b.y + tall, z: c.z - 0.25, vy: 1.8 + U(), vx: U() - 0.5, s: 0.07, grow: -0.05, c: '#ffab4a', glow: 1, life: 0.9, wind: 0.8 }); }
-      if (homes.length && (night || g.weather.now.temp < 9)) { const b = homes[(U() * homes.length) | 0]; this.puff({ x: b.x + b.w / 2 + 0.7, y: g.floor(b) + 3.2, z: b.z + b.d / 2 - 0.3, vy: 0.9, s: 0.12, grow: 0.07, c: '#86868a', life: 2.6, wind: 0.9, drag: 0.5 }); }
+      for (const b of g.buildings) if (b.lit > 0.2 && b.prog >= 1 && U() < 0.75) { const tall = b.kind === 'furnace' ? 2.95 : 2.05; const [X, Z] = turned(b, b.kind === 'smithy' ? -0.7 : 0, -0.2); this.puff({ x: X, y: b.y + tall, z: Z, vy: 1.3, vx: U() * 0.3 - 0.15, s: 0.16, grow: 0.12, c: b.kind === 'kiln' ? '#8d8a88' : '#4d4a4a', life: 3, wind: 1, drag: 0.5 }); if (b.kind === 'furnace' && U() < 0.6) this.puff({ x: X, y: b.y + tall, z: Z, vy: 1.8 + U(), vx: U() - 0.5, s: 0.07, grow: -0.05, c: '#ffab4a', glow: 1, life: 0.9, wind: 0.8 }); }
+      if (homes.length && (night || g.weather.now.temp < 9)) { const b = homes[(U() * homes.length) | 0]; const [X, Z] = turned(b, 0.7, -0.3); this.puff({ x: X, y: g.floor(b) + 3.2, z: Z, vy: 0.9, s: 0.12, grow: 0.07, c: '#86868a', life: 2.6, wind: 0.9, drag: 0.5 }); }
       for (const f of g.fires) for (let k = 0; k < 3; k++) {
         const y = g.ground(f.x, f.z), hy = f.b ? 1.6 : 1.4;
         this.puff({ x: f.x + (U() - 0.5) * (f.b ? 2 : 0.9), y: y + 0.4 + U() * hy, z: f.z + (U() - 0.5) * (f.b ? 2 : 0.9), vy: 2.4 + U() * 2, s: 0.3 * f.heat + 0.12, grow: -0.3, c: ['#ffcf5a', '#ff8a2e', '#f2511b'][k], glow: 1, life: 0.7, wind: 0.6 });

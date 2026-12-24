@@ -12,7 +12,7 @@ const BIG = new Set(['giant', 'acacia', 'rock', 'mound', 'shard']);
 function join(list) {
   let nv = 0, ni = 0; for (const [g] of list) { nv += g.attributes.position.count; ni += g.index.count; } const out = new THREE.BufferGeometry(), ix = new Uint32Array(ni);
   const P = new Float32Array(nv * 3), Q = new Float32Array(nv * 3), C = new Float32Array(nv * 3), G = new Float32Array(nv); let v = 0, i = 0;
-  for (const [g, x, y, z, turn] of list) { const p = g.attributes.position.array, q = g.attributes.normal.array, n = g.attributes.position.count; for (let k = 0; k < n; k++) { const a = p[k * 3], b = p[k * 3 + 2], c = q[k * 3], d = q[k * 3 + 2]; P.set([x + (turn ? b : a), y + p[k * 3 + 1], z + (turn ? -a : b)], (v + k) * 3); Q.set([turn ? d : c, q[k * 3 + 1], turn ? -c : d], (v + k) * 3); } C.set(g.attributes.color.array, v * 3); G.set(g.attributes.glow.array, v); const s = g.index.array; for (let k = 0; k < s.length; k++) ix[i + k] = s[k] + v; v += n; i += s.length; g.dispose(); }
+  for (const [g, x, y, z, turn] of list) { const S = Math.round(Math.sin(turn * Math.PI / 2)), K = Math.round(Math.cos(turn * Math.PI / 2)), p = g.attributes.position.array, q = g.attributes.normal.array, n = g.attributes.position.count; for (let k = 0; k < n; k++) { const a = p[k * 3], b = p[k * 3 + 2], c = q[k * 3], d = q[k * 3 + 2]; P.set([x + a * K + b * S, y + p[k * 3 + 1], z - a * S + b * K], (v + k) * 3); Q.set([c * K + d * S, q[k * 3 + 1], d * K - c * S], (v + k) * 3); } C.set(g.attributes.color.array, v * 3); G.set(g.attributes.glow.array, v); const s = g.index.array; for (let k = 0; k < s.length; k++) ix[i + k] = s[k] + v; v += n; i += s.length; g.dispose(); }
   out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.BufferAttribute(Q, 3)); out.setAttribute('color', new THREE.BufferAttribute(C, 3)); out.setAttribute('glow', new THREE.BufferAttribute(G, 1)); out.setIndex(new THREE.BufferAttribute(ix, 1)); return out;
 }
 
@@ -135,7 +135,7 @@ export class Outland {
 
   // ---------------------------------------------------------------- other people's roofs
   settle() {
-    this.due = 2; const [ox, oz] = this.off, r = this.w.rig, R = this.realm, want = new Map(); for (const T of R.towns) if (T.id !== R.here && T.snap) want.set('t' + T.id + ':' + T.snap.buildings.length, [T.cell, () => T.snap.buildings.filter(b => b.prog >= 1 && b.kind !== 'bridge').map(b => [building({ ...b, water: 0 }), b.x + b.w / 2, b.y ?? 6, b.z + b.d / 2, b.rot % 2])]);
+    this.due = 2; const [ox, oz] = this.off, r = this.w.rig, R = this.realm, want = new Map(); for (const T of R.towns) if (T.id !== R.here && T.snap) want.set('t' + T.id + ':' + T.snap.buildings.length, [T.cell, () => T.snap.buildings.filter(b => b.prog >= 1 && b.kind !== 'bridge').map(b => [building({ ...b, water: 0 }), b.x + b.w / 2, b.y ?? 6, b.z + b.d / 2, b.rot || 0])]);
     for (const [cx, cz, f] of [[-1, 0, 0], [0, 1, 1], [1, 0, 2]]) if (this.knows(cx, cz) && !R.at(cx, cz)) want.set('f' + f, [[cx, cz], () => this.hamlet(cx, cz, f)]);
     for (const [k, m] of this.towns) if (!want.has(k)) { this.root.remove(m); m.geometry.dispose(); this.towns.delete(k); }
     for (const [k, [c, make]] of want) { const x = c[0] * LAND - ox, z = c[1] * LAND - oz, d = Math.hypot(x + 64 - r.x, z + 64 - r.z), m = this.towns.get(k); if (d > FAR + 40) { if (m) { this.root.remove(m); m.geometry.dispose(); this.towns.delete(k); } continue; } if (m) continue; const L = make(); if (!L.length) continue; const q = new THREE.Mesh(join(L), this.w.matModel); q.position.set(x, 0, z); q.castShadow = q.receiveShadow = true; this.root.add(q); this.towns.set(k, q); }
@@ -162,7 +162,7 @@ export class Outland {
   /** The neighbours' villages, each in its own manner. */
   hamlet(cx, cz, f) {
     const T = this.globe.terrain(this.globe.land(cx, cz)), h = T.home, kinds = [['longhouse', 'turf', 'hut', 'quarry', 'turf', 'store', 'hut', 'mine'], ['pile', 'fisher', 'pile', 'hut', 'store', 'pile', 'market', 'fisher'], ['round', 'weaver', 'round', 'hut', 'weaver', 'store', 'round', 'mill']][f], out = [];
-    kinds.forEach((kind, k) => { const { w, d } = BUILD[kind], a = k * 0.85 + 0.3, r = 7 + (k % 3) * 3, x = Math.round(h.x + Math.cos(a) * r - w / 2), z = Math.round(h.z + Math.sin(a) * r - d / 2); let y = -99, l = 99; for (let j = z; j < z + d; j++) for (let i = x; i < x + w; i++) { const v = T.base[clamp(j, 0, N - 1) * N + clamp(i, 0, N - 1)]; y = Math.max(y, v); l = Math.min(l, v); } if (y - l > 2.4) return; out.push([building({ kind, w, d, rot: 0, prog: 1, hp: 1, id: 40 + k + f * 9, health: 1, sails: true }), x + w / 2, y, z + d / 2, false]); });
-    out.push([building({ kind: 'hearth', w: 3, d: 3, rot: 0, prog: 1, hp: 1, id: 1 }), h.x + 0.5, T.base[h.z * N + h.x], h.z + 0.5, false]); return out;
+    kinds.forEach((kind, k) => { const { w, d } = BUILD[kind], a = k * 0.85 + 0.3, r = 7 + (k % 3) * 3, x = Math.round(h.x + Math.cos(a) * r - w / 2), z = Math.round(h.z + Math.sin(a) * r - d / 2); let y = -99, l = 99; for (let j = z; j < z + d; j++) for (let i = x; i < x + w; i++) { const v = T.base[clamp(j, 0, N - 1) * N + clamp(i, 0, N - 1)]; y = Math.max(y, v); l = Math.min(l, v); } if (y - l > 2.4) return; out.push([building({ kind, w, d, rot: 0, prog: 1, hp: 1, id: 40 + k + f * 9, health: 1, sails: true }), x + w / 2, y, z + d / 2, k % 4]); });
+    out.push([building({ kind: 'hearth', w: 3, d: 3, rot: 0, prog: 1, hp: 1, id: 1 }), h.x + 0.5, T.base[h.z * N + h.x], h.z + 0.5, 0]); return out;
   }
 }

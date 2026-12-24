@@ -1,5 +1,5 @@
 // Heads-up display, sheets and cards. Phone first, thumbs first.
-import { BUILD, DEEP, GOODS, GROUPS, LOW, WALLS, FOLK, LORE, RECIPE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, hailproof, resist, rooms } from './defs.js';
+import { BUILD, faces, DEEP, GOODS, GROUPS, LOW, WALLS, FOLK, LORE, RECIPE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, hailproof, resist, rooms } from './defs.js';
 import { aim, chance, defence, force, landed, marchOut, marchers, payOff, soldiers, whither } from './war.js';
 import { SETTLE, SITES, VALLEYS, settleCost } from './region.js';
 import { KIND, latOf, siteOf } from './terrain.js';
@@ -336,7 +336,7 @@ export class UI {
     if (g.canRise(b)) { const c = floorCost(b), gain = d.house ? `room for ${d.house} more` : d.cap ? `holds ${d.cap} more` : 'one more worker'; U('floor', `${b.kind === 'quarry' || b.kind === 'claypit' ? 'Dig another terrace' : b.kind === 'mine' ? 'Dig a deeper gallery' : DEEP.includes(b.kind) ? 'Build a bigger fire' : 'Add a floor'}, ${gain}${cost(c, g.res)}`, g.afford(c)); }
     if (d.house && b.prog >= 1) rows.push(`<p>Room for <b>${rooms(b, 'house')}</b>${b.lv ? ` on ${b.lv + 1} floors` : ''}.</p>`);
     if (b.prog >= 1) { if (g.known.stilts && !b.stilts && !FLAT.includes(b.kind) && !['mill', 'turf'].includes(b.kind)) U('stilts', 'Raise on stilts, 14 wood', g.res.wood >= 14); if (g.era >= 1 && !b.foot && !FLAT.includes(b.kind) && b.kind !== 'tent') U('foot', 'Stone footings against scour, 12 stone', g.res.stone >= 12); if (g.known.brace && !b.brace && (!FLAT.includes(b.kind) || b.kind === 'sky')) U('brace', 'Rope the roof, 8 wood 2 stone', g.res.wood >= 8 && g.res.stone >= 2); if (g.count('smithy') && !b.strap && !FLAT.includes(b.kind) && b.kind !== 'tent') U('strap', 'Iron straps: 26 km/h more wind, thicker hail, 5 iron', g.res.iron >= 5); if (g.known.mats && b.kind === 'field' && !b.mats) U('mats', 'Hail mats, 4 cloth', g.res.cloth >= 4); }
-    return [d.name, `<div class="panel">${rows.join('')}</div>${crew}${up.length ? `<div class="panel">${up.join('')}</div>` : ''}${b.kind === 'hearth' ? '' : `<div class="row">${b.prog < 1 || b.hp < 0.98 ? `<button class="btn ${b.first ? 'go' : ''}" data-act="first" aria-pressed="${!!b.first}">${b.first ? 'Doing this first' : b.prog < 1 ? 'Build this first' : 'Mend this first'}</button>` : ''}<button class="btn" data-act="raze">${this.sure === b.id ? 'Tap again to confirm' : b.prog < 1 ? 'Cancel, full refund' : 'Take down'}</button></div>`}`];
+    return [d.name, `<div class="panel">${rows.join('')}</div>${crew}${up.length ? `<div class="panel">${up.join('')}</div>` : ''}${b.kind === 'hearth' ? '' : `<div class="row">${b.prog < 1 || b.hp < 0.98 ? `<button class="btn ${b.first ? 'go' : ''}" data-act="first" aria-pressed="${!!b.first}">${b.first ? 'Doing this first' : b.prog < 1 ? 'Build this first' : 'Mend this first'}</button>` : ''}${faces(b.kind) || WALLS.includes(b.kind) ? `<button class="btn" data-act="turn">${icon('turn')}Turn</button>` : ''}<button class="btn" data-act="raze">${this.sure === b.id ? 'Tap again to confirm' : b.prog < 1 ? 'Cancel, full refund' : 'Take down'}</button></div>`}`];
   }
 
   /** Children, workers and the old, decade by decade. */
@@ -473,6 +473,7 @@ export class UI {
     if (a === 'need') { const n = this.needList?.[d.i]; s.play('tap'); if (n?.b && g.buildings.includes(n.b)) { app.goTo(g.center(n.b).x, g.center(n.b).z); this.show('building', n.b); } else if (n?.act === 'ropes') { $('#sbody [data-act=ropeall]')?.scrollIntoView({ block: 'center' }); } else if (n) { this.tab = { food: 'Food', wood: 'Work', homes: 'Homes', store: 'Food' }[n.act]; this.show('build'); } }
     if (a === 'ropeall') { const n = g.ropeAll(); if (n) { s.play('place'); this.toast(`${n} roofs roped down`, 'good'); } else s.play('no'); this.render(); }
     if (a === 'autoslow') { app.setPref('slow', !app.prefs.slow); s.play('tap'); this.render(); }
+    if (a === 'turn') { const why = g.turn(this.data); if (why) { this.toast(why, 'warn'); s.play('no'); } else s.play('place'); this.render(); }
     if (a === 'first') { const b = this.data; for (const q of g.buildings) if (q !== b) q.first = false; b.first = !b.first; for (const p of g.people) p.think = 0; s.play('tap'); this.render(); }
     if (a === 'up') { if (g.upgrade(this.data, d.k)) s.play('place'); else s.play('no'); this.render(); }
     if (a === 'raze') { if (this.sure === this.data.id) { g.remove(this.data); this.sure = 0; this.close(); s.play('crash'); } else { this.sure = this.data.id; this.render(); } }

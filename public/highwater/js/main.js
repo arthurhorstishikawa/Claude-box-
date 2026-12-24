@@ -5,7 +5,7 @@ import { World } from './render.js';
 import { Fx } from './fx.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
-import { BUILD, BUILD_ORDER, WALLS } from './defs.js';
+import { BUILD, faces, BUILD_ORDER, WALLS } from './defs.js';
 import { N, idx } from './terrain.js';
 import { clamp } from './util.js';
 import { icon } from './icons.js';
@@ -121,10 +121,10 @@ class App {
 
   // ---------------------------------------------------------------- placing
   startPlace(k, from) {
-    this.nearHome(); const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.6); const h = this.world.pick(window.innerWidth / 2, window.innerHeight * 0.45); this.mode = { kind: 'place', what: k, x: from ? from[0] : h ? h.x : r.tx, z: from ? from[1] : h ? h.z : r.tz, rot: 0 };
+    this.nearHome(); const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.6); const h = this.world.pick(window.innerWidth / 2, window.innerHeight * 0.45); this.mode = { kind: 'place', what: k, x: from ? from[0] : h ? h.x : r.tx, z: from ? from[1] : h ? h.z : r.tz, rot: faces(k) ? ((Math.round(r.yaw / (Math.PI / 2)) % 4) + 4) % 4 : 0 }; // doors start out facing whoever is looking
     if (k === 'bridge') { const c = this.game.terrain.crossing; this.mode.x = c.x; this.mode.z = c.z; this.goTo(c.x, c.z); }
     else { // begin somewhere sensible
-      let best = null, bd = 1e9; for (let b = -22; b <= 22; b++) for (let a = -22; a <= 22; a++) { const d = a * a + b * b; if (d < bd && this.game.canPlace(k, this.mode.x + a, this.mode.z + b, 0).ok) { bd = d; best = [this.mode.x + a, this.mode.z + b]; } } if (best) { [this.mode.x, this.mode.z] = best; r.tx = best[0]; r.tz = best[1]; }
+      let best = null, bd = 1e9; for (let b = -22; b <= 22; b++) for (let a = -22; a <= 22; a++) { const d = a * a + b * b; if (d < bd && this.game.canPlace(k, this.mode.x + a, this.mode.z + b, this.mode.rot).ok) { bd = d; best = [this.mode.x + a, this.mode.z + b]; } } if (best) { [this.mode.x, this.mode.z] = best; r.tx = best[0]; r.tz = best[1]; }
     }
     this.moveGhost();
   }
@@ -132,7 +132,7 @@ class App {
     const m = this.mode, g = this.game, f = g.canPlace(m.what, m.x, m.z, m.rot); m.f = f; this.world.ghost(m.what, f, m.rot, f.ok); const d = BUILD[m.what], risk = f.ok ? g.floodRisk(f) : null; let note = f.why;
     if (f.ok) { const s = g.shelterAt(f.x + f.w / 2, f.z + f.d / 2); if (m.what === 'field') { let q = 0; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) q += g.terrain.fert[idx(x, z)] / (f.w * f.d); note = `<b>${q > 0.95 ? 'Rich soil.' : q > 0.75 ? 'Fair soil.' : 'Thin soil.'}</b> `; } else note = s > 0.12 ? `<b>Sheltered by trees.</b> ` : ''; note += risk === null ? '' : risk > 0.9 ? 'Floods in most wet years.' : risk > 0.6 ? 'A big flood would reach here.' : risk > 0.3 ? 'Only a great flood reaches here.' : 'Above every flood we remember.'; }
     this.ui.tool(`<p class="${f.ok ? '' : 'no'}"><b>${d.name}.</b> ${note}</p><div class="row"><button class="btn" id="tx" aria-label="Cancel">${icon('x')}</button><button class="btn" id="tr" aria-label="Turn" ${m.what === 'bridge' ? 'disabled' : ''}>${icon('turn')}</button><button class="btn go grow" id="tok" ${f.ok ? '' : 'disabled'}>${icon('ok')}Build here</button>${WALLS.includes(m.what) || m.what === 'bridge' ? '' : `<button class="btn" id="tm" aria-pressed="${!!m.more}" aria-label="Keep building more of these">×2+</button>`}</div>`); const tm = $('#tm'); if (tm) tm.onclick = () => { m.more = !m.more; this.sound.play('tap'); this.moveGhost(); };
-    $('#tx').onclick = () => { this.endMode(); this.sound.play('tap'); }; $('#tr').onclick = () => { m.rot = (m.rot + 1) % 2; this.moveGhost(); this.sound.play('tap'); }; $('#tok').onclick = () => { const b = g.place(m.what, m.x, m.z, m.rot); if (b && WALLS.includes(m.what) && g.afford(d.cost)) { this.sound.play('place'); m.x += m.rot ? 0 : 4; m.z += m.rot ? 4 : 0; this.world.rig.tx = m.x; this.world.rig.tz = m.z; this.moveGhost(); } else if (b && m.more && g.afford(d.cost)) { this.sound.play('place'); this.startPlace(m.what, [b.x + b.w / 2, b.z + b.d / 2]); this.mode.more = true; this.mode.rot = m.rot; this.moveGhost(); } else if (b) { this.sound.play('place'); this.endMode(); } else this.sound.play('no'); };
+    $('#tx').onclick = () => { this.endMode(); this.sound.play('tap'); }; $('#tr').onclick = () => { m.rot = (m.rot + 1) % 4; this.moveGhost(); this.sound.play('tap'); }; $('#tok').onclick = () => { const b = g.place(m.what, m.x, m.z, m.rot); if (b && WALLS.includes(m.what) && g.afford(d.cost)) { this.sound.play('place'); m.x += m.rot % 2 ? 0 : 4; m.z += m.rot % 2 ? 4 : 0; this.world.rig.tx = m.x; this.world.rig.tz = m.z; this.moveGhost(); } else if (b && m.more && g.afford(d.cost)) { this.sound.play('place'); this.startPlace(m.what, [b.x + b.w / 2, b.z + b.d / 2]); this.mode.more = true; this.mode.rot = m.rot; this.moveGhost(); } else if (b) { this.sound.play('place'); this.endMode(); } else this.sound.play('no'); };
   }
   startDig() { this.ui.close(); this.nearHome(); this.mode = { kind: 'dig', what: 'levee' }; const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.85); this.drawDig(); }
   drawDig() {
@@ -193,7 +193,7 @@ class App {
     c.addEventListener('wheel', e => { e.preventDefault(); if (this.playing) this.world.rig.tlift = 0, this.world.rig.tdist *= Math.exp(clamp(e.deltaY, -120, 120) * 0.0016); }, { passive: false });
     document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('dblclick', e => e.preventDefault());
     this.keys = new Set(); addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => this.keys.clear());
-    addEventListener('keydown', e => { if (!this.playing || e.ctrlKey || e.metaKey) return; const k = e.key.toLowerCase(); this.keys.add(k); if (k === 'escape') { if (this.mode) this.endMode(); else this.ui.close(); } if (e.target.closest?.('button')) return; if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : 1); } if (k === 'b') this.ring(); if (k === 'r' && this.mode?.kind === 'place') { this.mode.rot ^= 1; this.moveGhost(); } if (k === 'enter' && this.mode?.kind === 'place') $('#tok')?.click(); });
+    addEventListener('keydown', e => { if (!this.playing || e.ctrlKey || e.metaKey) return; const k = e.key.toLowerCase(); this.keys.add(k); if (k === 'escape') { if (this.mode) this.endMode(); else this.ui.close(); } if (e.target.closest?.('button')) return; if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : 1); } if (k === 'b') this.ring(); if (k === 'r' && this.mode?.kind === 'place') { this.mode.rot = (this.mode.rot + 1) % 4; this.moveGhost(); } if (k === 'enter' && this.mode?.kind === 'place') $('#tok')?.click(); });
   }
   tap(x, y) {
     const h = this.world.pick(x, y), m = this.mode, g = this.game; if (m?.kind === 'dig') { this.paint(x, y); return; } if (!h) { const f = !m && this.world.pickFar(x, y); if (f) { this.sound.play('tap'); this.ui.openLand(...f.cell); } return; } if (m?.kind === 'place') { m.x = h.x; m.z = h.z; this.moveGhost(); return; }

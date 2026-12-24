@@ -11,6 +11,8 @@ export const eraPop = e => ERA_POP[e] ?? Math.round(260 * Math.pow(1.35, e - ERA
 
 // w,d footprint in cells · resist: wind (km/h) the roof shrugs off · hailproof: cm of hail
 // warm: share of firewood its people save · rot: how fast floodwater eats the walls · fire: how readily it burns
+/** Whether a building has a front, so that it matters which way it is turned. */
+export const faces = k => !['field', 'bridge', 'hearth'].includes(k) && !WALLS.includes(k);
 export const BUILD = {
   hearth:   { name: 'Hearth', w: 3, d: 3, cost: {}, work: 1, resist: 150, hail: 9, hidden: true, desc: 'The heart of the tribe. The storm bell hangs here.' },
   tent:     { name: 'Tent', w: 2, d: 2, cost: { wood: 8, cloth: 2 }, work: 0.4, house: 3, resist: 52, hail: 1.6, desc: 'Quick shelter for 3. Tears in hail and high wind.' },

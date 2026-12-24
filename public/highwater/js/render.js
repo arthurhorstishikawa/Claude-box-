@@ -6,7 +6,7 @@ import { GROWN, OLD, PACE, ageOf } from './people.js';
 import { MILL_Y, rotor, building, farTrees, trees as treeGeo, part, mesh } from './models.js';
 import { Outland } from './outland.js';
 import { halfDay } from './climate.js';
-import { BUILD } from './defs.js';
+import { BUILD, faces } from './defs.js';
 const THREE = window.THREE;
 
 const CH = 32; // terrain chunk size
@@ -353,7 +353,7 @@ export class World {
     let m = this.bmesh.get(b.id);
     if (!this.g.buildings.includes(b)) return;
     if (!m) { m = new THREE.Mesh(undefined, this.matModel); m.castShadow = m.receiveShadow = true; this.root.add(m); this.bmesh.set(b.id, m); } else m.geometry.dispose();
-    m.geometry = building(b); m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2); m.rotation.y = b.rot % 2 && b.kind !== 'bridge' ? Math.PI / 2 : 0;
+    m.geometry = building(b); m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2); m.rotation.y = b.kind === 'bridge' ? 0 : b.rot * Math.PI / 2;
     // undermined footings: the whole frame leans and sinks at one corner
     const lean = b.kind === 'field' || b.kind === 'bridge' ? 0 : (1 - (b.base ?? 1)) * 0.2; m.rotation.z = lean * (b.id % 2 ? 1 : -1); m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1); m.position.y = b.y - lean * 1.6;
     if ((b.kind === 'mill' || b.kind === 'sawmill') && b.prog >= 1) {
@@ -592,7 +592,10 @@ export class World {
     if (this.gh) { this.root.remove(this.gh); this.gh.children[0].geometry.dispose(); this.gh = null; }
     if (!kind) return;
     const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, w: f.w, d: f.d, rot, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
-    m.rotation.y = rot % 2 && kind !== 'bridge' ? Math.PI / 2 : 0; G.add(m);
+    m.rotation.y = kind === 'bridge' ? 0 : rot * Math.PI / 2; G.add(m);
+    if (faces(kind)) { // an arrow on the ground shows which side the door is on
+      const a = this.arrow ||= new THREE.ShapeGeometry(new THREE.Shape([[-0.26, 0], [-0.26, 0.6], [-0.7, 0.6], [0, 1.4], [0.7, 0.6], [0.26, 0.6], [0.26, 0]].map(p => new THREE.Vector2(...p)))).rotateX(Math.PI / 2), q = new THREE.Mesh(a, new THREE.MeshBasicMaterial({ color: '#ffd45e', side: THREE.DoubleSide, depthTest: false, transparent: true })); q.position.set(0, 0.3, (rot % 2 ? f.w : f.d) / 2 + 0.15); q.renderOrder = 9; m.add(q);
+    }
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(f.w, f.d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: ok ? '#bff7dc' : '#ff5a3c', transparent: true, opacity: 0.4, depthWrite: false })); pad.position.y = 0.06; G.add(pad);
     let y = f.y; if (y === undefined) { y = -99; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) y = Math.max(y, this.g.ground(x, z)); }
     if (kind === 'bridge') y = Math.max(this.g.ground(f.x, f.z), this.g.ground(f.x + f.w - 1, f.z)) + 0.25;

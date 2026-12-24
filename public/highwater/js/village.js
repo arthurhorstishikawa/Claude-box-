@@ -9,7 +9,7 @@ import { battle, foeNear, isPost, landed, orders, stepRaid, warClock, whither } 
 import { catchIn, plume, pool, stacks, taint } from './smoke.js';
 import { BELL, BIG, Weather, YEAR, severity, SYS } from './weather.js';
 import { PACE, TRADE, TRADES, ageOf, appetite, best, frail, grown, learn, lives, mourn, nameFor, old, remember, settle, worth } from './people.js';
-import { DEEP, LOW, WALLS, BUILD, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms } from './defs.js';
+import { DEEP, LOW, WALLS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms } from './defs.js';
 
 export const DAY = 80;           // real seconds in a day at normal speed
 export const WATER_RATE = 440 / DAY; // hydraulic seconds per real second: the same water moves in a day however long the day is
@@ -237,6 +237,18 @@ export class Game {
     this.refreshGround();
     this.emit('built', { b, start: true });
     return b;
+  }
+
+  /** Turn a standing building a quarter round, or right about if a long one has no room for that. Returns why not, or ''. */
+  turn(b) {
+    if (b.w !== b.d) {
+      const w = b.d, d = b.w, x = b.x + Math.trunc((b.w - b.d) / 2), z = b.z + Math.trunc((b.d - b.w) / 2), set = v => { for (let j = b.z; j < b.z + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) this.occ[idx(i, j)] = v; };
+      set(0); const f = this.canPlace(b.kind, x + w / 2, z + d / 2, (b.rot + 1) % 4), T = this.terrain; if (f.ok) { Object.assign(b, { x: f.x, z: f.z, w, d }); } set(b.id);
+      if (!f.ok) { if (!faces(b.kind)) return f.why; b.rot = (b.rot + 2) % 4; this.emit('changed', { b }); return ''; }
+      for (let j = b.z; j < b.z + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) { const k = idx(i, j), t = this.treeAt.get(k); this.road[k] = 0; this.tread[k] = 0; if (t) { t.alive = false; this.treeAt.delete(k); this.treesDirty = true; } if (T.bed[k] !== b.y && b.kind !== 'bridge') { T.base[k] = T.bed[k] = b.y; this.terrainDirty.add(k); } }
+      this.countRoads(); this.refreshGround(); for (const p of this.people) p.path = null;
+    }
+    b.rot = (b.rot + 1) % 4; this.emit('changed', { b }); return '';
   }
 
   clearAround(x, z, r) {

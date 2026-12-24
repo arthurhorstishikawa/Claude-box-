@@ -59,6 +59,20 @@ describe('Highwater houses and workshops', () => {
   });
 });
 
+describe('Highwater, turning buildings', () => {
+  it('a door can face any of four ways, before and after it is built', () => {
+    const g = new Game(5), h = g.terrain.home; rich(g); let spot: any = null; for (let z = -20; z < 20 && !spot; z++) for (let x = -20; x < 20; x++) if ([0, 1, 2, 3].every(r => g.canPlace('hut', h.x + x, h.z + z, r).ok)) { spot = [h.x + x, h.z + z]; break; }
+    const b = g.place('hut', spot[0], spot[1], 3); expect(b.rot).toBe(3); const at = [b.x, b.z]; for (const want of [0, 1, 2, 3]) { expect(g.turn(b)).toBe(''); expect(b.rot).toBe(want); } expect([b.x, b.z]).toEqual(at);
+    expect(Game.load(JSON.parse(JSON.stringify(g.save()))).buildings.find((q: any) => q.id === b.id).rot).toBe(3);
+  });
+
+  it('a long house takes its ground with it, or turns right about where there is no room', () => {
+    const g = new Game(5), b = put(g, 'longhouse'), mine = () => { const o: number[] = []; g.occ.forEach((v: number, i: number) => { if (v === b.id) o.push(i); }); return o; }, was = b.rot, w = b.w; g.turn(b); expect(mine()).toHaveLength(b.w * b.d); for (const i of mine()) { const x = i % 128, z = (i / 128) | 0; expect(x >= b.x && x < b.x + b.w && z >= b.z && z < b.z + b.d).toBe(true); }
+    expect((b.rot - was + 4) % 4).toBe(b.w === w ? 2 : 1);
+    const real = g.canPlace; g.canPlace = () => ({ ok: false, why: 'Something stands here' }); const box = [b.x, b.z, b.w, b.d], r0 = b.rot; expect(g.turn(b)).toBe(''); expect([b.x, b.z, b.w, b.d]).toEqual(box); expect((b.rot - r0 + 4) % 4).toBe(2); expect(mine()).toHaveLength(b.w * b.d); g.canPlace = real;
+  });
+});
+
 describe('Highwater settlements', () => {
   it('each kind of valley has its own ground and climate', () => {
     const of = (site: number) => { const T = new Terrain(site * 1e5 + 733); return { rock: T.kind.filter((k: number) => k === 2).length, trees: T.trees.length, temp: new Weather(site * 1e5 + 733, { clim: 7, at: 30 }).baseTemp(40) }; };
