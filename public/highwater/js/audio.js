@@ -46,6 +46,7 @@ export class Sound {
     if (k === 'bad') { this.tone('sawtooth', 210, 130, 0.35, 0.06); }
     if (k === 'clash') { this.burst(this.white, 'bandpass', 2600, 0.05, 0.12); this.tone('square', 1900, 1400, 0.05, 0.02); }
     if (k === 'crash') { this.burst(this.white, 'lowpass', 1400, 0.5, 0.45, 0, 200); }
+    if (k === 'slide') { this.burst(this.white, 'lowpass', 260, 2.4, 0.7, 0, 60); this.burst(this.white, 'lowpass', 900, 0.9, 0.3, 0.25, 160); }
     if (k === 'era') [392, 523, 659, 784].forEach((f, i) => this.tone('triangle', f, f, 0.5, 0.13, i * 0.13));
   }
 }

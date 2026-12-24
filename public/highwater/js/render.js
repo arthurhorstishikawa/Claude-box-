@@ -3,7 +3,7 @@ import { N, KIND, idx } from './terrain.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
-import { MILL_Y, rotor, building, farTrees, trees as treeGeo, part, mesh } from './models.js';
+import { MILL_Y, beast, rotor, building, farTrees, trees as treeGeo, part, mesh } from './models.js';
 import { Outland } from './outland.js';
 import { halfDay } from './climate.js';
 import { BUILD, faces } from './defs.js';
@@ -430,12 +430,12 @@ export class World {
     const need = 64 * this.g.buildings.reduce((n, b) => n + (b.kind === 'field'), 0); this.crops = this.roomFor(this.crops, need);
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), a = new THREE.Color('#79b04a'), r = new THREE.Color('#e3b341'), d = new THREE.Color('#7a5a38'); let n = 0;
     for (const b of this.g.buildings) if (b.kind === 'field' && b.prog >= 1) {
-      if (b.grow < 0.03) continue;
+      if (b.grow < 0.03 && !b.rest) continue;
       for (let k = 0; k < 64; k++) {
-        const q = hash2(k, b.id, 6), x = b.x + 0.28 + (k % 8) * 0.49, z = b.z + 0.28 + (k >> 3) * 0.48, hurt = q > b.health;
-        const s = (0.18 + 0.95 * b.grow) * (0.85 + q * 0.3); e.set(hurt ? 1.25 : 0, q * 6, hurt ? (q - 0.5) * 2 : 0); Q.setFromEuler(e);
+        const q = hash2(k, b.id, 6), x = b.x + 0.28 + (k % 8) * 0.49, z = b.z + 0.28 + (k >> 3) * 0.48, hurt = q > b.health, fallow = b.rest;
+        const s = fallow ? 0.16 + q * 0.12 : (0.18 + 0.95 * b.grow) * (0.85 + q * 0.3); e.set(hurt ? 1.25 : 0, q * 6, hurt ? (q - 0.5) * 2 : 0); Q.setFromEuler(e);
         M.compose(V(x, b.y + 0.1, z), Q, V(0.7 + b.grow * 0.5, s, 0.7 + b.grow * 0.5)); this.crops.setMatrixAt(n, M);
-        c.copy(a).lerp(r, smooth(0.62, 0.97, b.grow)); if (hurt) c.lerp(d, 0.75); this.crops.setColorAt(n++, c);
+        c.copy(a).lerp(r, smooth(0.62, 0.97, b.grow)); if (hurt) c.lerp(d, 0.75); if (fallow) c.set(q > 0.8 ? '#c98aa6' : q > 0.7 ? '#f0ead8' : '#5f9a3f'); this.crops.setColorAt(n++, c);
       }
     }
     this.crops.count = n; this.crops.instanceMatrix.needsUpdate = true; if (this.crops.instanceColor) this.crops.instanceColor.needsUpdate = true;
@@ -471,6 +471,21 @@ export class World {
     if (n <= m.instanceMatrix.count) return m;
     const b = new THREE.InstancedMesh(m.geometry, m.material, Math.ceil(n * 1.6)); b.castShadow = m.castShadow; b.receiveShadow = m.receiveShadow; b.frustumCulled = false; b.count = 0;
     this.root.remove(m); m.dispose(); this.root.add(b); return b;
+  }
+  /** Flocks graze about their paddocks, and crowd the shed when the herder brings them in. */
+  updateHerds(time) {
+    const need = {}; for (const b of this.g.buildings) if (b.kind === 'fold' && b.prog >= 1 && b.herd) need[b.beast || 'sheep'] = (need[b.beast || 'sheep'] || 0) + b.herd;
+    this.herdM ||= {}; const O = this.herdO ||= new THREE.Object3D(), at = {}; for (const k in need) { let m = this.herdM[k]; if (!m) { m = this.herdM[k] = new THREE.InstancedMesh(beast(k), this.matModel, 24); m.castShadow = true; m.frustumCulled = false; m.count = 0; this.root.add(m); } this.herdM[k] = this.roomFor(m, need[k]); at[k] = 0; }
+    for (const b of this.g.buildings) if (b.kind === 'fold' && b.prog >= 1 && b.herd) {
+      const k = b.beast || 'sheep', m = this.herdM[k], big = k === 'cattle', a = b.rot * Math.PI / 2, C = Math.cos(a), S = Math.sin(a), cx = b.x + b.w / 2, cz = b.z + b.d / 2, B = this.g.t; b._pen = (b._pen ?? 0) + ((b.penned ? 1 : 0) - (b._pen ?? 0)) * 0.03;
+      for (let i = 0; i < b.herd; i++) {
+        const h = hash2(i, b.id, 9), leg = Math.floor(time * 0.09 + h * 7), u = clamp((time * 0.09 + h * 7 - leg) * 2.6), spot = n => [-2 + hash2(i, n, b.id) * 4, -0.35 + hash2(i, n + 50, b.id) * 2], p = spot(leg), q = spot(leg + 1), e = u * u * (3 - 2 * u);
+        const sx = -1.95 + (i % (big ? 3 : 5)) * (big ? 0.72 : 0.42), sz = -1.45 + ((i / (big ? 3 : 5)) | 0) * 0.42; let x = p[0] + (q[0] - p[0]) * e, z = p[1] + (q[1] - p[1]) * e; x += (sx - x) * b._pen; z += (sz - z) * b._pen;
+        const walk = u < 1 && b._pen < 0.5; O.position.set(cx + x * C + z * S, b.y + 0.04 + (walk ? Math.abs(Math.sin(time * 7 + i)) * 0.05 : 0), cz - x * S + z * C);
+        O.rotation.set(!walk && b._pen < 0.5 && h > 0.35 ? 0.16 + Math.sin(time * 1.4 + i) * 0.05 : 0, a + (b._pen > 0.5 ? h * 0.6 - 0.3 : Math.atan2(q[0] - p[0], q[1] - p[1])), 0); O.scale.setScalar((big ? 0.92 : 0.86) * (i > b.herd - 1 - Math.round((b.young || 0) + (this.g.season < 2 ? b.herd * 0.25 : 0)) ? 0.66 : 1)); O.updateMatrix(); m.setMatrixAt(at[k]++, O.matrix);
+      }
+    }
+    for (const k in this.herdM) { const m = this.herdM[k]; m.count = at[k] || 0; m.instanceMatrix.needsUpdate = true; }
   }
   updatePeople(time) {
     const units = this.g.raid?.units || [], all = units.length ? [...this.g.people, ...units] : this.g.people, guard = new Set(); for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id); const babe = this.g.t - 1.6 / PACE; let arm = Math.floor(this.g.arms || 0), sp = 0, hm = 0, sh = 0;
@@ -640,7 +655,7 @@ export class World {
       if (m.userData.furl !== !!b.furl) this.syncBuilding(b); const q = m.children[0]; if (!q) continue;
       m.userData.spin = lerp(m.userData.spin || 0, b.furl || b.roof < 0.12 ? 0 : clamp(g.millWind(b) / 26, 0, 4), Math.min(1, gdt * 0.8)); q.rotation.z -= m.userData.spin * gdt * 1.6;
     }
-    this.updatePeople(g.real);
+    this.updatePeople(g.real); this.updateHerds(g.real);
     this.updateLight(dt); this.updateCamera(dt); this.out?.update();
     this.U.uTime.value = time;
     if (this.shadowDirty || this.frame % 4 === 0) { this.r.shadowMap.needsUpdate = true; this.shadowDirty = false; }

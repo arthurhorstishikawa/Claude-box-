@@ -25,6 +25,7 @@ export const BUILD = {
   court:    { name: 'Courtyard house', w: 5, d: 5, cost: { wood: 80, brick: 110, iron: 12, cloth: 12 }, work: 4.2, house: 36, resist: 134, hail: 10, warm: 0.6, rot: 0.35, fire: 0.25, era: 3, desc: 'Four wings round a sheltered yard, for 36.' },
   longhouse:{ name: 'Longhouse', w: 5, d: 3, cost: { wood: 60, stone: 34, cloth: 6 }, work: 2.2, house: 12, resist: 102, hail: 6, era: 1, desc: 'A sturdy hall for 12.' },
   field:    { name: 'Field', w: 4, d: 4, cost: { wood: 6 }, work: 0.6, slots: 2, resist: 999, hail: 99, flat: true, desc: 'Grain. Loves dark floodplain soil, sun and steady rain. Hates hail and standing water.' },
+  fold:     { name: 'Fold', w: 5, d: 4, cost: { wood: 22, food: 24 }, work: 0.8, slots: 1, resist: 999, hail: 99, flat: true, desc: 'Sheep, goats or cattle. Milk, wool and meat, and manure that feeds the fields within 13 paces. Floods drown them.' },
   lumber:   { name: 'Woodcutters', w: 2, d: 2, cost: { wood: 10 }, work: 0.5, slots: 2, resist: 80, hail: 4, desc: 'Fells nearby trees. Remember that trees slow floods and break the wind.' },
   fisher:   { name: 'Fishers', w: 2, d: 2, cost: { wood: 18 }, work: 0.6, slots: 2, resist: 72, hail: 4, near: 'water', desc: 'Steady food from the river. Build within reach of the bank.' },
   quarry:   { name: 'Quarry', w: 3, d: 3, cost: { wood: 20 }, work: 0.8, slots: 2, resist: 95, hail: 6, near: 'rock', desc: 'Cuts stone. Must stand beside bare rock.' },
@@ -56,7 +57,7 @@ export const BUILD = {
 };
 export const GROUPS = {
   Homes: ['tent', 'hut', 'turf', 'pile', 'round', 'longhouse', 'brickhouse', 'town', 'court'],
-  Food: ['field', 'fisher', 'store', 'granary', 'mill', 'glass'],
+  Food: ['field', 'fold', 'fisher', 'store', 'granary', 'mill', 'glass'],
   Work: ['lumber', 'sawmill', 'quarry', 'weaver', 'claypit', 'kiln', 'mine', 'furnace', 'smithy'],
   Weather: ['sky', 'well', 'cistern', 'cellar', 'rod'],
   Folk: ['market', 'healer', 'bridge'],
@@ -71,7 +72,7 @@ export const RECIPE = {
 /** Low stone things that wind, fire and scour leave alone. */
 /** Built in runs. They stop raiders, not your own people. */
 export const WALLS = ['wall', 'rampart'];
-export const LOW = ['field', 'well', 'cistern', 'cellar', 'claypit'];
+export const LOW = ['field', 'fold', 'well', 'cistern', 'cellar', 'claypit'];
 
 // Homes and workshops can be built upward for ever; each floor adds as much again.
 export const TALL = ['hut', 'pile', 'round', 'longhouse', 'brickhouse', 'town', 'court', 'store', 'granary', 'weaver', 'fisher', 'lumber', 'quarry', 'claypit', 'kiln', 'mine', 'furnace', 'smithy', 'guard', 'tower', 'armoury'];
@@ -97,6 +98,7 @@ export const LORE = {
   mats:    { name: 'Hail mats', cost: 6, desc: 'Woven covers over the fields. Costs 4 cloth a field, stops most hail.' },
   smoke:   { name: 'Smokehouse', cost: 7, desc: 'Food spoils at a third of the pace.' },
   river:   { name: 'River reading', cost: 8, desc: 'Watch a likely flood run over your own banks before it comes.' },
+  boil:    { name: 'Boiled water', cost: 7, desc: 'Fouled water sickens far fewer. Takes a little more firewood.' },
   seed:    { name: 'Hardy seed', cost: 8, desc: 'Crops stand cold and drought far better.' },
   stone:   { name: 'Stone-faced banks', cost: 9, desc: 'Levees wear away three times slower.' },
   tools:   { name: 'Iron tools', cost: 11, desc: 'All work goes a quarter faster.' },

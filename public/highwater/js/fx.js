@@ -197,6 +197,9 @@ export class Fx {
       if (t === 'fell') for (let k = 0; k < 9; k++) this.puff({ x: d.x, y: d.y + 0.4, z: d.z, vx: Math.random() * 2 - 1, vy: 0.8 + Math.random(), vz: Math.random() * 2 - 1, g: -3, s: 0.16, c: '#9a8f7c', life: 0.9, wind: 0.4 });
       if (t === 'dug') for (let k = 0; k < 5; k++) this.puff({ x: d.x + 0.5, y: g.ground(d.x, d.z) + 0.1, z: d.z + 0.5, vx: Math.random() * 2 - 1, vy: 1.5 + Math.random(), vz: Math.random() * 2 - 1, g: -8, s: 0.12, c: '#5a4030', life: 0.6, wind: 0 });
       if (t === 'swept') for (let k = 0; k < 10; k++) this.puff({ x: d.p.x, y: d.p.y + 0.6, z: d.p.z, vx: Math.random() * 3 - 1.5, vy: 2 + Math.random() * 2, vz: Math.random() * 3 - 1.5, g: -9, s: 0.12, c: '#cfe3e6', life: 0.8, wind: 0.2 });
+      if (t === 'slide') { // mud, stones and dust along the whole run, the head first
+        const P = d.path; for (let k = 0; k < 90 + 90 * d.power; k++) { const c = P[Math.min(P.length - 1, Math.floor(Math.random() * P.length))], n = P[Math.min(P.length - 1, P.indexOf(c) + 2)], x = c % N, z = (c / N) | 0, far = Math.hypot(n % N - x, ((n / N) | 0) - z) || 1, v = 2 + Math.random() * 5; this.puff({ x: x + Math.random() * 4 - 1.5, y: g.ground(x, z) + 0.5 + Math.random(), z: z + Math.random() * 4 - 1.5, vx: (n % N - x) / far * v + Math.random() * 2 - 1, vy: 1.5 + Math.random() * 3.5, vz: (((n / N) | 0) - z) / far * v + Math.random() * 2 - 1, g: -8, s: 0.12 + Math.random() * 0.26, c: ['#5a4030', '#6e5238', '#4a3426', '#8a7a66'][k % 4], life: 1 + Math.random() * 1.6, wind: 0.1 }); }
+      }
       if (t === 'breach') { const x = d.i % N, z = (d.i / N) | 0; for (let k = 0; k < 24; k++) this.puff({ x: x + 0.5, y: g.ground(x, z) + 0.6, z: z + 0.5, vx: Math.random() * 5 - 2.5, vy: 2 + Math.random() * 3, vz: Math.random() * 5 - 2.5, g: -9, s: 0.16, c: k % 2 ? '#6b4c37' : '#bfae90', life: 1.1, wind: 0.2 }); }
     });
   }
