@@ -5,6 +5,7 @@ import { Rng, clamp, hash2, lerp, smooth } from './util.js';
 import { N, SITES, Terrain, siteOf } from './terrain.js';
 import { Weather, seasonOf } from './weather.js';
 import { BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
+import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
 
 const STEP = 0.04, DUTY = 0.5;  // idle settlements move in hour-long steps; about half of a day is work
@@ -159,7 +160,7 @@ export class Realm {
       if (b.kind === 'field') this.crop(b, d, now, W, C, q, n, wet, dt, gain, r);
       else if (b.kind === 'lumber') { const cut = k * 17 * bad; b.cut = (b.cut || 0) + cut; if (d.trees.length > 90) gain('wood', cut * (1 + Math.min(0.6, saw))); if (b.cut > 8) { b.cut -= 8; if (d.trees.length > 90 && r.chance(0.7)) d.trees.splice(r.int(0, d.trees.length / 3 - 1) * 3, 3); } }
       else if (b.kind === 'quarry') gain('stone', k * 8 * bad); else if (b.kind === 'weaver') gain('cloth', k * 2.6); else if (b.kind === 'claypit') { if (now.temp > -2) gain('clay', k * 10 * bad); }
-      else if (b.kind === 'fisher') gain('food', k * 4.6 * bad * (1 - 0.8 * clamp((q - 16) / 22)) * (now.temp < -3 ? 0.45 : 1)); else if (b.kind === 'glass') gain('food', Math.min(1, n) * eff * b.roof * (1 - 0.6 * now.cloud) * tools * 7.5 * dt * DUTY);
+      else if (b.kind === 'fisher') gain('food', k * 4.6 * bad * (1 - 0.8 * clamp((q - 16) / 22)) * (now.temp < -3 ? 0.45 : 1) * catchIn(taint(b, d.buildings, o => at.get(o.id) || 0, q))); else if (b.kind === 'glass') gain('food', Math.min(1, n) * eff * b.roof * (1 - 0.6 * now.cloud) * tools * 7.5 * dt * DUTY);
       else if (b.kind === 'sky') this.game.lore += k * 0.75; else if (b.kind === 'mill') bread += 30 * Math.min(1, n) * smooth(5, 24, now.wind) * eff; else if (b.kind === 'healer') heal = n; else if (b.kind === 'sawmill') saw += Math.min(1, n) * eff * smooth(4.2, 7, q) * smooth(46, 34, q) * 0.6;
       else if (b.kind === 'granary') keep += D.keeps * (1 + (b.lv || 0)); else if (b.kind === 'cistern') b.water = clamp((b.water || 0) + (now.rain * 1.9 - 0.03) * dt);
       else if (b.kind === 'mine') { b.water = clamp((b.water || 0) + (now.rain * 0.75 - 0.1 - 0.12 * n) * dt); gain('ore', k * 6 * smooth(0.6, 0.35, b.water) * (siteOf(T.seed) === 1 ? 1.4 : 1)); }

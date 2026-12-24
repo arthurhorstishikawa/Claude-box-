@@ -519,7 +519,7 @@ export class World {
     const fogT = 0.0046 + now.rain * 0.0062 + now.snow * 0.013 + now.fog * 0.021 + now.dust * 0.03 + now.glaze * 0.004 + now.hail * 0.0006 + night * 0.001; S.fog = lerp(S.fog, fogT, dt * 0.8);
     S.dust = lerp(S.dust || 0, now.dust, Math.min(1, dt)); if (S.dust > 0.01) { const dc = C('#b9854c').multiplyScalar(1 - night * 0.8); S.hor.lerp(dc, S.dust * 0.8 * k); S.zen.lerp(dc, S.dust * 0.6 * k); }
     const fc = S.hor.clone().multiplyScalar(0.94); fc.lerp(C('#b9854c').multiplyScalar(1 - night * 0.8), (S.dust || 0) * 0.75); if (flash) fc.lerp(C('#c9d8ff'), flash * 0.35);
-    this.scene.fog.color.copy(fc); this.scene.fog.density = S.fog; this.scene.background = null;
+    S.haze = lerp(S.haze || 0, clamp((g.haze || 0) - 0.12), Math.min(1, dt * 0.8)); fc.lerp(C('#6e665a').multiplyScalar(1 - 0.75 * night), S.haze * 0.85); const fogD = S.fog + S.haze * 0.0135; this.scene.fog.color.copy(fc); this.scene.fog.density = fogD; this.scene.background = null;
     const t = g.t % YEAR, green = C('#83a94c'), sum = C('#7f9d45'), aut = C('#a99850'), win = C('#8b8a60');
     const gr = t < 6 ? win.lerp(green, smooth(0, 3, t)) : t < 12 ? green.lerp(sum, smooth(7, 10, t)) : t < 18 ? sum.lerp(aut, smooth(12.5, 17, t)) : aut.lerp(win, smooth(18, 20, t));
     if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); gr.lerp(C(['#7fae45', '#93a471', '#84b248', '#c6b06a', '#5c9440'][g.terrain.site]), g.terrain.site ? 0.45 : 0); gr.lerp(C('#c9ad62'), 0.22 * g.weather.arid + 0.5 * smooth(0.4, 1, g.weather.dryness)); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
@@ -529,7 +529,7 @@ export class World {
     U.uCloudOff.value.x -= Math.cos(now.dir) * dt * 0.00055 * (6 + now.wind); U.uCloudOff.value.y -= Math.sin(now.dir) * dt * 0.00055 * (6 + now.wind);
     U.uSnow.value = Math.max(g.snow || 0, Math.min(0.3, (g.ice || 0) * 0.3)); U.uIced.value = clamp(g.ice || 0); U.uHail.value = g.hailLie || 0; U.uWet.value = S.wet; U.uFlash.value = flash; U.uNight.value = night; U.uCover.value = now.cloud;
     U.uSky.value.copy(S.zen).lerp(S.hor, 0.55); U.uSun.value.copy(this.sunDir); U.uSunCol.value.copy(S.sun).multiplyScalar(S.i * 0.42); U.uAmb.value.copy(this.hemi.color).multiplyScalar(S.amb * 0.62);
-    U.uRain.value = now.rain; U.uIce.value = lerp(U.uIce.value, smooth(-3, -9, now.temp), Math.min(1, dt * 0.3)); U.uFogCol.value.copy(fc); U.uFogD.value = S.fog; U.uCamDist.value = this.rig.dist;
+    U.uRain.value = now.rain; U.uIce.value = lerp(U.uIce.value, smooth(-3, -9, now.temp), Math.min(1, dt * 0.3)); U.uFogCol.value.copy(fc); U.uFogD.value = fogD; U.uCamDist.value = this.rig.dist;
     const h = g.center(g.hearth); this.lamp.position.set(h.x, g.hearth.y + 1.3, h.z + 0.4); this.lamp.intensity = night * (14 + Math.sin(g.real * 9) * 1.6 + Math.sin(g.real * 23) * 0.9) * (now.rain > 0.6 ? 0.5 : 1);
   }
 

@@ -36,7 +36,7 @@ svg { display: block; width: 24px; height: 24px; fill: currentColor; flex: none;
 #goal { position: absolute; top: calc(100% + 12px); left: calc(var(--l) + 10px); max-width: min(300px, 74vw); background: var(--deep); border-radius: 9px; padding: 7px 11px; text-align: left; font-size: 14px; line-height: 1.25; }
 #goal b { display: block; } #goal span { color: var(--mute); font-size: 13px; }
 #toasts { margin: 72px calc(var(--r) + 10px) 0 calc(var(--l) + 10px); display: grid; gap: 5px; justify-items: start; pointer-events: none; }
-#toasts button { pointer-events: auto; background: rgba(14, 33, 31, .88); border-radius: 8px; padding: 6px 11px; font-size: 14px; text-align: left; max-width: min(340px, 82vw); animation: in .25s; }
+#toasts button { display: block; pointer-events: auto; background: rgba(14, 33, 31, .88); border-radius: 8px; padding: 6px 11px; font-size: 14px; text-align: left; max-width: min(340px, 82vw); animation: in .25s; }
 #toasts .bad { background: #8f2a17; } #toasts .good { background: #35591f; } #toasts .warn { background: #75560c; }
 @keyframes in { from { transform: translateX(-16px); opacity: 0; } }
 #side { margin-top: auto; padding: 0 calc(var(--r) + 12px) 12px calc(var(--l) + 12px); display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }

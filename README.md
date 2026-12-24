@@ -149,6 +149,9 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Industry**: clay pits, kilns, mines, furnaces and a smithy make brick and iron for sturdier
   homes, roof straps, lightning rods and glasshouses. Rain slows kilns and drowns mines, dry
   winds carry sparks, and the river drives the sawmill.
+- **Smoke and mine water** (`js/smoke.js`) are kept to true scale: a village cannot change the
+  weather or the climate, but its chimneys can foul its own valley in still, cold air, and its
+  mines the fishing downstream. Wind, rain and a full river clear both.
 - **Settlements** (`js/region.js`): settlers can found any number of new villages in five kinds of
   valley, each with its own terrain, river and climate. You play one at a time; stewards run the
   rest by a cheaper daily model with the same storms, and goods and people can be sent between them.

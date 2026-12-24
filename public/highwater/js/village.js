@@ -4,6 +4,7 @@ import { newBook, note } from './almanac.js';
 import { Rng, clamp, hash2, lerp, packBytes, smooth, unpackBytes } from './util.js';
 import { N, Terrain, idx, inside, KIND, makeTree } from './terrain.js';
 import { Water } from './water.js';
+import { catchIn, plume, pool, stacks, taint } from './smoke.js';
 import { BELL, BIG, Weather, YEAR, seasonOf, severity, SYS } from './weather.js';
 import { LOW, BUILD, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms } from './defs.js';
 
@@ -881,13 +882,13 @@ export class Game {
       } else if (b.kind === 'quarry') { b.cut = (b.cut || 0) + k * 8 * bad * eff; if (b.cut >= 2) { b.cut -= 2; this.gain('stone', 2); const c = this.center(b); this.emit('gain', { res: 'stone', n: 2, x: c.x, z: c.z }); } }
       else if (b.kind === 'fisher') {
         const high = clamp((this.weather.discharge - 16) / 22), ice = now.temp < -3 ? 0.45 : 1;
-        b.eff = eff * bad * (1 - 0.8 * high) * ice; this.gain('food', k * 4.6 * b.eff);
+        b.eff = eff * bad * (1 - 0.8 * high) * ice; b.foul = taint(b, this.buildings, q => this.assigned(q), this.weather.discharge); this.gain('food', k * 4.6 * b.eff * catchIn(b.foul));
       } else if (b.kind === 'weaver') this.gain('cloth', k * 2.6 * eff);
       else if (b.kind === 'sky') this.lore += k * 0.75;
       else if (this.industry(b, dt, n, k, eff, bad)) { /* fires, pits and shafts look after themselves */ }
       else if (b.kind === 'field') this.growField(b, dt, n * tools, cells);
     }
-    this.sharp = Math.max(0, (this.sharp || 0) - dt); this.minds(dt);
+    this.sharp = Math.max(0, (this.sharp || 0) - dt); this.minds(dt); this.breathe(dt);
     // stomachs, hearth fires and spoilage
     let bread = 0; for (const b of this.buildings) if (b.kind === 'mill') bread += 30 * (b.power || 0);
     const mouths = this.people.filter(p => !p.away).length, eat = (mouths - Math.min(mouths, bread) / 3) * dt * 0.78;
@@ -903,11 +904,11 @@ export class Game {
       if (this.starving) this.hurt(p, (0.06 + (p.id % 7) * 0.03) * dt, 'hunger');
       if (this.cold && now.temp < 2) this.hurt(p, 0.2 * dt, 'cold');
       if ((!p.home || (this.bmap.get(p.home)?.roof ?? 1) < 0.25) && this.isNight && (now.temp < 4 || now.rain > 0.3)) this.hurt(p, 0.35 * dt, 'cold');
-      if (!this.starving && p.hp < 1 && !p.swept) p.hp = Math.min(1, p.hp + (healers ? 0.8 : 0.35) * dt * (p.inside ? 1.5 : 1));
+      if (!this.starving && p.hp < 1 && !p.swept) p.hp = Math.min(1, p.hp + (healers ? 0.8 : 0.35) * dt * (p.inside ? 1.5 : 1) * (1 - 0.6 * smooth(0.3, 0.9, this.bmap.get(p.home)?.smoke || this.haze || 0)));
     }
     // spirit drifts toward how life feels
     const homeless = this.people.filter(p => !p.home).length / Math.max(1, this.pop);
-    let want = 0.62 + (this.res.food > this.pop * 4 ? 0.12 : this.res.food < this.pop ? -0.3 : 0) - homeless * 0.4 - (this.cold ? 0.2 : 0) + (healers ? 0.06 : 0) + Math.min(5, this.era) * 0.03;
+    let want = 0.62 + (this.res.food > this.pop * 4 ? 0.12 : this.res.food < this.pop ? -0.3 : 0) - homeless * 0.4 - (this.cold ? 0.2 : 0) + (healers ? 0.06 : 0) + Math.min(5, this.era) * 0.03 - 0.16 * (this.sooty || 0);
     if (this.bell && !this.danger()) want -= 0.25; // a bell with no storm frays nerves
     this.spirit = clamp(this.spirit + (want - this.spirit) * dt * 0.5);
     // a word of warning while there is still time to act
@@ -967,6 +968,15 @@ export class Game {
     return b.kind === 'rod' || b.kind === 'granary';
   }
 
+  /** Smoke over the roofs and fields. It never reaches the weather: this valley is far too small for that. */
+  breathe(dt) {
+    const now = this.weather.now, fires = stacks(this.buildings); this.haze = pool(this.haze, fires, this.pop, now, dt);
+    let sum = 0, n = 0;
+    for (const b of this.buildings) if (BUILD[b.kind].house || b.kind === 'field') { const c = this.center(b), v = this.haze + (fires.length ? plume(c.x, c.z, fires, now) : 0); b.smoke = lerp(b.smoke || 0, v, Math.min(1, dt * 8)); if (b.kind !== 'field') { const r = rooms(b, 'house'); n += r; sum += r * smooth(0.3, 0.9, b.smoke); } }
+    this.sooty = n ? sum / n : 0;
+    if (this.haze > 0.42 && !this.warned.haze) { this.warned.haze = true; this.say('Smoke hangs over the village. There is no wind to move it', 'warn'); } else if (this.haze < 0.15 && this.warned.haze) { this.warned.haze = false; this.say('The air has cleared', 'good'); }
+  }
+
   /** Mills, cisterns and the lights in the sky. */
   minds(dt) {
     const now = this.weather.now, W = this.water;
@@ -1015,7 +1025,7 @@ export class Game {
     const tend = 0.35 + 0.65 * Math.min(1, workers / 2);
     const light = 1 - 0.45 * now.cloud;
     const before = b.health;
-    b.rate = 0.6 * fT * fM * tend * light * Math.min(1.25, b.fert);
+    b.rate = 0.6 * fT * fM * tend * light * Math.min(1.25, b.fert) * (1 - 0.25 * smooth(0.35, 1.1, b.smoke || 0));
     if (b.grow < 1 && b.health > 0.05) b.grow = Math.min(1, b.grow + b.rate * dt);
     if (wet > 0.1) b.health -= (wet > 0.35 ? 2.4 : 0.7) * dt;
     if (soil < 0.08) b.health -= (hardy ? 0.12 : 0.4) * dt;
@@ -1202,7 +1212,7 @@ export class Game {
     const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
     return {
       v: 1, seed: this.seed, t: this.t, real: this.real, rs: this.rng.s, weather: this.weather.save(),
-      ...pick(this, ['res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'book', 'sharp']),
+      ...pick(this, ['res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'book', 'sharp', 'haze']),
       buildings: this.buildings.map(b => ({ ...b, rocks: undefined })),
       people: this.people.map(p => pick(p, ['id', 'name', 'x', 'z', 'hp', 'job', 'home', 'tint', 'skin', 'face', 'inside', 'trip', 'away'])),
       trees: this.trees.filter(t => t.alive && !t.fall).map(t => [idx(t.x, t.z), t.type, Math.round(t.size * 100)]).flat(),
@@ -1221,7 +1231,7 @@ export class Game {
     u(d.h, 50, 0, (i, v) => { W.h[i] = v; }); u(d.soil, 100, 0, (i, v) => { W.soil[i] = v; });
     u(d.silt, 100, 0, (i, v) => { W.silt[i] = v; }); u(d.hp, 60, 0, (i, v) => { W.leveeHp[i] = v; }); u(d.levee, 8, 0, (i, v) => { W.levee[i] = v; });
     g.weather = Weather.load(d.weather);
-    for (const k of ['t', 'real', 'res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'sharp', 'buildings', 'works']) g[k] = d[k];
+    for (const k of ['t', 'real', 'res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'sharp', 'haze', 'buildings', 'works']) g[k] = d[k];
     g.res = { ...none(), ...g.res }; // villages from before the kilns
     g.book = d.book || newBook(g.t); // villages from before the weather book start writing now
     g.fires = []; g.debris = []; g.log = []; g.report = null; g.over = false;
