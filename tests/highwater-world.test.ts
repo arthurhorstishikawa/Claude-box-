@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // The game is plain JavaScript served straight from public/, so it carries no type declarations.
+// @ts-expect-error plain JS game modules
+import { Game } from '../public/highwater/js/village.js';
 // @ts-expect-error untyped module
 import { Realm } from '../public/highwater/js/region.js';
 // @ts-expect-error untyped module
@@ -73,4 +75,11 @@ describe('Highwater, the world beyond the valley', () => {
     expect(hot.mean).toBeGreaterThan(mild.mean + 8); expect(mild.jams.length).toBeGreaterThan(2); expect(south.jams.length).toBeGreaterThan(2);
     for (const q of [...mild.jams, ...south.jams]) expect(q > 21 || q < 5.5).toBe(true);
   }, 20000);
+  it('snow and freezing rain never pool on the land, and puddles freeze away in the cold', () => {
+    const run = (type: string, wet = false) => { const g = new Game(5); g.t = 21.2; g.raidT = 99; g.res.food = g.res.wood = 900; g.weather.systems.length = 0; g.weather.head = 60; const land: number[] = []; for (let i = 0; i < 16384; i++) if (g.terrain.lip[i] >= 4) land.push(i);
+      g.water.soil.fill(1); if (wet) for (const i of land) g.water.h[i] = 0.15; g.weather.add(type, g.t + 0.01, 1, 0.9); const count = () => land.filter(i => g.water.h[i] > 0.035).length; let peak = 0; while (g.t < 21.9) { g.update(0.1); if (g.t > 21.7 || !wet) peak = Math.max(peak, count()); } return peak; };
+    expect(run('snow')).toBe(0); expect(run('icestorm')).toBe(0); expect(run('snow', true)).toBeLessThan(20);
+    const g = new Game(5); g.t = 23.5; g.raidT = 99; g.snow = 1; g.water.soil.fill(1); g.weather.demo = { wind: 6, rain: 0, cloud: 0.5, temp: 7, hail: 0, bolt: 0, snow: 0, dust: 0, glaze: 0, jam: 0, up: 0, fog: 0 }; while (g.t < 24.3) g.update(0.1); expect(g.snow).toBeLessThan(0.3);
+    let pools = 0; for (let i = 0; i < 16384; i++) if (g.terrain.lip[i] >= 4 && g.water.h[i] > 0.035) pools++; expect(pools).toBe(0);
+  }, 40000);
 });

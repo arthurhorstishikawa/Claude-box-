@@ -39,6 +39,8 @@ const ALIKE = {
   snow: ['icestorm', 'blizzard', 'rain'], blizzard: ['snow', 'gale', 'icestorm'], fog: ['rain'], squall: ['thunder', 'gale'], twister: ['thunder', 'hail'], icestorm: ['snow', 'rain'], dust: ['gale', 'heat'], dry: ['thunder', 'heat'], icejam: ['frost', 'snow'],
 };
 /** How many days ahead a watcher of each skill can see, and how badly they misjudge it. */
+/** How much of the rain reaches the ground as water. Freezing rain sets where it lands, and snow never runs. */
+export const runs = s => s.rain * smooth(-0.3, 0.8, s.temp) * (1 - clamp((s.glaze || 0) * 5));
 export const HORIZON = [0.6, 1.7, 2.4, 3.2];
 const ERR = [0.6, 0.36, 0.25, 0.17], GHOSTS = 0.17;
 

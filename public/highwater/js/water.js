@@ -282,13 +282,22 @@ export class Water {
     }
   }
 
-  /** Sun and wind dry the soil and shallow puddles. */
+  /** Sun and wind dry the soil and whatever stands on it. */
   evaporate(amount) {
     const { h, soil, cap } = this;
     for (let i = 0; i < h.length; i++) {
-      if (h[i] > 0 && h[i] < 0.12) h[i] = Math.max(0, h[i] - amount * 1.5);
+      if (h[i] > 0) h[i] = Math.max(0, h[i] - amount * 1.5);
       if (h[i] < 0.02) soil[i] = Math.max(0.02, soil[i] - amount * (0.35 + soil[i]) / (cap[i] + 0.05));
     }
+  }
+
+  /** Snow melts slowly into the soil. What the soil cannot hold reaches the river underground, and never stands on the land. */
+  sink(depth) { const { soil, cap } = this; for (let i = 0; i < soil.length; i++) if (soil[i] < 1) soil[i] = Math.min(1, soil[i] + depth / cap[i]); }
+
+  /** Hard cold: rainwater standing on the land turns to ice and is gone from the flow. The river and running floods stay open. */
+  freeze(amount, open) {
+    const { h, qx, qz } = this;
+    for (let i = 0; i < h.length; i++) if (h[i] > 0 && (h[i] < 0.4 || (h[i] < 1 && Math.abs(qx[i]) + Math.abs(qz[i]) < 0.03)) && !open(i)) { const f = Math.min(h[i], amount); h[i] -= f; this.volOut += f; if (h[i] <= 0) { h[i] = 0; qx[i] = qz[i] = 0; } }
   }
 
   /** Independent copy for "what if" runs: same ground, own water. */

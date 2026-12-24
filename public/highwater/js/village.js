@@ -7,7 +7,7 @@ import { N, Terrain, idx, inside, KIND, makeTree } from './terrain.js';
 import { Water } from './water.js';
 import { battle, foeNear, isPost, landed, orders, stepRaid, warClock, whither } from './war.js';
 import { catchIn, plume, pool, stacks, taint } from './smoke.js';
-import { BELL, BIG, Weather, YEAR, severity, SYS } from './weather.js';
+import { BELL, BIG, Weather, YEAR, runs, severity, SYS } from './weather.js';
 import { PACE, TRADE, TRADES, ageOf, appetite, best, frail, grown, learn, lives, mourn, nameFor, old, remember, settle, worth } from './people.js';
 import { feltAt, hasWater, noonRest, restSpot, shadeOn, swelter, toil, watered } from './heat.js';
 import { canopy, carry, errand, keepAt, keepBest, kept, leaveStump, packTrees, scorch, snap, tendTrees, unpackTrees, wanting } from './forest.js';
@@ -1394,7 +1394,7 @@ export class Game {
     if (this.acc.rain > 0.2) {
       const st = this.acc.rain * WATER_RATE; this.acc.rain = 0;
       const melt = this.snow > 0 && now.temp > 1 ? now.temp * 0.000012 : 0;
-      if (now.rain > 0.01 || melt) w.rain((x, z) => W.rainAt(x, z, now, W.cells) * 0.00085 + melt, st);
+      const wet = now.rain > 0.01 ? runs(now) / now.rain : 0; if (wet > 0.01) w.rain((x, z) => W.rainAt(x, z, now, W.cells) * 0.00085 * wet, st); if (melt) w.sink(melt * st);
     }
     w.inflow = W.discharge;
     w.advance(dt * WATER_RATE, 24);
@@ -1404,7 +1404,7 @@ export class Game {
       w.breaches.length = 0; this.syncLevees();
     }
     this.acc.evap += dd;
-    if (this.acc.evap > 0.02) { w.evaporate(this.acc.evap * 0.028 * Math.max(0.15, (now.temp + 2) / 16) * (1 - now.cloud * 0.5) * (1 + now.dust * 5) * (now.rain > 0.05 ? 0.1 : 1)); this.acc.evap = 0; }
+    if (this.acc.evap > 0.02) { w.evaporate(this.acc.evap * 0.028 * Math.max(0.15, (now.temp + 2) / 16) * (1 - now.cloud * 0.5) * (1 + now.dust * 5) * (now.rain > 0.05 ? 0.1 : 1)); if (now.temp < 0.5) { const T = this.terrain; w.freeze(this.acc.evap * (0.25 + 0.12 * Math.min(8, 0.5 - now.temp) + now.snow), i => T.lip[i] < 2 || T.bed[i] < T.base[i] - 0.1); } this.acc.evap = 0; }
 
     this.movePeople(dt); if (this.raid) stepRaid(this, dt);
     for (const t of this.trees) if (t.fall && t.alive) {

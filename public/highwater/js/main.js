@@ -10,6 +10,7 @@ import { BUILD, faces, BUILD_ORDER, WALLS } from './defs.js';
 import { N, SITES, idx, latOf, siteOf } from './terrain.js';
 import { clamp } from './util.js';
 import { icon } from './icons.js';
+import { runs } from './weather.js';
 import { risk, forecast } from './floodworker.js';
 
 const $ = s => document.querySelector(s), KEY = 'highwater.save.v1', SKIP = 15;
@@ -153,7 +154,7 @@ class App {
   // ---------------------------------------------------------------- flood reading
   readFlood() {
     if (this.floodBusy) return; const g = this.game, w = g.water, fc = g.weather.forecast(g.t, g.skill, 2, 6);
-    const d = { secs: 2 * 55 * 8, q: fc.map(s => s.discharge), rain: fc.map(s => s.rain), inCells: w.inCells, leveeCells: w.leveeCells.slice() }; for (const k of ['bed', 'h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) d[k] = w[k].slice();
+    const d = { secs: 2 * 55 * 8, q: fc.map(s => s.discharge), rain: fc.map(runs), inCells: w.inCells, leveeCells: w.leveeCells.slice() }; for (const k of ['bed', 'h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) d[k] = w[k].slice();
     this.floodBusy = true; this.job = { id: Math.random(), data: d }; if (this.worker) this.worker.postMessage({ type: 'forecast', id: this.job.id, data: d }); else this.sliceFlood(this.job); this.ui.toast('The elders study the river', 'info');
   }
   sliceFlood(job) { const it = forecast(job.data); this.slice = () => { const t = performance.now(); let s; do s = it.next(); while (!s.done && performance.now() - t < 7); if (s.done) { this.slice = null; this.fromWorker({ type: 'forecast', id: job.id, ...s.value }); } }; }
