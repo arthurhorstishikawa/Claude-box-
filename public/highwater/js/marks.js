@@ -3,7 +3,7 @@ import { N, KIND } from './terrain.js';
 const THREE = window.THREE;
 
 /** The colour of each kind of ground work, the same on its button as on the ground. */
-export const MARK = { levee: '#ffc93c', ditch: '#35e0e6', path: '#ff7ac8', pave: '#b9a5ff', plant: '#86ee5a', shaft: '#ff9a3c', clear: '#ff5a4a', level: '#ffffff' };
+export const MARK = { levee: '#ffc93c', ditch: '#35e0e6', path: '#ff7ac8', pave: '#b9a5ff', plant: '#86ee5a', shaft: '#ff9a3c', clear: '#ff5a4a', level: '#ffffff', cheap: '#3fe0b0', dear: '#e58bff' };
 const KINDS = Object.keys(MARK);
 
 /** Which kind of work lies finished on a square, if any. Trails worn by feet are nobody's plan, so they do not count. */
@@ -16,9 +16,9 @@ export function laidAt(g, i) {
 export function tally(g, kind) { let done = 0, todo = 0; for (let i = 0; i < N * N; i++) if (laidAt(g, i) === kind) done++; for (const w of g.works) if (w.mode === kind) todo++; return { done, todo }; }
 
 /** Every square to mark: [square, kind, planned?, open sides], sides being west, east, north, south. */
-export function marks(g, all, plan) {
-  const at = new Map(); if (all) for (let i = 0; i < N * N; i++) { const k = laidAt(g, i); if (k) at.set(i, KINDS.indexOf(k) * 2); }
-  for (const w of g.works) at.set(w.i, KINDS.indexOf(w.mode) * 2 + 1);
+export function marks(g, all, plan, prices) {
+  const at = new Map(); if (prices) { if (g.price && g.rents) for (let i = 0; i < N * N; i++) if (g.price[i]) at.set(i, KINDS.indexOf(g.price[i] === 1 ? 'cheap' : 'dear') * 2); } else if (all) for (let i = 0; i < N * N; i++) { const k = laidAt(g, i); if (k) at.set(i, KINDS.indexOf(k) * 2); }
+  if (!prices) for (const w of g.works) at.set(w.i, KINDS.indexOf(w.mode) * 2 + 1);
   if (plan) for (const i of plan.cells) at.set(i, KINDS.indexOf('level') * 2 + 1);
   const out = []; for (const [i, v] of at) { const x = i % N; out.push([i, v >> 1, v & 1, [x > 0 && at.get(i - 1) === v ? 0 : 1, x < N - 1 && at.get(i + 1) === v ? 0 : 1, at.get(i - N) === v ? 0 : 1, at.get(i + N) === v ? 0 : 1]]); }
   return out;
@@ -48,10 +48,10 @@ export class Marks {
   room(n) { this.cap = n; for (const k of ['aSide', 'aAt']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(k, a); } this.geo._maxInstanceCount = undefined; }
   /** `mode` is what the player is laying out or placing, or null in ordinary play. */
   update(dt, g, mode, dist) {
-    this.u.uT.value = (this.u.uT.value + dt) % 1000; const all = !!mode, plan = mode?.what === 'level' && mode.box ? mode.plan : null, key = `${plan ? mode.box + '@' + mode.to + ':' + plan.cells.length : ''}|${all}|${g.works.length}|${g.works.at(-1)?.i}|${g.works[0]?.i}`; this.wait -= dt;
-    this.u.uPick.value = mode?.kind === 'dig' && mode.what !== 'clear' ? KINDS.indexOf(mode.what) : -1; if (mode?.what === 'save') this.u.uPick.value = 99; this.u.uFar.value = Math.min(1, Math.max(0, (dist - 24) / 50));
+    this.u.uT.value = (this.u.uT.value + dt) % 1000; const all = !!mode, prices = mode?.what === 'price', plan = mode?.what === 'level' && mode.box ? mode.plan : null, key = `${plan ? mode.box + '@' + mode.to + ':' + plan.cells.length : ''}|${all}|${prices ? `${g.priceV}${g.rents}` : ''}|${g.works.length}|${g.works.at(-1)?.i}|${g.works[0]?.i}`; this.wait -= dt;
+    this.u.uPick.value = mode?.kind === 'dig' && mode.what !== 'clear' ? KINDS.indexOf(mode.what) : -1; if (mode?.what === 'save' || prices) this.u.uPick.value = prices ? -1 : 99; this.u.uFar.value = Math.min(1, Math.max(0, (dist - 24) / 50));
     if (key !== this.key || (this.wait <= 0 && (all || this.n))) {
-      this.key = key; this.wait = 0.4; const L = marks(g, all, plan); this.n = L.length; if (L.length > this.cap) { this.geo.dispose(); this.room(L.length * 2); }
+      this.key = key; this.wait = 0.4; const L = marks(g, all, plan, prices); this.n = L.length; if (L.length > this.cap) { this.geo.dispose(); this.room(L.length * 2); }
       const S = this.geo.attributes.aSide, A = this.geo.attributes.aAt; L.forEach(([i, k, p, s], n) => { S.array.set(s, n * 4); A.array.set([i % N, Math.max(g.terrain.bed[i], g.water.h[i] > 0.02 ? g.terrain.bed[i] + g.water.h[i] : -99) + 0.07, (i / N) | 0, k * 2 + p], n * 4); });
       S.needsUpdate = A.needsUpdate = true; this.geo.instanceCount = L.length;
     }

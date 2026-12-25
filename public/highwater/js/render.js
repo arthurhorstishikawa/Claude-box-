@@ -276,7 +276,7 @@ export class World {
   }
 
   chunkGeo(cx, cz) {
-    const T = this.g.terrain, pos = [], nor = [], colr = [], mask = [], ind = []; let H = T.bed; for (const b of this.g.buildings) if (b.up && (b.kind === 'dam' || b.kind === 'seawall')) { if (H === T.bed) H = H.slice(); for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) H[z * N + x] = T.base[z * N + x]; } else if (b.shut) { if (H === T.bed) H = H.slice(); H[b.z * N + b.x] = b.low; } // under a shut gate the ditch is still a ditch: the leaf is what stops the water
+    const T = this.g.terrain, pos = [], nor = [], colr = [], mask = [], ind = []; let H = T.bed; for (const b of this.g.buildings) if (b.up && (b.kind === 'dam' || b.kind === 'seawall')) { if (H === T.bed) H = H.slice(); for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) H[z * N + x] = T.base[z * N + x]; } else if (b.kind === 'sluice' && b.shut) { if (H === T.bed) H = H.slice(); H[b.z * N + b.x] = b.low; } // under a shut gate the ditch is still a ditch: the leaf is what stops the water
     const at = (x, z) => (x < 0 || z < 0 || x >= N || z >= N ? -99 : H[z * N + x]);
     const quad = (p, n, c, m, ao) => {
       const o = pos.length / 3;

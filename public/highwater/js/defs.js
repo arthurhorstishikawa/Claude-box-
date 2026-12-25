@@ -173,7 +173,7 @@ export const LORE = {
   cell:    { name: 'Batteries', cost: 11, after: 'spark', desc: 'Lets you build battery houses, to keep power for dark hours and low water.' },
   cool:    { name: 'Cooling', cost: 12, after: 'spark', desc: 'Lets you build a cold store, and puts a fan in every home with electricity: heat waves harm half as many there.' },
   radio:   { name: 'Radio', cost: 13, after: 'spark', desc: 'Lets you build a radio mast, to call boats and caravans in from a storm.' },
-  coin:    { name: 'Coinage', cost: 9, desc: 'Coins instead of swaps: people nearly always find what they want at the market, work can be paid, and other villages buy and sell for coin. Lets you build a mint.' },
+  coin:    { name: 'Coinage', cost: 9, desc: 'Coins instead of swaps: people nearly always find what they want at the market, work can be paid, and other villages buy and sell for coin. Lets you build a mint, and set where homes are cheap or dear.' },
   stone:   { name: 'Stone-faced banks', cost: 9, desc: 'Levees wear away three times slower.' },
   tools:   { name: 'Iron tools', cost: 11, desc: 'All work goes a quarter faster.' },
 };

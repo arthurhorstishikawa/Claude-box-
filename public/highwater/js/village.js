@@ -17,6 +17,7 @@ import { COAL, darkSoon, gate, gateSpot, hoses, lateShift, litAt, rowers, setGat
 import { EASE, FAIR, FIRST_COINS, fair, inherit, standAt } from './market.js';
 import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, shutters, unlearned, PARTS, retire } from './defs.js';
 import { joins, rowOf, tieRows } from './rows.js';
+import { choose, pull, rents } from './rents.js';
 import { above, coverFor, perch, shun } from './shelter.js';
 import { SPADE, crowd, delve, layer, order, plenty, ready, short } from './level.js';
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
@@ -532,7 +533,7 @@ export class Game {
     for (const b of this.buildings) if (b.prog >= 1 && BUILD[b.kind].house) room.set(b.id, rooms(b, 'house'));
     for (const p of this.people) if (p.home) { if (!room.has(p.home) || room.get(p.home) <= 0) p.home = 0; else room.set(p.home, room.get(p.home) - 1); }
     if (this.people.some(p => !p.home)) { const by = new Map(this.people.map(p => [p.name, p])); for (const p of this.people) if (!p.home) for (const n of [p.mate, ...(grown(p, this.t) ? [] : p.par || [])]) { const q = n && by.get(n); if (q?.home && room.get(q.home) > 0) { p.home = q.home; room.set(q.home, room.get(q.home) - 1); break; } } } // families keep one roof where they can
-    for (const p of this.people) if (!p.home) for (const [id, r] of room) if (r > 0) { p.home = id; room.set(id, r - 1); break; }
+    for (const p of this.people) if (!p.home) for (const [id, r] of this.rents ? choose(this, p, room) : room) if (r > 0) { p.home = id; room.set(id, r - 1); break; }
   }
 
   passCost(i, from, target) {
@@ -1167,7 +1168,7 @@ export class Game {
       else if (b.kind === 'field') this.growField(b, dt, n * tools * ease, cells);
     }
     this.lakeful = stored(this.buildings); salt(this, dt); if (this.fleet?.length) fleet(this, dt); festival(this); nicknames(this);
-    this.sharp = Math.max(0, (this.sharp || 0) - dt); fair(this, dt); { const H = this.buildings.filter(b => BUILD[b.kind].house && b.prog >= 1); this.lit = H.length && this.buildings.some(b => b.on) ? H.filter(b => litAt(this, b.x + 1.5, b.z + 1.5)).length / H.length : 0; } this.minds(dt); this.turnShafts(dt); share(this, dt); this.siren = onAir(this); this.breathe(dt); this.livingLand(dt);
+    this.sharp = Math.max(0, (this.sharp || 0) - dt); fair(this, dt); rents(this, dt); { const H = this.buildings.filter(b => BUILD[b.kind].house && b.prog >= 1); this.lit = H.length && this.buildings.some(b => b.on) ? H.filter(b => litAt(this, b.x + 1.5, b.z + 1.5)).length / H.length : 0; } this.minds(dt); this.turnShafts(dt); share(this, dt); this.siren = onAir(this); this.breathe(dt); this.livingLand(dt);
     // stomachs, hearth fires and spoilage
     const bread = breadOf(this.buildings);
     this.lean = ration(this.foodDays); const mouths = this.mouths, eat = (mouths - Math.min(mouths, bread) / 3) * dt * 0.78 * this.lean * mouthful(this); feast(this); if (this.lean < 0.85 && !this.warned.lean) { this.warned.lean = true; this.say('Food is low. Everyone eats less to make it last', 'warn'); } else if (this.lean >= 1) this.warned.lean = false;
@@ -1189,7 +1190,7 @@ export class Game {
     const homeless = this.people.filter(p => !p.home).length / Math.max(1, this.pop);
     let want = 0.62 + (this.res.food > this.pop * 4 ? 0.12 : this.res.food < this.pop ? -0.3 : 0) - homeless * 0.4 - 0.25 * (1 - (this.lean ?? 1)) - (this.cold ? 0.2 : 0) + (healers ? 0.06 : 0) + cheer(this.buildings, now.temp) + 0.08 * (this.bustle || 0) + 0.05 * (this.lit || 0) + kindly + Math.min(5, this.era) * 0.03 - 0.16 * (this.sooty || 0);
     if (this.bell && !this.danger()) want -= 0.25; // a bell with no storm frays nerves
-    want = Math.min(1, want + comfort(this) + (this.siren ? 0.04 : 0)) + temper(this); // laws are felt even where life is good
+    want = Math.min(1, want + comfort(this) + (this.siren ? 0.04 : 0)) + temper(this) + (this.rentMood || 0); // laws are felt even where life is good
     this.spirit = clamp(this.spirit + (want - this.spirit) * dt * 0.5);
     // a word of warning while there is still time to act
     const se = this.season, yr = Math.floor(this.t / YEAR), left = YEAR * 0.75 - (this.t + this.weather.flip) % YEAR;
@@ -1200,7 +1201,7 @@ export class Game {
     // newcomers follow good fires
     if (this.t > this.arriveT) {
       const calm = now.wind < 60 && !this.bell && !this.isNight;
-      const open = has(this, 'open'); this.arriveT = this.t + (calm ? r.range(0.7, 1.25) * (open ? 0.5 : 1) : 0.12);
+      const open = has(this, 'open'); this.arriveT = this.t + (calm ? r.range(0.7, 1.25) * (open ? 0.5 : 1) * pull(this) : 0.12);
       const room = this.housing - this.pop;
       if (room > 0 && !has(this, 'closed') && this.spirit > (open ? 0.38 : 0.48) && this.res.food > this.pop * (se === 3 ? 5 : se === 2 ? 4 : 2.2) && calm) {
         const n = Math.min(room, r.int(1, 3 + this.era) + Math.floor(this.pop * 0.05)), e = this.exitFor(this.folk[0]);
@@ -1554,13 +1555,14 @@ export class Game {
     const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
     return {
       v: 1, seed: this.seed, t: this.t, real: this.real, rs: this.rng.s, weather: this.weather.save(),
-      ...pick(this, ['res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'book', 'sharp', 'haze', 'arms', 'raidT', 'foe', 'bug', 'soak', 'scars', 'swelt', 'siesta', 'wage', 'paid', 'bustle', 'deals', 'fairs', 'lit', 'laws', 'council', 'feasted', 'feastTill', 'tales', 'fest', 'nofest', 'began', 'fleet', 'tide', 'lines', 'trains', 'freightT']),
+      ...pick(this, ['res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'book', 'sharp', 'haze', 'arms', 'raidT', 'foe', 'bug', 'soak', 'scars', 'swelt', 'siesta', 'wage', 'paid', 'bustle', 'deals', 'fairs', 'lit', 'laws', 'council', 'feasted', 'feastTill', 'tales', 'fest', 'nofest', 'began', 'fleet', 'tide', 'lines', 'trains', 'freightT', 'rents', 'rentMood', 'rentBook', 'moved', 'behind']),
+      price: this.price?.some(v => v) ? packBytes(this.price) : undefined,
       ease: this.roads ? (L => (L.length ? L.reduce((s, b) => s + b.haul.ease, 0) / L.length : 1))(this.buildings.filter(b => b.haul)) : undefined,
       shaft: this.shaft.size ? [...this.shaft] : undefined, nets: this.nets.length ? this.nets.map(n => ({ src: n.src, use: n.use, n: n.cells.length })) : undefined,
       road: this.roads ? Array.from(this.road).flatMap((v, i) => (v ? [i * 4 + v] : [])) : undefined, tread: Array.from(this.tread).flatMap((v, i) => (v > 1.5 ? [i, Math.round(v)] : [])), muddy: this.muddy,
       raid: this.raid ? { ...this.raid, units: this.raid.units?.map(u => ({ ...u, path: null })) } : null,
       buildings: this.buildings.map(b => ({ ...b, rocks: undefined })),
-      people: this.people.map(p => pick(p, ['id', 'name', 'x', 'z', 'hp', 'job', 'home', 'tint', 'skin', 'face', 'inside', 'trip', 'away', 'drill', 'born', 'trait', 'skill', 'par', 'mate', 'log', 'up', 'rest', 'set', 'sick', 'safe', 'purse', 'due', 'glad', 'nick', 'sea'])),
+      people: this.people.map(p => pick(p, ['id', 'name', 'x', 'z', 'hp', 'job', 'home', 'tint', 'skin', 'face', 'inside', 'trip', 'away', 'drill', 'born', 'trait', 'skill', 'par', 'mate', 'log', 'up', 'rest', 'set', 'sick', 'safe', 'purse', 'due', 'glad', 'nick', 'sea', 'owe'])),
       ...packTrees(this),
       trees: this.trees.filter(t => t.alive && !t.fall).map(t => [idx(t.x, t.z), t.type, Math.round(t.size * 100)]).flat(),
       works: this.works, base: q(db, 4, 20), cut: q(cut, 8, 10), h: q(W.h, 50), soil: q(W.soil, 100), silt: q(W.silt, 100), hp: q(W.leveeHp, 60), levee: q(W.levee, 8),
@@ -1578,7 +1580,7 @@ export class Game {
     u(d.h, 50, 0, (i, v) => { W.h[i] = v; }); u(d.soil, 100, 0, (i, v) => { W.soil[i] = v; });
     u(d.silt, 100, 0, (i, v) => { W.silt[i] = v; }); u(d.hp, 60, 0, (i, v) => { W.leveeHp[i] = v; }); u(d.levee, 8, 0, (i, v) => { W.levee[i] = v; });
     g.weather = Weather.load(d.weather);
-    for (const k of ['t', 'real', 'res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'sharp', 'haze', 'arms', 'raidT', 'foe', 'raid', 'buildings', 'works', 'wage', 'paid', 'bustle', 'deals', 'fairs', 'lit', 'laws', 'council', 'feasted', 'feastTill', 'tales', 'fest', 'nofest', 'began', 'fleet', 'tide', 'lines', 'trains', 'freightT']) g[k] = d[k];
+    for (const k of ['t', 'real', 'res', 'earth', 'lore', 'known', 'era', 'spirit', 'goal', 'stats', 'nextId', 'bell', 'autoBell', 'folk', 'caravans', 'arriveT', 'request', 'requestT', 'snow', 'ice', 'hailLie', 'sharp', 'haze', 'arms', 'raidT', 'foe', 'raid', 'buildings', 'works', 'wage', 'paid', 'rents', 'rentMood', 'rentBook', 'moved', 'behind', 'bustle', 'deals', 'fairs', 'lit', 'laws', 'council', 'feasted', 'feastTill', 'tales', 'fest', 'nofest', 'began', 'fleet', 'tide', 'lines', 'trains', 'freightT']) g[k] = d[k];
     for (const i of d.shaft || []) g.shaft.add(i); g.shaftV++;
     for (const v of d.road || []) g.road[v >> 2] = v & 3; for (let k = 0; k < (d.tread || []).length; k += 2) g.tread[d.tread[k]] = d.tread[k + 1]; g.muddy = d.muddy || 0; g.countRoads();
     g.bug = d.bug || 0; g.soak = d.soak || 0; g.scars = d.scars || []; g.swelt = d.swelt || 0; g.siesta = d.siesta ?? true; for (const [q] of g.scars) T.kind[q] = KIND.DIRT;
@@ -1594,6 +1596,7 @@ export class Game {
     g.hearth = g.buildings.find(b => b.kind === 'hearth');
     g.people = d.people.map(p => ({ ...p, y: g.ground(p.x, p.z), at: '', path: null, wait: 0, goalKey: '', swept: false, moving: false }));
     for (const p of g.people) settle(p, g.seed, g.t); // villages from before anyone counted the years
+    if (d.price) g.price = unpackBytes(d.price, N * N);
     W.touch(); g.syncLevees(); g.refreshGround(); g.weather.update(g.t, 0.0001, g.real); g.bmap = new Map(g.buildings.map(b => [b.id, b]));
     return g;
   }
