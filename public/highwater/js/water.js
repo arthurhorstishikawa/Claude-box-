@@ -298,6 +298,10 @@ export class Water {
     }
   }
 
+  /** What the soil holds beyond its natural share seeps on down, and any pool above follows it. `days` have passed; `leak` says how
+   *  freely each cell drains (nothing under the river, little on low ground beside it); `ease` is less when the river runs high or the ground is frozen. */
+  drain(days, leak, ease = 1) { const { soil } = this, k = Math.min(0.5, days * 1.0 * ease); for (let i = 0; i < soil.length; i++) if (soil[i] > 0.55) soil[i] -= (soil[i] - 0.55) * k * leak[i]; }
+
   /** Snow melts slowly into the soil. What the soil cannot hold reaches the river underground, and never stands on the land. */
   sink(depth) { const { soil, cap } = this; for (let i = 0; i < soil.length; i++) if (soil[i] < 1) soil[i] = Math.min(1, soil[i] + depth / cap[i]); }
 

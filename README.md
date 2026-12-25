@@ -165,6 +165,11 @@ JavaScript with a vendored three.js, so it needs no build step.
   today (days of food, firewood, season, full stores, missing goods), and the weightiest are filled first,
   so a second farmer never keeps a mine empty. It is worked out again through the day, for villages under a
   steward too. `b.top` fills a place before all others; `p.set` marks someone the player placed by hand.
+- **Floors** (`up` in `models.js`): new floors stand on the house, in its own walls, on a beam with joist ends
+  showing. Timber houses over four storeys get stone lower down. A half-built house is the finished model
+  cut off at the height reached, inside scaffolding.
+- **Drying** (`Water.evaporate`, `Water.drain`): floods run back to the river, soak in, and dry with warmth and
+  wind. Soil drains to 55%, so pools sink away, except on low ground by the river, in high water or frost.
 - **Power shafts** (`power.js`, `shafts.js`): shafts laid from a windmill or water mill drive looms,
   saws, bellows, hammers and pumps. A line shares what the mill gives, loses 1% a pace, and stops with
   the wind or the river. Gales and floods bring parts of it down. Water wheels hang in the stream itself,

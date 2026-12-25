@@ -18,6 +18,8 @@ import { DRAW, GIVES, drive, nets, threshed } from './power.js';
 import { bathed, bees, breadOf, cheer, crafts, spoil, wheelRun, wheelStuck } from './crafts.js';
 
 export const DAY = 80;           // real seconds in a day at normal speed
+/** How much faster things dry in a wind: 1 in an ordinary breeze of 16, half that in still air, twice it in a gale. */
+export const drying = wind => clamp(0.5 + wind / 32, 0.5, 2.2);
 export const WATER_RATE = 440 / DAY; // hydraulic seconds per real second: the same water moves in a day however long the day is
 const STEP = 1.05;               // tallest ledge people climb
 export const WADE = 0.5;         // deepest water people wade
@@ -95,7 +97,7 @@ export class Game {
 
   /** Roughness and soil storage follow what stands on the ground. */
   refreshGround() {
-    const { rough, cap } = this.water, k = this.terrain.kind;
+    const { rough, cap } = this.water, k = this.terrain.kind, T = this.terrain, leak = this.leak ||= new Float32Array(N * N); // how freely each spot drains: the river's own water stands under low ground
     for (let i = 0; i < N * N; i++) {
       const b = this.occ[i], t = this.treeAt.get(i);
       rough[i] = k[i] === KIND.BED ? 0.062 : k[i] === KIND.ROCK ? 0.08 : 0.12;
@@ -103,6 +105,7 @@ export class Game {
       if (this.road[i] === 2) { rough[i] = 0.05; cap[i] = 0.02; } else if (this.road[i]) cap[i] = 0.08; // rain runs off a paved road
       if (t && t.alive) { rough[i] = 0.2; cap[i] = 0.3; }
       if (b) rough[i] = Math.max(rough[i], 0.22);
+      leak[i] = k[i] === KIND.BED ? 0 : clamp((T.bed[i] - T.plain((i / N) | 0) + 1.1) / 0.9, 0.08, 1);
     }
   }
 
@@ -1455,7 +1458,7 @@ export class Game {
       w.breaches.length = 0; this.syncLevees();
     }
     this.acc.evap += dd;
-    if (this.acc.evap > 0.02) { w.evaporate(this.acc.evap * 0.028 * Math.max(0.15, (now.temp + 2) / 16) * (1 - now.cloud * 0.5) * (1 + now.dust * 5) * (now.rain > 0.05 ? 0.1 : 1)); if (now.temp < 0.5) { const T = this.terrain; w.freeze(this.acc.evap * (0.25 + 0.12 * Math.min(8, 0.5 - now.temp) + now.snow), i => T.lip[i] < 2 || T.bed[i] < T.base[i] - 0.1); } this.acc.evap = 0; }
+    if (this.acc.evap > 0.02) { w.evaporate(this.acc.evap * 0.028 * Math.max(0.15, (now.temp + 2) / 16) * (1 - now.cloud * 0.5) * (1 + now.dust * 2.5) * drying(now.wind) * (now.rain > 0.05 ? 0.1 : 1)); w.drain(this.acc.evap, this.leak, (1 - 0.85 * smooth(12, 30, W.discharge)) * (now.temp < 0 ? 0.15 : 1)); if (now.temp < 0.5) { const T = this.terrain; w.freeze(this.acc.evap * (0.25 + 0.12 * Math.min(8, 0.5 - now.temp) + now.snow), i => T.lip[i] < 2 || T.bed[i] < T.base[i] - 0.1); } this.acc.evap = 0; }
 
     this.movePeople(dt); if (this.raid) stepRaid(this, dt);
     for (const t of this.trees) if (t.fall && t.alive) {
