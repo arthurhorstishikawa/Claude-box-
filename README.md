@@ -154,6 +154,8 @@ JavaScript with a vendored three.js, so it needs no build step.
   Children play and eat less, the old bring lore, and heat, cold and hunger are hardest on both.
 - **A new start each time**: the first valley is drawn at random, from river valley, high valley, low
   country, dry country or deep forest, between 6 and 53 degrees north, and the world is laid out round it.
+- **Replanting** (`forest.js`): woodcutters set a sapling of the same kind where each tree stood, clear of
+  homes and laid roads, unless told not to. Plant in Ground marks every stump at once.
 - **Ground marks** (`marks.js`): work laid out but not yet dug always shows on the ground in its own
   colour. While Ground is open, finished levees, ditches, paths and roads are outlined too, through trees
   and by night. Clear calls off work nobody has started and gives back its earth or stone.

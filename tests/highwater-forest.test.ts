@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS game modules
 import { Game } from '../public/highwater/js/village.js';
 // @ts-expect-error plain JS game modules
-import { canopy, keepBest, pour, scorch, snap, source, tendTrees, thinned, wanting } from '../public/highwater/js/forest.js';
+import { canopy, keepBest, leaveStump, plots, pour, scorch, snap, source, tendTrees, thinned, wanting } from '../public/highwater/js/forest.js';
 // @ts-expect-error plain JS game modules
 import { hash2 } from '../public/highwater/js/util.js';
 // @ts-expect-error plain JS game modules
@@ -56,5 +56,22 @@ describe('Highwater forests', () => {
     const g = game(), [a, b, c] = g.trees; a.keep = true; a.dry = 0.4; a.crown = 0.6; scorch(g, b, 0.5); scorch(g, c, 0); g.stumps = [{ i: 77, type: 0, t: 8 }]; const d = JSON.parse(JSON.stringify(g.save())), n = Game.load(d), at = (t: any) => n.treeAt.get(idx(t.x, t.z));
     expect(at(a)).toMatchObject({ keep: true, dry: 0.4, crown: 0.6 }); expect(at(b).char).toBeCloseTo(0.5); expect(at(c).dead).toBe('fire'); expect(n.stumps).toEqual([{ i: 77, type: 0, t: 8 }]);
     delete d.hurt; delete d.stumps; expect(Game.load(d).trees.length).toBe(n.trees.length);
+  });
+  it('woodcutters plant the same kind where they cut, unless told not to', () => {
+    const run = (on: boolean) => {
+      const g = game(9.3); sky(g, { temp: 18 }); const h = g.terrain.home; let spot: number[] = [], bd = 1e9;
+      for (let z = -30; z < 30; z++) for (let x = -30; x < 30; x++) { const d = Math.abs(Math.hypot(x, z) - 16); if (d < bd && g.canPlace('lumber', h.x + x, h.z + z).ok) { bd = d; spot = [h.x + x, h.z + z]; } }
+      g.res.wood = 100; g.res.food = 200; const b = g.place('lumber', spot[0], spot[1]); b.prog = b.hp = 1; b.replant = on; g.assignJobs(); const was = new Set(g.trees);
+      for (let k = 0; k < 900; k++) { g.res.food = 200; g.update(0.2); } const made = g.trees.filter((t: any) => !was.has(t) && t.alive);
+      return { g, b, made, cut: [...was].filter((t: any) => t.cut).length };
+    };
+    const a = run(true), c = run(false); expect(a.cut).toBeGreaterThan(4); expect(a.g.stats.planted).toBeGreaterThan(a.cut * 0.5); expect(c.cut).toBeGreaterThan(4); expect(c.g.stats.planted || 0).toBe(0);
+    expect(a.cut).toBeGreaterThan(c.cut * 0.6);
+  });
+  it('stumps are replanted at a tap, but not close to homes or roads', () => {
+    const g = game(); const L = g.trees.filter((t: any) => t.alive && Math.hypot(t.x - g.hearth.x, t.z - g.hearth.z) > 14 && g.terrain.lip[idx(t.x, t.z)] > 3).slice(0, 6);
+    for (const t of L) { t.alive = false; g.treeAt.delete(idx(t.x, t.z)); leaveStump(g, t); } const all = plots(g, 0, 0).length; expect(all).toBeGreaterThan(2);
+    g.road[idx(L[0].x + 1, L[0].z)] = 1; const n = plots(g, 0, 0).length; expect(n).toBeLessThan(all); expect(g.replant()).toBe(n); expect(g.replant()).toBe(0);
+    const w = g.works[0]; w.type = 1; g.finishWork(g.works.shift()); const t = g.treeAt.get(w.i); expect(t.type).toBe(1); expect(t.size).toBeCloseTo(0.2);
   });
 });

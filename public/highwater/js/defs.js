@@ -26,7 +26,7 @@ export const BUILD = {
   longhouse:{ name: 'Longhouse', w: 5, d: 3, cost: { wood: 60, stone: 34, cloth: 6 }, work: 2.2, house: 12, resist: 102, hail: 6, era: 1, desc: 'A sturdy hall for 12.' },
   field:    { name: 'Field', w: 4, d: 4, cost: { wood: 6 }, work: 0.6, slots: 2, resist: 999, hail: 99, flat: true, desc: 'Grain. Loves dark floodplain soil, sun and steady rain. Hates hail and standing water.' },
   fold:     { name: 'Fold', w: 5, d: 4, cost: { wood: 22, food: 24 }, work: 0.8, slots: 1, resist: 999, hail: 99, flat: true, desc: 'Sheep, goats or cattle. Milk, wool and meat, and manure that feeds the fields within 13 paces. Floods drown them.' },
-  lumber:   { name: 'Woodcutters', w: 2, d: 2, cost: { wood: 10 }, work: 0.5, slots: 2, resist: 80, hail: 4, desc: 'Fells nearby trees. Remember that trees slow floods and break the wind.' },
+  lumber:   { name: 'Woodcutters', w: 2, d: 2, cost: { wood: 10 }, work: 0.5, slots: 2, resist: 80, hail: 4, desc: 'Fells nearby trees, and plants new ones in their place. Remember that trees slow floods and break the wind.' },
   fisher:   { name: 'Fishers', w: 2, d: 2, cost: { wood: 18 }, work: 0.6, slots: 2, resist: 72, hail: 4, near: 'water', desc: 'Steady food from the river. Build within reach of the bank.' },
   quarry:   { name: 'Quarry', w: 3, d: 3, cost: { wood: 20 }, work: 0.8, slots: 2, resist: 95, hail: 6, near: 'rock', desc: 'Cuts stone. Must stand beside bare rock.' },
   store:    { name: 'Storehouse', w: 3, d: 3, cost: { wood: 30, stone: 4 }, work: 1, cap: 130, resist: 88, hail: 4, desc: 'Holds 130 more of everything. Floodwater ruins what is inside.' },

@@ -64,10 +64,32 @@ export function tendTrees(g, dt) {
 }
 function sproutStumps(g, dt, warm) {
   const L = g.stumps ||= []; for (let k = L.length - 1; k >= 0; k--) {
-    const s = L[k], x = s.i % N, z = (s.i / N) | 0, age = g.t - s.t;
-    if (age > 24 || g.occ[s.i] || g.road[s.i] || g.treeAt.has(s.i) || g.terrain.kind[s.i] === KIND.BED) { L.splice(k, 1); g.treesDirty = true; continue; }
-    if (warm && sprouts(s) && age > 1.5 && g.water.h[s.i] < 0.05 && g.water.soil[s.i] > 0.2 && g.rng.next() < 0.07 * dt) { const t = makeTree(x, z, s.type, 0.3); g.trees.push(t); g.treeAt.set(s.i, t); L.splice(k, 1); g.treesDirty = true; g.stats.sprouted = (g.stats.sprouted || 0) + 1; }
+    const s = L[k], x = s.i % N, z = (s.i / N) | 0, age = g.t - s.t, over = g.treeAt.get(s.i); // the felled trunk itself lies here for a while
+    if (age > 24 || g.occ[s.i] || g.road[s.i] || (over && !over.fall) || g.terrain.kind[s.i] === KIND.BED) { L.splice(k, 1); g.treesDirty = true; continue; }
+    if (warm && !over && sprouts(s) && age > 1.5 && g.water.h[s.i] < 0.05 && g.water.soil[s.i] > 0.2 && g.rng.next() < 0.07 * dt) { const t = makeTree(x, z, s.type, 0.3); g.trees.push(t); g.treeAt.set(s.i, t); L.splice(k, 1); g.treesDirty = true; g.stats.sprouted = (g.stats.sprouted || 0) + 1; }
   }
+}
+
+// ---------------------------------------------------------------- planting again
+/** Stumps with room for a sapling, nearest to a spot first. The ground close to homes and roads is left clear. */
+export function plots(g, x, z, reach = 1e9) {
+  const h = g.hearth, busy = new Set(g.works.map(w => w.i)), L = [];
+  for (const s of g.stumps || []) {
+    const a = s.i % N, b = (s.i / N) | 0, d = Math.hypot(a - x, b - z); if (d > reach || busy.has(s.i) || Math.hypot(a - h.x, b - h.z) < 8 || !g.canPlant(a, b)) continue;
+    let clear = true; for (let q = -1; q <= 1 && clear; q++) for (let p = -1; p <= 1; p++) if (inside(a + p, b + q)) { const i = idx(a + p, b + q); if (g.occ[i] || g.road[i] === 1 || g.road[i] === 2) { clear = false; break; } }
+    if (clear) L.push([d, s]);
+  }
+  return L.sort((a, b) => a[0] - b[0]).map(q => q[1]);
+}
+const bed = (s, more) => ({ i: s.i, x: s.i % N, z: (s.i / N) | 0, mode: 'plant', steps: 1, left: 0.014, type: s.type, ...more });
+/** Mark stumps all over the valley for planting. Says how many. */
+export function replant(g, most = 40) { const h = g.hearth, L = plots(g, h.x, h.z).slice(0, most); for (const s of L) g.works.push(bed(s)); return L.length; }
+/** What a woodcutter plants next: a sapling or two for each tree felled, and any gap at all when nothing is left to fell. */
+export function sowing(g, b, p, idle) {
+  const mine = g.works.find(w => w.who === p.id); if (mine) return mine;
+  if (b.replant === false || g.weather.now.temp < 0 || !(p.sow > 0 || idle)) return null;
+  const s = plots(g, b.x, b.z, 26)[0]; if (!s) { p.sow = 0; return null; }
+  p.sow = Math.max(0, (p.sow || 0) - 1); const w = bed(s, { by: b.id, who: p.id }); g.works.push(w); return w;
 }
 
 // ---------------------------------------------------------------- saving a grove
