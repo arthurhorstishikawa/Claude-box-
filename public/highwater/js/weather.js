@@ -36,7 +36,7 @@ export const BIG = ['thunder', 'hail', 'gale', 'blizzard', 'deluge', 'squall', '
 export const BELL = BIG.filter(k => k !== 'deluge' && k !== 'icejam');
 /** Skies that look alike from far off. */
 const ALIKE = {
-  rain: ['deluge', 'fog'], deluge: ['rain', 'gale'], thunder: ['hail', 'squall', 'rain'], hail: ['thunder', 'squall'], gale: ['squall', 'deluge'], heat: ['dust', 'dry'], frost: ['snow', 'fog'],
+  rain: ['deluge', 'fog'], deluge: ['rain', 'thunder'], thunder: ['hail', 'squall', 'rain'], hail: ['thunder', 'squall'], gale: ['squall', 'deluge'], heat: ['dust', 'dry'], frost: ['snow', 'fog'],
   snow: ['icestorm', 'blizzard', 'rain'], blizzard: ['snow', 'gale', 'icestorm'], fog: ['rain'], squall: ['thunder', 'gale'], twister: ['thunder', 'hail'], icestorm: ['snow', 'rain'], dust: ['gale', 'heat'], dry: ['thunder', 'heat'], icejam: ['frost', 'snow'],
 };
 /** How many days ahead a watcher of each skill can see, and how badly they misjudge it. */
@@ -46,10 +46,10 @@ export const HORIZON = [0.6, 1.7, 2.4, 3.2];
 const ERR = [0.6, 0.36, 0.25, 0.17], GHOSTS = 0.17;
 
 const WEIGHTS = [
-  { rain: 3, thunder: 2, deluge: 1.1, gale: 0.9, fog: 0.7, frost: 0.4, squall: 0.9 },
-  { thunder: 2.6, hail: 1.9, heat: 1.7, rain: 1.6, gale: 0.4, deluge: 0.5, squall: 1 },
-  { rain: 2.4, gale: 2.4, deluge: 1.4, fog: 0.9, thunder: 0.8, squall: 0.6 },
-  { snow: 2.8, blizzard: 1.6, frost: 1.4, gale: 0.9, rain: 0.4 },
+  { rain: 3, thunder: 2, deluge: 1, gale: 0.3, fog: 0.9, frost: 0.4, squall: 0.9 },
+  { thunder: 2.6, hail: 1.9, heat: 1.7, rain: 1.7, gale: 0.06, deluge: 0.45, squall: 1 },
+  { rain: 2.8, gale: 0.95, deluge: 1.2, fog: 1.6, thunder: 0.9, squall: 0.6 },
+  { snow: 2.8, blizzard: 1.6, frost: 1.5, gale: 0.45, rain: 0.5 },
 ];
 /** How much each kind of weather wets the ground. */
 const HEATED = { thunder: 13, hail: 16, squall: 16, twister: 18, dry: 17, dust: 11 }; // needs a sun-warmed afternoon at least this warm, C
@@ -187,13 +187,16 @@ export class Weather {
       if (made.alt === type) made.alt = type === 'rain' ? 'fog' : type === 'snow' ? 'frost' : 'rain';
       this.parch = clamp(this.parch - (SOAK[type] || 0) + len * drying(T + (type === 'heat' ? 10 : 0), this.arid) * (SOAK[type] ? 0 : 1), 0, 1.3);
       // some storms the watchers see never come at all
-      if (r.chance(GHOSTS / (1 - GHOSTS))) { const when = at + r.range(-0.6, 1.2), g = r.pick(Object.keys(w).filter(k => BIG.includes(k) && !SYS[k].sly && this.plausible(k, when))); if (g) Object.assign(this.add(g, when, r.range(0.5, 0.9), r.range(0.3, 0.9)), { ghost: true, sly: false }); }
+      if (r.chance(GHOSTS / (1 - GHOSTS))) { const when = at + r.range(-0.6, 1.2), g = this.falseAlarm(w, when); if (g) Object.assign(this.add(g, when, r.range(0.5, 0.9), r.range(0.3, 0.9)), { ghost: true, sly: false }); }
       this.head = at + len;
       if (type === 'heat' && r.chance(0.72)) this.head = this.breakHeat(made, year);
     }
     // forget the distant past
     while (this.systems.length && this.systems[0].t0 + this.systems[0].dur < t - 2) this.systems.shift();
   }
+
+  /** What a storm that never comes looked like: likelier the storms the season really brings. */
+  falseAlarm(w, when) { const K = Object.keys(w).filter(k => (BIG.includes(k) || k === 'rain' || k === 'snow') && !SYS[k].sly && this.plausible(k, when)); let n = this.rng.next() * K.reduce((a, k) => a + w[k], 0); for (const k of K) if ((n -= w[k]) <= 0) return k; return K[0]; }
 
   /** Heat builds for days, then one afternoon a violent storm breaks it and the temperature crashes. */
   breakHeat(heat, year) {
@@ -226,7 +229,7 @@ export class Weather {
   /** Could this kind of weather happen in the air there is? */
   plausible(type, t) { const T = this.airTemp(t); return !(T < HEATED[type]) && !(T > CHILLED[type]); }
   /** A sensible stand-in when it could not. */
-  instead(type, t) { const T = this.airTemp(t); return type === 'blizzard' || type === 'dust' || type === 'dry' ? 'gale' : T < 1 ? 'snow' : 'rain'; }
+  instead(type, t) { const T = this.airTemp(t); return type === 'dust' ? 'gale' : T < 1 ? 'snow' : 'rain'; }
 
   baseTemp(t) {
     const yr = (((t + this.flip) % YEAR) + YEAR) % YEAR;

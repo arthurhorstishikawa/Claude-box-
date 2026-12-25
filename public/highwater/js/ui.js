@@ -84,7 +84,7 @@ export class UI {
 
   condition(n) {
     if (this.g.weather.twister) return ['twister', 'Twister on the ground']; if (n.hail > 0.6) return ['hail', 'Hail']; if (n.glaze > 0.2) return ['icestorm', 'Freezing rain']; if (n.dust > 0.25) return ['dust', 'Dust storm']; if (n.jam > 0.3) return ['icejam', 'Ice jam upstream']; if (n.bolt > 0.2 && n.rain < 0.1) return ['dry', 'Dry lightning']; if (n.bolt > 0.2) return ['thunder', 'Thunderstorm']; if (n.snow > 0.6 && n.wind > 45) return ['blizzard', 'Blizzard']; if (n.snow > 0.05) return ['snow', 'Snow'];
-    if (n.rain > 0.5) return ['deluge', 'Heavy rain']; if (n.rain > 0.04) return ['rain', 'Rain']; if (n.wind > 55) return ['gale', 'Gale']; if (n.fog > 0.3) return ['fog', 'Fog']; if (n.temp > 30) return ['heat', 'Heat']; if (n.temp < -6) return ['frost', 'Bitter cold'];
+    if (n.rain > 0.5) return ['deluge', 'Heavy rain']; if (n.rain > 0.04) return ['rain', 'Rain']; if (n.wind > 62) return ['gale', 'Gale']; if (n.fog > 0.3) return ['fog', 'Fog']; if (n.temp > 30) return ['heat', 'Heat']; if (n.temp < -6) return ['frost', 'Bitter cold'];
     if (n.cloud > 0.62) return ['cloud', 'Overcast']; return this.g.isNight ? ['moon', 'Clear night'] : ['sun', 'Fair'];
   }
 
@@ -441,7 +441,7 @@ export class UI {
     if (e.type === 'pointermove') { const dx = e.clientX - D.x, dy = e.clientY - D.y; D.x = e.clientX; D.y = e.clientY; D.m += Math.abs(dx) + Math.abs(dy); if (D.m > 6) { this.mapAt.x -= dx / S; this.mapAt.z -= dy / S; this.drawGlobe(); } return; }
     this.mapDrag = null; if (e.type === 'pointerup' && D.m <= 6) { const r = $('#globe').getBoundingClientRect(), cx = Math.floor(this.mapAt.x + (e.clientX - r.left - r.width / 2) / S + 0.5), cz = Math.floor(this.mapAt.z + (e.clientY - r.top - r.height / 2) / S + 0.5); this.mapSel = [cx, cz]; this.app.sound.play('tap'); this.render(); }
   }
-  skyIcon(n, gust) { return n.hail > 0.6 ? 'hail' : n.bolt > 0.2 ? 'thunder' : n.dust > 0.25 ? 'dust' : n.snow > 0.2 ? 'snow' : n.rain > 0.5 ? 'deluge' : n.rain > 0.04 ? 'rain' : gust > 55 ? 'gale' : n.fog > 0.3 ? 'fog' : n.temp > 30 ? 'heat' : n.temp < -6 ? 'frost' : n.cloud > 0.62 ? 'cloud' : this.g.isNight ? 'moon' : 'sun'; }
+  skyIcon(n, gust) { return n.hail > 0.6 ? 'hail' : n.bolt > 0.2 ? 'thunder' : n.dust > 0.25 ? 'dust' : n.snow > 0.2 ? 'snow' : n.rain > 0.5 ? 'deluge' : n.rain > 0.04 ? 'rain' : gust > 62 ? 'gale' : n.fog > 0.3 ? 'fog' : n.temp > 30 ? 'heat' : n.temp < -6 ? 'frost' : n.cloud > 0.62 ? 'cloud' : this.g.isNight ? 'moon' : 'sun'; }
   /** The valley from above: water, woods, rock and good soil. */
   drawMaps() {
     if (this.open === 'towns') { this.drawGlobe(); return; } for (const c of document.querySelectorAll('.vmap')) {
