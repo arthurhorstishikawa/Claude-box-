@@ -7,6 +7,7 @@ import { dam } from './dams.js';
 import { coast, seawall } from './coast.js';
 import { carve } from './tales.js';
 import { remember } from './people.js';
+import { PIPES, REACH, works } from './grid.js';
 
 export const LIGHT = 24, HOSE = 22, ROW = 80, LATE = [0.985, 0.12];
 /** Coal an engine burns in a day, idling and at full load. A load of coal goes as far as three of wood. */
@@ -24,12 +25,6 @@ export function engines(g, b, dt, eff) {
       const net = g.nets.find(n => n.src.includes(b.id)), load = net && net.have > 0 ? clamp(net.need / net.have) : 0, go = crew > 0 && !wet && stoke(g.res, burns(load) * dt); b.load = load;
       b.lack = crew && !wet && !go ? 'coal or wood' : ''; b.power = clamp(lerp(b.power || 0, go ? eff : 0, Math.min(1, dt * 9))); b.lit = go ? 0.35 + 0.65 * load : Math.max(0, (b.lit || 0) - 3 * dt); return true;
     }
-    case 'dynamo': {
-      const gust = g.weather.gust, risk = (g.ice > 0.4 ? (g.ice - 0.4) * 9 : 0) + (gust > 82 ? (gust - 82) * 0.07 : 0) + (g.weather.twister && g.weather.twistAt(c.x, c.z) > 40 ? 40 : 0);
-      if (!b.down && g.known.spark && risk > 0 && g.rng.chance(risk * dt)) { b.down = 1; g.say(g.ice > 0.4 ? 'Ice has brought down the light lines. The village is dark.' : 'The wind has brought down the light lines. The village is dark.', 'bad', c); g.emit('changed', { b }); }
-      if (b.down && gust < 58 && !(g.ice > 0.4) && !g.bell && !g.isNight) { b.down -= dt * 1.3 * Math.min(4, g.freeFolk().length); if (b.down <= 0) { b.down = 0; g.say('The light lines are up again', 'good', c); g.emit('changed', { b }); } }
-      b.on = !b.down && !wet && (b.drive || 0) > 0.35; return true;
-    }
     case 'sluice': gate(g, b); return true;
     case 'dam': return dam(g, b, dt);
     case 'harbour': case 'lighthouse': return coast(g, b, dt);
@@ -44,13 +39,14 @@ export function engines(g, b, dt, eff) {
       g.res.food -= 0.012 * g.pop * dt; if (g.known.coin) for (const p of g.people) if (p.purse > 4) { const n = Math.min(p.purse * 0.15, 4) * dt; p.purse -= n; g.res.coin += n; } return true;
     }
   }
+  if (works(g, b, dt, eff)) return true;
   return b.kind === 'station' || b.kind === 'telegraph' || b.kind === 'firehall' || b.kind === 'boathouse' || b.kind === 'dome';
 }
 /** What a tavern does for the spirit, most of all in long rain, snow and cold. */
 export const merry = list => list.reduce((m, b) => (b.kind === 'tavern' && up(b) ? Math.max(m, 0.045 * (b.open || 0)) : m), 0);
 
 /** Whether electric light reaches a place. */
-export const litAt = (g, x, z) => g.buildings.some(b => b.kind === 'dynamo' && b.on && up(b) && near(b, x, z, LIGHT));
+export const litAt = (g, x, z) => g.buildings.some(b => b.on && REACH[b.kind] && up(b) && near(b, x, z, REACH[b.kind]));
 export const darkSoon = d => d > 0.7 || d < 0.24;
 /** Whether someone can work on after dark, or start before dawn, because their workplace is lit. */
 export function lateShift(g, p) { const d = g.dayFrac; if (p.job && has(g, 'long') && (d > 0.5 ? d < 0.945 : d > 0.13)) return true; if (!p.job || (d > 0.5 ? d > LATE[0] : d < LATE[1])) return false; const b = g.bmap.get(p.job); return !!b && !['field', 'orchard', 'lumber', 'market'].includes(b.kind) && litAt(g, b.x + b.w / 2, b.z + b.d / 2); }
@@ -70,7 +66,7 @@ export function gate(g, b) {
 export function gateSpot(T, x, z) { const i = idx(x, z); let hi = T.base[i]; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) hi = Math.max(hi, Math.min(T.bed[idx(x + a, z + b)], T.base[i] + 2)); return { low: T.bed[i], land: T.base[i], top: Math.max(T.base[i] + 1, hi) }; }
 
 /** The fire hands within reach of a fire, and how hard their pump throws. Water freezes in the hoses in hard frost. */
-export function hoses(g, f) { let v = 0; f.hose = 0; for (const b of g.buildings) if (b.kind === 'firehall' && up(b) && !(b.flood > 0.1) && near(b, f.x, f.z, HOSE)) { const n = g.assigned(b); if (n) { v += 5 * Math.min(2, n); f.hose = b.id; } } return v * (g.weather.now.temp < -8 ? 0.4 : 1); }
+export function hoses(g, f) { let v = 0; f.hose = 0; for (const b of g.buildings) if (b.kind === 'firehall' && up(b) && !(b.flood > 0.1) && near(b, f.x, f.z, HOSE)) { const n = g.assigned(b); if (n) { v += 5 * Math.min(2, n); f.hose = b.id; } } else if (b.kind === 'watertower' && up(b) && b.water > 0.08 && g.weather.now.temp > PIPES && near(b, f.x, f.z, 26)) { v += 4; b.water = Math.max(0, b.water - 0.0015); } return v * (g.weather.now.temp < -8 ? 0.4 : 1); }
 
 /** Rowers put out for anyone in the water. */
 export function rowers(g, dt) {

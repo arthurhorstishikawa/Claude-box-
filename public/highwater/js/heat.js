@@ -33,7 +33,7 @@ export const hasWater = g => g.lakeful > 0.15 || g.buildings.some(b => b.prog >=
 /** Harm from heat. The very young and the old feel it first, everyone in the end, and each hot day on end makes it worse. */
 export function swelter(g, dt, hurt) {
   const T = g.weather.now.temp; g.swelt = clamp((g.swelt || 0) + (T > 29 ? 1 : -0.8) * dt, 0, 6);
-  if (T < 32) return; const relief = (hasWater(g) ? 0.35 : 1) * (g.buildings.some(b => b.kind === 'icehouse' && b.prog >= 1 && b.ice > 0.02) ? 0.5 : 1), worn = 1 + 0.25 * g.swelt;
+  if (T < 32) return; const relief = (hasWater(g) ? 0.35 : 1) * (g.buildings.some(b => b.kind === 'icehouse' && b.prog >= 1 && b.ice > 0.02) ? 0.5 : 1) * (1 - 0.5 * (g.fans || 0)), worn = 1 + 0.25 * g.swelt;
   for (const p of g.people) if (!p.dead && !p.away) { const over = feltBy(g, p, T) - (frail(p, g.t) > 1 ? 32 : 37); if (over > 0) hurt(p, over * 0.085 * relief * worn * dt); }
 }
 

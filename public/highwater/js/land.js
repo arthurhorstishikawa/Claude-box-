@@ -9,10 +9,10 @@ import { frail } from './people.js';
 export const TIRED = 0.55, RESTED = 0.95;
 const WEAR = 0.1;
 /** What a harvest takes out of the ground. */
-export const reaped = b => { b.fert = Math.max(0.4, b.fert - WEAR); };
+export const reaped = (b, muck) => { b.fert = Math.max(0.4, b.fert - WEAR * (muck ? 0.5 : 1)); };
 /** Ground mends slowly by itself in winter, and well under clover when it is rested. Says when it is ready to sow again. */
-export function mendSoil(b, dt, winter) {
-  if (b.rest) { b.fert += 0.13 * dt * smooth(1.25, 0.6, b.fert); if (b.fert >= RESTED) { sow(b); return true; } }
+export function mendSoil(b, dt, winter, muck) {
+  if (b.rest) { b.fert += (muck ? 0.19 : 0.13) * dt * smooth(1.25, 0.6, b.fert); if (b.fert >= RESTED) { sow(b); return true; } }
   else if (winter && b.fert < 0.8) b.fert += 0.012 * dt;
   return false;
 }

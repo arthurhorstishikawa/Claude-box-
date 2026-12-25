@@ -1,11 +1,11 @@
 // Things drawn beside the buildings: light lines with their lamps, rowing boats and weather balloons.
 import { idx } from './terrain.js';
-import { LIGHT } from './engines.js';
+import { REACH, groups, isNode, joinAt } from './grid.js';
 import { BUILD, LOW, WALLS } from './defs.js';
 import { mesh } from './models.js';
 import { balloonBoxes } from './balloon.js';
 import { lerp } from './util.js';
-const THREE = window.THREE, MOST = 70;
+const THREE = window.THREE, MOST = 110;
 
 const boat = () => mesh([[-0.42, 0.02, -0.9, 0.84, 0.1, 1.7, '#7a5233'], [-0.5, 0.08, -0.9, 0.1, 0.26, 1.7, '#a87d4f'], [0.4, 0.08, -0.9, 0.1, 0.26, 1.7, '#a87d4f'], [-0.42, 0.08, -0.98, 0.84, 0.26, 0.1, '#a87d4f'], [-0.3, 0.1, 0.8, 0.6, 0.28, 0.24, '#a87d4f'], [-0.42, 0.24, -0.3, 0.84, 0.06, 0.2, '#b98c5b'],
   [-0.17, 0.3, -0.36, 0.34, 0.42, 0.24, '#2f7f7c'], [-0.13, 0.72, -0.35, 0.26, 0.24, 0.24, '#c78f63'], [-0.15, 0.94, -0.37, 0.3, 0.08, 0.28, '#e3b341'], [-1.25, 0.34, -0.05, 1.0, 0.05, 0.06, '#cbb58a'], [0.25, 0.34, -0.05, 1.0, 0.05, 0.06, '#cbb58a'], [-1.42, 0.28, -0.1, 0.24, 0.05, 0.16, '#cbb58a'], [1.18, 0.28, -0.1, 0.24, 0.05, 0.16, '#cbb58a']], 5);
@@ -22,16 +22,19 @@ export class Fixtures {
   }
   /** Lamps on posts beside the buildings, each hung from the nearest one already on the line. */
   lines(g) {
-    const S = g.buildings.filter(b => b.kind === 'dynamo' && b.prog >= 1), key = S.map(b => b.id + (b.down ? 'd' : '')).join() + '|' + (S.length ? g.buildings.filter(b => b.prog >= 1).length + ':' + g.shaftV : ''); if (key === this.key) return false; this.key = key;
+    const S = g.buildings.filter(b => isNode(b) && b.prog >= 1), key = S.map(b => b.id + (b.down ? 'd' : '')).join() + '|' + (S.length ? g.buildings.filter(b => b.prog >= 1).length + ':' + g.shaftV : ''); if (key === this.key) return false; this.key = key;
     if (this.posts) { this.root.remove(this.posts); this.posts.geometry.dispose(); this.posts = null; } const P = [], W = [], L = []; this.wire.visible = S.length > 0; this.bulb.count = this.pool.count = 0; if (!S.length) return true;
     const spot = b => { let best = null, bd = 1e9; for (let z = b.z - 1; z <= b.z + b.d; z++) for (let x = b.x - 1; x <= b.x + b.w; x++) { const i = idx(x, z); if (x < 1 || z < 1 || g.occ[i] || g.road[i] || g.shaft.has(i) || g.terrain.lip[i] < 2) continue; const e = (x === b.x - 1 || x === b.x + b.w) + (z === b.z - 1 || z === b.z + b.d), d = (e < 2 ? 5 : 0) + (x < b.x ? 1 : 0) + (z < b.z ? 2 : 0); if (d < bd) { bd = d; best = [x + 0.5, g.terrain.bed[i], z + 0.5]; } } return best; };
+    const HIGH = { dynamo: 2.55, pylon: 4.4, turbine: 0.9, solar: 0.75, cell: 1.45 }, top = b => [b.x + b.w / 2, b.y + HIGH[b.kind], b.z + b.d / 2], span = (a, e, loose) => { const l = Math.hypot(a[0] - e[0], a[2] - e[2]); let was = a; for (let n = 1; n <= 7; n++) { const u = n / 7, sag = Math.sin(u * Math.PI) * Math.min(loose, l * 0.05), c = [lerp(a[0], e[0], u), lerp(a[1], e[1], u) - sag, lerp(a[2], e[2], u)]; W.push(...was, ...c); was = c; } };
+    // sources, poles and batteries first, each hung from the nearest that is already on the line; then the lamps of every building in reach
+    const D = (a, b) => Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.z + a.d / 2 - b.z - b.d / 2), lamps = new Set(), one = new Set();
+    for (const G of groups(S)) { const on = [G[0]], left = G.slice(1); while (left.length) { let bd = 1e9, k = 0, from = null; left.forEach((q, n) => { for (const o of on) { const d = D(o, q); if (d <= joinAt(o, q) && d < bd) { bd = d; k = n; from = o; } } }); if (!from) break; const q = left.splice(k, 1)[0], a = top(from), e = top(q); span(a, e, 1.4); if (from.kind === 'pylon' && q.kind === 'pylon') span([a[0], a[1] - 0.52, a[2]], [e[0], e[1] - 0.52, e[2]], 1.4); on.push(q); } }
     for (const s of S) {
-      const on = [[s.x + s.w / 2, s.y + 2.55, s.z + s.d / 2]], todo = g.buildings.filter(b => b.prog >= 1 && b !== s && b.kind !== 'dynamo' && !LOW.includes(b.kind) && !WALLS.includes(b.kind) && !['bridge', 'rod', 'hive'].includes(b.kind) && Math.hypot(b.x + b.w / 2 - on[0][0], b.z + b.d / 2 - on[0][2]) < LIGHT).map(b => spot(b)).filter(Boolean);
+      if (s.down && s.kind === 'pylon') continue; const on = [top(s)], todo = g.buildings.filter(b => b.prog >= 1 && !lamps.has(b.id) && !isNode(b) && !LOW.includes(b.kind) && !WALLS.includes(b.kind) && !['bridge', 'rod', 'hive', 'dryer'].includes(b.kind) && D(s, b) < REACH[s.kind]).map(b => { lamps.add(b.id); return spot(b); }).filter(Boolean);
       while (todo.length && L.length < MOST) {
-        let k = 0, near = 1e9, from = null; todo.forEach((q, n) => { for (const o of on) { const d = Math.hypot(o[0] - q[0], o[2] - q[2]); if (d < near) { near = d; k = n; from = o; } } }); const q = todo.splice(k, 1)[0]; if (near < 2.6) continue; // one lamp serves two neighbours
-        const top = [q[0], q[1] + 2.5, q[2]], fell = s.down && L.length % 2 === 0; P.push([q[0] - 0.07, q[1] - 0.3, q[2] - 0.07, 0.14, fell ? 1.3 : 2.95, 0.14, '#5d4029'], ...(fell ? [[q[0] - 0.05, q[1] + 0.02, q[2], 0.12, 0.12, 1.7, '#5d4029']] : [[q[0] - 0.34, q[1] + 2.46, q[2] - 0.05, 0.68, 0.08, 0.1, '#6e4b31'], [q[0] + 0.16, q[1] + 2.12, q[2] - 0.14, 0.28, 0.06, 0.28, '#4a5056']]));
-        const end = fell ? [q[0], q[1] + 0.1, q[2] + 1.6] : top; let was = from; for (let n = 1; n <= 5; n++) { const u = n / 5, sag = Math.sin(u * Math.PI) * Math.min(0.9, near * 0.05), c = [lerp(from[0], end[0], u), lerp(from[1], end[1], u) - sag, lerp(from[2], end[2], u)]; W.push(...was, ...c); was = c; }
-        on.push(top); if (!fell) L.push([q[0] + 0.3, q[1] + 1.95, q[2], q[1]]); else L.push(null);
+        let k = 0, near = 1e9, from = null; todo.forEach((q, n) => { for (const o of on) { const d = Math.hypot(o[0] - q[0], o[2] - q[2]); if (d < near) { near = d; k = n; from = o; } } }); const q = todo.splice(k, 1)[0], at = Math.round(q[0]) + ',' + Math.round(q[2]); if (near < 2.6 || one.has(at)) continue; one.add(at); // one lamp serves two neighbours
+        const head = [q[0], q[1] + 2.5, q[2]], fell = s.down && L.length % 2 === 0; P.push([q[0] - 0.07, q[1] - 0.3, q[2] - 0.07, 0.14, fell ? 1.3 : 2.95, 0.14, '#5d4029'], ...(fell ? [[q[0] - 0.05, q[1] + 0.02, q[2], 0.12, 0.12, 1.7, '#5d4029']] : [[q[0] - 0.34, q[1] + 2.46, q[2] - 0.05, 0.68, 0.08, 0.1, '#6e4b31'], [q[0] + 0.16, q[1] + 2.12, q[2] - 0.14, 0.28, 0.06, 0.28, '#4a5056']]));
+        span(from, fell ? [q[0], q[1] + 0.1, q[2] + 1.6] : head, 0.9); on.push(head); L.push(fell ? null : [q[0] + 0.3, q[1] + 1.95, q[2], q[1]]);
       }
     }
     if (P.length) { const m = this.posts = new THREE.Mesh(mesh(P, 11), this.mat); m.castShadow = true; this.root.add(m); }
@@ -41,7 +44,7 @@ export class Fixtures {
   launch(b, g) { if (this.up.length > 2) return; const m = new THREE.Mesh(this.gBall ||= flying(), this.mat); m.position.set(b.x + b.w / 2, b.y + 1.2, b.z + b.d / 2); this.root.add(m); this.up.push({ m, t: 0 }); }
   /** `night` runs from 0 to 1, `dt` is game seconds. */
   update(g, night, dt) {
-    const fresh = this.lines(g); const on = g.buildings.some(b => b.kind === 'dynamo' && b.on) ? night : 0; this.glow += (on - this.glow) * 0.08; if (this.bulb.count) { this.bulb.material.color.setRGB(lerp(0.5, 1.5, this.glow), lerp(0.5, 1.25, this.glow), lerp(0.48, 0.75, this.glow)); this.pool.visible = this.glow > 0.02; this.pool.material.opacity = this.glow * 0.6; }
+    const fresh = this.lines(g); const on = g.buildings.some(b => b.on && isNode(b)) ? night : 0; this.glow += (on - this.glow) * 0.08; if (this.bulb.count) { this.bulb.material.color.setRGB(lerp(0.5, 1.5, this.glow), lerp(0.5, 1.25, this.glow), lerp(0.48, 0.75, this.glow)); this.pool.visible = this.glow > 0.02; this.pool.material.opacity = this.glow * 0.6; }
     const L = g.boats || []; while (this.boats.length < L.length) { const m = new THREE.Mesh(this.gBoat ||= boat(), this.mat), q = new THREE.Mesh(this.gRide ||= passenger(), this.mat); m.castShadow = true; m.add(q); this.root.add(m); this.boats.push(m); }
     this.boats.forEach((m, k) => { const o = L[k]; m.visible = !!o; if (!o) return; const i = idx(o.x | 0, o.z | 0), h = g.water.h[i]; m.position.set(o.x, g.terrain.bed[i] + Math.max(0, h) + Math.sin(g.real * 3 + k) * 0.05, o.z); m.rotation.set(Math.sin(g.real * 2.1) * 0.05, o.a, Math.sin(g.real * 2.7) * 0.06); m.children[0].visible = !o.out && !!o.p; });
     const now = g.weather.now; for (const o of [...this.up]) { o.t += dt; const v = Math.min(1, o.t / 6) * now.wind * 0.12; o.m.position.x += Math.cos(now.dir) * v * dt; o.m.position.z += Math.sin(now.dir) * v * dt; o.m.position.y += Math.min(2.4, 0.5 + o.t * 0.3) * dt; o.m.rotation.y += dt * 0.2; o.m.scale.setScalar(1 + o.t * 0.012); if (o.t > 34) { this.root.remove(o.m); this.up.splice(this.up.indexOf(o), 1); } }

@@ -88,7 +88,7 @@ describe('Highwater: stories and festivals', () => {
 
 describe('Highwater: the river outside the valley', () => {
   it('depth and flow agree, and a flood travels down it, flattening as it goes', () => {
-    for (const q of [3, 12, 40, 80]) expect(flowAt(depthFor(q))).toBeCloseTo(q, 1); const g: any = { water: { volOut: 0 }, weather: { discharge: 8 }, t: 0 }; below(g); const s = WATER_RATE * 0.1; let near = 0, far = 0, tn = 0, tf = 0;
+    for (const q of [3, 12, 40, 80]) expect(flowAt(depthFor(q))).toBeCloseTo(q, 1); const g: any = { water: { volOut: 0 }, weather: { discharge: 8 }, t: 0 }; below(g); const s = RATE * 0.1 / DAY; let near = 0, far = 0, tn = 0, tf = 0;
     for (let k = 0; k < 4000; k++) { g.water.volOut += (k < 200 ? 70 : 8) * s; g.t += s / RATE; below(g); const a = height(g, 1, 2), b = height(g, 1, BOXES - 2); if (a > near) { near = a; tn = k; } if (b > far) { far = b; tf = k; } } expect(near).toBeGreaterThan(0.3); expect(far).toBeLessThan(near); expect(tf).toBeGreaterThan(tn + 40); expect(height(g, 1, 40)).toBeCloseTo(depthFor(8) - 1.6, 1);
   });
   it('neither makes nor loses water', () => {

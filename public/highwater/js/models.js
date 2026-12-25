@@ -3,6 +3,7 @@ import { hash2, lerp } from './util.js';
 import { BUILD, DEEP } from './defs.js';
 import { STALLS } from './market.js';
 import { balloonBoxes } from './balloon.js';
+import { shape } from './works.js';
 const THREE = window.THREE;
 
 const col = new THREE.Color();
@@ -683,6 +684,7 @@ function boxes(b) {
       break;
     }
   }
+  if (!B.length) { const S = shape(b, w0, d0, hp); if (S) return S; }
   return row ? party(B, w0 / 2) : B;
 }
 

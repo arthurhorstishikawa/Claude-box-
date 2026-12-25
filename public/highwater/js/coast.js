@@ -63,8 +63,9 @@ export function fleet(g, dt) {
     const crew = g.people.filter(p => f.who.includes(p.id) && !p.dead), b = g.byId(f.b), now = g.weather.now; if (!crew.length) { g.fleet.splice(g.fleet.indexOf(f), 1); if (b) b.atsea = false; continue; }
     const rough = Math.max(0, g.weather.gust - 50) / 34 + Math.max(0, now.fog - 0.3) * 0.7 + (now.hail > 0.8 ? 0.5 : 0) + now.bolt * 0.4 + (g.weather.twister ? 1.5 : 0), lamp = beacon(g), blind = g.dayFrac > 0.82 || g.dayFrac < 0.2 || now.fog > 0.3 || now.rain > 0.5;
     if (!f.run) f.haul += crew.reduce((s, p) => s + worth(p, 'harbour', g.t), 0) * 9.5 / OUT * dt * g.tools * (0.7 + 0.3 * smooth(-6, 8, now.temp)) * (1 - 0.5 * clamp(rough));
+    if (!f.run && !f.called && g.siren && rough <= 0.12) { const w = g.weather.warnings(g.t, g.skill).find(u => !u.on && u.eta < f.back - g.t + 0.03 && DREAD.includes(u.as) && u.chance > 0.5); if (w) { f.called = true; const n = Math.max(0.05, Math.min(g.t - f.out, f.back - g.t)); f.back = g.t + n; g.stats.called = (g.stats.called || 0) + 1; g.say(`Radio: ${SYS[w.as].name.toLowerCase()} is coming. The boats are heading home`, 'good', b && g.center(b)); } }
     if (rough > 0.12 && !f.run) { f.run = g.t; f.back = g.t + Math.max(0.1, (Math.min(g.t - f.out, OUT - (g.t - f.out)) + 0.04) * (blind && !lamp ? 1.5 : 1)); g.say(lamp ? 'The boats are caught out, and running for the light' : 'The boats are caught out by the weather!', 'bad', b && g.center(b)); }
-    if (rough > 0.12 && g.rng.chance(rough * dt * (lamp ? (blind ? 0.9 : 1.1) : blind ? 5 : 2.4) * crew.length / 2)) { wreck(g, f, crew, b, lamp); continue; }
+    if (rough > 0.12 && g.rng.chance(rough * dt * (g.siren ? 0.6 : 1) * (lamp ? (blind ? 0.9 : 1.1) : blind ? 5 : 2.4) * crew.length / 2)) { wreck(g, f, crew, b, lamp); continue; }
     if (g.t >= f.back) home(g, f, crew, b);
   }
 }

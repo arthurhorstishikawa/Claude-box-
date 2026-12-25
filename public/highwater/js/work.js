@@ -29,6 +29,7 @@ export function weigh(b, n, s) {
     case 'harbour': v = (2.5 - 0.45 * n + 4 * H) * (1 - 0.8 * glut); break;
     case 'dam': v = b.gap ? 0 : 2.6; break;
     case 'lighthouse': v = 1.9; break;
+    case 'radio': v = (b.volt || 0) > 0.6 ? 1.8 : 0.1; break;
     case 'station': case 'telegraph': v = b.dull ? 0.1 : 1.9; break;
     case 'glass': v = (2.2 + 3 * H) * (1 - 0.8 * glut); break;
     case 'lumber': v = (1.8 * more + 5 * s.woodless) * (1 - 0.95 * s.full('wood')); break;

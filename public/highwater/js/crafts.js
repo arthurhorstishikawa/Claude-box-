@@ -4,6 +4,7 @@ import { KIND, N, idx, inside } from './terrain.js';
 import { clamp, lerp, smooth } from './util.js';
 import { grown } from './people.js';
 import { engines, merry } from './engines.js';
+import { chilled } from './grid.js';
 
 const up = b => b.prog >= 1;
 /** How well a river wheel turns: not in low water, hard frost or flood. */
@@ -18,7 +19,7 @@ export const bees = (list, b) => (list.some(h => h.kind === 'hive' && up(h) && !
 /** Ice gathers in hard frost and drips away the rest of the year. */
 export const freeze = (ice, temp, dt, flooded) => clamp((ice || 0) + (0.42 * smooth(-0.5, -7, temp) - 0.0026 * Math.max(0, temp - 3) - (flooded ? 4 : 0)) * dt);
 /** How fast food spoils in this heat; ice in store takes the edge off summer. */
-export const spoil = (temp, list) => (list.some(b => b.kind === 'icehouse' && up(b) && b.ice > 0.02) ? (temp > 26 ? 0.8 : temp < 2 ? 0.3 : 0.6) : temp > 26 ? 2 : temp < 2 ? 0.3 : 1);
+export const spoil = (temp, list) => (chilled(list) ? Math.min(0.25, temp < 2 ? 0.3 : 1) : list.some(b => b.kind === 'icehouse' && up(b) && b.ice > 0.02) ? (temp > 26 ? 0.8 : temp < 2 ? 0.3 : 0.6) : temp > 26 ? 2 : temp < 2 ? 0.3 : 1);
 export const bathed = list => list.some(b => b.kind === 'bath' && up(b) && b.lit > 0.3);
 /** What gathering places do for the spirit. A hot bath is worth most in the cold. */
 export const cheer = (list, temp) => (bathed(list) ? 0.04 + 0.05 * smooth(8, -2, temp) : 0) + (list.some(b => b.kind === 'hall' && up(b)) ? 0.07 : 0) + merry(list);
