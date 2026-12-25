@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 // The game is plain JavaScript served straight from public/, so it carries no type declarations.
 // @ts-expect-error untyped module
-import { Game } from '../public/highwater/js/village.js';
+import { DAY, Game } from '../public/highwater/js/village.js';
 // @ts-expect-error untyped module
-import { ready, short, survey } from '../public/highwater/js/level.js';
+import { HEAP, delve, plenty, ready, short, survey } from '../public/highwater/js/level.js';
 // @ts-expect-error untyped module
 import { KIND } from '../public/highwater/js/terrain.js';
 
@@ -38,4 +38,17 @@ describe('Highwater: levelling ground', () => {
     const g = fresh(), W = g.water, h = g.terrain.home; W.h.fill(0); const c = h.z * N + h.x - 12; for (let z = -4; z <= 4; z++) for (let x = -4; x <= 4; x++) { const i = c + z * N + x; g.terrain.base[i] = g.terrain.bed[i] = 9; } for (let z = -2; z <= 2; z++) for (let x = -2; x <= 0; x++) W.h[c + z * N + x] = 0.3; const sum = () => W.h.reduce((s: number, v: number) => s + v, 0), before = sum();
     g.earth = 0; g.levelOff([(c % N) + 1, h.z - 1, (c % N) + 2, h.z + 1], 7.5); toil(g); expect(sum()).toBeCloseTo(before, 3); W.touch(); expect(g.terrain.bed[c + 1]).toBe(7.5);
   });
+});
+
+describe('Highwater: the earth pit', () => {
+  const pit = () => { const g = fresh(), h = g.terrain.home; for (const k in g.res) g.res[k] = 90; while (g.pop < 14) g.addPerson(g.hearth.x + 1, g.hearth.z + 4); let b: any; for (let q = 5; q < 30 && !b; q++) for (let a = 0; a < 40 && !b; a++) { const x = h.x + Math.cos(a / 6.4) * q, z = h.z + Math.sin(a / 6.4) * q; if (g.canPlace('earthpit', x, z).ok) b = g.place('earthpit', x, z); } b.prog = 1; b.top = true; g.assignJobs(); return { g, b }; };
+  const days = (g: any, n: number) => { for (let k = 0; k < n * DAY * 10; k++) { g.res.food = 90; g.update(0.1); } };
+  it('fills the store of earth by itself, in whole loads, and stops when the heap is high', () => {
+    const { g, b } = pit(), was = g.earth; days(g, 1.5); expect(g.assigned(b)).toBeGreaterThan(0); expect(g.earth).toBeGreaterThan(was + 10); expect(Number.isInteger(g.earth)).toBe(true); g.earth = HEAP; days(g, 0.6); expect(g.earth).toBe(HEAP); expect(b.full).toBe(true);
+    const back = Game.load(JSON.parse(JSON.stringify(g.save()))); expect(back.earth).toBe(g.earth); expect(back.byId(b.id).kind).toBe('earthpit');
+  });
+  it('keeps on for as long as levelling lacks earth, and loses nothing between loads', () => {
+    expect(plenty(HEAP, 1)).toBe(true); expect(plenty(HEAP, 1, 20)).toBe(false); expect(plenty(HEAP, 2)).toBe(false); const b: any = {}; let n = 0; for (let k = 0; k < 1000; k++) n += delve(b, 0.137); expect(n + b.dug).toBeCloseTo(137, 6);
+  });
+  it('wants soil, not bare rock', () => { const g = fresh(), T = g.terrain, h = T.home; let ok: any; for (let q = 5; q < 30 && !ok; q++) for (let a = 0; a < 40 && !ok; a++) { const f = g.canPlace('earthpit', h.x + Math.cos(a / 6.4) * q, h.z + Math.sin(a / 6.4) * q); if (f.ok) ok = f; } for (let z = 0; z < 3; z++) for (let x = 0; x < 3; x++) T.kind[(ok.z + z) * N + ok.x + x] = KIND.ROCK; expect(g.canPlace('earthpit', ok.x + 1.5, ok.z + 1.5).why).toContain('rock'); });
 });

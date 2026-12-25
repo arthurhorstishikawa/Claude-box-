@@ -17,6 +17,7 @@ import { COAL, burns, stoke } from './engines.js';
 import { toil } from './heat.js';
 import { drive, threshed } from './power.js';
 import { allot, cutEarly, ration, standing } from './work.js';
+import { SPADE, delve, plenty } from './level.js';
 import { bathed, beeing, bees, breadOf, cheer, freeze, lessons, orchard, orchardLook, spoil, wheelRun } from './crafts.js';
 import { REBUILD, refill } from './dams.js';
 import { HASTE, LOAD, depart, fire, freight, mirror, railTo, tendLines, wireNews } from './rails.js';
@@ -246,7 +247,7 @@ export class Realm {
       if (D.house) { const m = rooms(b, 'house'); beds += m; warm += m * b.wall * warmOf(b); }
       if (b.kind === 'field') this.crop(b, d, now, W, C, q, n, wet, dt, gain, r); else if (b.kind === 'fold') this.flock(T, b, d, now, W, C, q, n * DUTY * 1.6, dt, gain);
       else if (b.kind === 'lumber') { const cut = k * 17 * bad; b.cut = (b.cut || 0) + cut; if (d.trees.length > 90) gain('wood', cut * (1 + Math.min(0.6, saw))); if (b.cut > 8) { b.cut -= 8; if (d.trees.length > 90 && r.chance(0.7)) { const i = r.int(0, d.trees.length / 3 - 1) * 3; if (b.replant === false) d.trees.splice(i, 3); else d.trees[i + 2] = 30; } } }
-      else if (b.kind === 'quarry') gain('stone', k * 8 * bad * (1 + 0.5 * (b.drive || 0))); else if (b.kind === 'weaver') gain('cloth', k * 2.6 * (1 + 0.8 * (b.drive || 0))); else if (b.kind === 'claypit') { if (now.temp > -2) gain('clay', k * 10 * bad); }
+      else if (b.kind === 'quarry') gain('stone', k * 8 * bad * (1 + 0.5 * (b.drive || 0))); else if (b.kind === 'weaver') gain('cloth', k * 2.6 * (1 + 0.8 * (b.drive || 0))); else if (b.kind === 'earthpit') { b.full = plenty(d.earth || 0, 1); if (now.temp > -4 && !b.full) d.earth = (d.earth || 0) + delve(b, k * SPADE * bad); } else if (b.kind === 'claypit') { if (now.temp > -2) gain('clay', k * 10 * bad); }
       else if (b.kind === 'fisher') gain('food', k * 4.6 * bad * (1 - 0.8 * clamp((q - 16) / 22)) * (now.temp < -3 ? 0.45 : 1) * catchIn(taint(b, d.buildings, o => at.get(o.id) || 0, q))); else if (b.kind === 'glass') gain('food', Math.min(1, n) * eff * b.roof * (1 - 0.6 * now.cloud) * tools * 7.5 * dt * DUTY);
       else if (b.kind === 'sky') this.game.lore += k * 0.75; else if (b.kind === 'mill') { b.power = gust > 52 ? 0 : Math.min(1, n) * smooth(5, 24, now.wind) * eff; bread += breadOf([b]); } else if (b.kind === 'healer') heal = n; else if (b.kind === 'sawmill') saw += Math.min(1, n) * eff * Math.max(b.race === 0 ? 0 : wheelRun(q, now.temp, false), b.drive || 0) * 0.6;
       else if (this.crafts(b, d, now, W, C, q, n, dt, k, eff, gain)) bread += breadOf([b]);
@@ -352,7 +353,7 @@ export class Realm {
   }
   jobs(d) {
     const W = this.towns.find(T => T.snap === d)?.W, now = W?.now?.temp ?? 12; d.mild = lerp(d.mild ?? now, now, 0.3);
-    const S = standing({ days: d.res.food / Math.max(0.1, appetite(d.people, d.t) * 0.78), season: W ? W.season(d.t) : 0, mild: d.mild, res: d.res, cap: 90 + this.sum(d, 'cap'), pop: d.people.length, hurt: d.people.filter(p => p.hp < 0.7 || p.sick > 0).length, raid: false, building: d.buildings.some(b => b.prog < 1 || b.hp < 0.9) });
+    const S = standing({ earth: d.earth || 0, days: d.res.food / Math.max(0.1, appetite(d.people, d.t) * 0.78), season: W ? W.season(d.t) : 0, mild: d.mild, res: d.res, cap: 90 + this.sum(d, 'cap'), pop: d.people.length, hurt: d.people.filter(p => p.hp < 0.7 || p.sick > 0).length, raid: false, building: d.buildings.some(b => b.prog < 1 || b.hp < 0.9) });
     allot(d.people, d.buildings, S, d.t, { drop: p => { p.job = 0; p.set = false; }, take: (p, b) => { p.job = b.id; } });
   }
   lose(T, d, r, how) {

@@ -59,6 +59,7 @@ export const BUILD = {
   healer:   { name: 'Healer', w: 3, d: 3, cost: { wood: 30, stone: 12, cloth: 6 }, work: 1.2, slots: 1, resist: 88, hail: 5, era: 1, desc: 'Mends the hurt twice as fast and lifts spirits.' },
   granary:  { name: 'Granary', w: 3, d: 3, cost: { wood: 38, stone: 8 }, work: 1.2, cap: 60, resist: 92, hail: 5, raised: true, keeps: 160, desc: 'Raised on staddle stones. Keeps 160 food dry in a flood and slow to spoil.' },
   sawmill:  { name: 'Sawmill', w: 3, d: 3, cost: { wood: 40, stone: 20 }, work: 1.6, slots: 1, resist: 90, hail: 5, near: 'water', reach: 2, desc: 'The river turns the saw: up to 60% more wood from every tree. Stops in low water, hard frost and flood.' },
+  earthpit: { name: 'Earth pit', w: 3, d: 3, cost: { wood: 10 }, work: 0.5, slots: 2, resist: 400, hail: 99, near: 'soil', desc: 'Two diggers keep a heap of earth ready for levees and levelling, so you need not dig ditches for it. Hard frost and standing water stop them.' },
   claypit:  { name: 'Clay pit', w: 3, d: 3, cost: { wood: 12 }, work: 0.6, slots: 2, resist: 400, hail: 99, near: 'low', desc: 'Digs clay from the floodplain. Frozen or flooded ground cannot be dug, but each flood leaves more behind.' },
   kiln:     { name: 'Kiln', w: 2, d: 2, cost: { stone: 30, wood: 8 }, work: 1.2, slots: 1, resist: 170, hail: 12, fire: 0, hot: true, desc: 'Fires clay and wood into brick. Rain slows it, and in a dry wind its sparks travel.' },
   mine:     { name: 'Mine', w: 3, d: 3, cost: { wood: 46, stone: 10 }, work: 2, slots: 2, resist: 150, hail: 20, near: 'rock', refuge: 12, era: 1, desc: 'Brings up ore whatever the sky does, and shelters 12. Long rain seeps in and drowns the shaft.' },
@@ -95,7 +96,7 @@ export const BUILD = {
 export const GROUPS = {
   Homes: ['tent', 'hut', 'turf', 'cob', 'pile', 'raft', 'round', 'longhouse', 'brickhouse', 'dome', 'town', 'court'],
   Food: ['field', 'orchard', 'fold', 'fisher', 'harbour', 'hive', 'store', 'granary', 'mill', 'watermill', 'glass', 'dryer', 'coldstore', 'warehouse'],
-  Work: ['lumber', 'sawmill', 'quarry', 'weaver', 'claypit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'thresher', 'engine', 'dam'],
+  Work: ['lumber', 'sawmill', 'quarry', 'weaver', 'earthpit', 'claypit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'thresher', 'engine', 'dam'],
   Power: ['dynamo', 'pylon', 'hydro', 'plant', 'cell'],
   Weather: ['sky', 'balloon', 'telegraph', 'radio', 'sluice', 'seawall', 'lighthouse', 'firehall', 'boathouse', 'well', 'cistern', 'watertower', 'cellar', 'windpump', 'icehouse', 'rod'],
   Folk: ['market', 'mint', 'healer', 'bath', 'tavern', 'hall', 'school', 'memorial', 'bridge', 'station'],
@@ -113,14 +114,14 @@ export const RECIPE = {
 export const WALLS = ['wall', 'rampart'];
 /** Buildings a river wheel turns. */
 export const WHEELS = ['sawmill', 'watermill', 'hydro'];
-export const LOW = ['sluice', 'field', 'orchard', 'fold', 'well', 'cistern', 'cellar', 'claypit', 'icehouse', 'dam', 'seawall', 'memorial'];
+export const LOW = ['sluice', 'field', 'orchard', 'fold', 'well', 'cistern', 'cellar', 'claypit', 'earthpit', 'icehouse', 'dam', 'seawall', 'memorial'];
 /** Whether a building has shutters to bar. */
 export const shutters = k => !LOW.includes(k) && !WALLS.includes(k) && !['tent', 'bridge', 'hearth', 'market', 'hive', 'rod', 'dryer', 'pylon', 'plant', 'radio', 'watertower', 'windpump', 'ballista', 'tower'].includes(k);
 
 // Homes and workshops can be built upward for ever; each floor adds as much again.
-export const TALL = ['hut', 'cob', 'pile', 'warehouse', 'school', 'round', 'longhouse', 'brickhouse', 'town', 'court', 'store', 'granary', 'weaver', 'fisher', 'lumber', 'quarry', 'claypit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'guard', 'tower', 'armoury', 'mint'];
+export const TALL = ['hut', 'cob', 'pile', 'warehouse', 'school', 'round', 'longhouse', 'brickhouse', 'town', 'court', 'store', 'granary', 'weaver', 'fisher', 'lumber', 'quarry', 'claypit', 'earthpit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'guard', 'tower', 'armoury', 'mint'];
 /** Worked downward or outward, so a floor more changes nothing about the wind. */
-export const DEEP = ['quarry', 'claypit', 'mine', 'colliery', 'kiln', 'furnace'];
+export const DEEP = ['quarry', 'claypit', 'earthpit', 'mine', 'colliery', 'kiln', 'furnace'];
 export const rooms = (b, k) => (BUILD[b.kind][k] || 0) * (1 + (b.lv || 0));
 export const crew = b => (BUILD[b.kind].slots || 0) + (b.lv || 0);
 /** Walls shared with the buildings next door. */

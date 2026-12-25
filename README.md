@@ -195,6 +195,8 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.
 - **The river beyond** (`reaches.js`): outside the valley the river runs through one line of boxes on each side, not a grid.
   Floods can be seen coming down from the hills, and whatever leaves the valley travels on to the villages below.
+- **Earth pits** (`level.js`): diggers fill the same store of earth that ditches do, up to a heap of 150 for each pit and whatever levelling
+  still lacks. Hard frost and standing water stop them.
 - **Electricity** (`grid.js`, lines in `fixtures.js`, shapes in `works.js`): power houses, river turbines and coal-fired stations feed lines that join
   themselves up wherever they reach, and batteries carry the surplus into the dark. The turbines follow the real river, and the stations need it for cooling. In a shortage
   the water pumps are served first and the lamps last. It runs the water tower, the cold store, the radio and fans in a heat wave. Radio is as modern as the game gets.

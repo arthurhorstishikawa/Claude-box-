@@ -5,7 +5,7 @@ import { warmOf, BUILD } from './defs.js';
 import { frail } from './people.js';
 import { canopy } from './forest.js';
 
-const OPEN_AIR = ['field', 'orchard', 'fold', 'fisher', 'quarry', 'claypit', 'lumber'], AT_FIRES = ['kiln', 'furnace', 'smithy'];
+const OPEN_AIR = ['field', 'orchard', 'fold', 'fisher', 'quarry', 'claypit', 'earthpit', 'lumber'], AT_FIRES = ['kiln', 'furnace', 'smithy'];
 const COOLER = 6; // degrees a full tree crown takes off how hot it feels
 
 /** How deep the shade is on a spot, 0 to 1, from the trees that stand over it. */

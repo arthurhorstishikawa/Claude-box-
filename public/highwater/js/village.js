@@ -17,7 +17,7 @@ import { COAL, darkSoon, gate, gateSpot, hoses, lateShift, litAt, rowers, setGat
 import { EASE, FAIR, FIRST_COINS, fair, inherit, standAt } from './market.js';
 import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, shutters, unlearned, PARTS, retire } from './defs.js';
 import { joins, rowOf, tieRows } from './rows.js';
-import { layer, order, ready, short } from './level.js';
+import { SPADE, delve, layer, order, plenty, ready, short } from './level.js';
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
 import { clear, damFault, damSpan, damStone, deckAt, shape, sluiceway, stored } from './dams.js';
 import { fleet, salt, sea, seaside, skipper, wallUp } from './coast.js';
@@ -223,6 +223,7 @@ export class Game {
       const dry = WHEELS.includes(kind) ? !this.race(f, this.riverSide(f, 0)) : !this.nearKind(f, KIND.BED, def.reach || 5); if (dry && !(kind === 'sawmill' && this.known.gears)) { r.why = WHEELS.includes(kind) ? 'Place it right at the bank, so its wheel hangs in the stream' : 'Needs the river close by'; return r; }
     }
     if (def.near === 'low' && T.bed[idx(f.x, f.z)] - T.plain(f.z) > 1.3) { r.why = kind === 'seawall' ? 'The sea never comes up this high' : 'Clay lies in the low ground by the river'; return r; }
+    if (def.near === 'soil') { let n = 0; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) if (T.kind[idx(x, z)] === KIND.ROCK) n++; if (n > 2) { r.why = 'Bare rock here. Diggers need soil'; return r; } }
     if (def.near === 'rock' && !this.nearKind(f, KIND.ROCK, 3)) { r.why = 'Needs bare rock beside it'; return r; }
     r.ok = true; r.y = hi; return r;
   }
@@ -356,7 +357,7 @@ export class Game {
     const tired = this.tiredFields(); if (tired.length) add(tired.length > 1 ? `${tired.length} fields are worn out. Rest some` : 'A field is worn out. Rest it', false, tired[0]);
     for (const b of this.buildings) if (b.kind === 'fold' && b.how === 'hunger' && b.herd) add(`The ${BEASTS[b.beast].many} are starving`, true, b);
     if (this.soak > 0.42) { const b = this.buildings.filter(q => q.prog >= 1 && q.kind !== 'bridge' && q.kind !== 'field').map(q => [slideRisk(this, q), q]).sort((a, c) => c[0] - a[0])[0]; if (b && b[0] > 0.45) add(`The wet hill above the ${name(b[1])} may slip`, true, b[1]); }
-    if (this.works.some(w => w.mode === 'level') && this.works.every(w => !ready(this, w))) add(`Levelling waits for ${this.earthShort} more earth. Dig a ditch, or level higher ground`);
+    if (this.works.some(w => w.mode === 'level') && this.works.every(w => !ready(this, w))) add(`Levelling waits for ${this.earthShort} more earth. Build an earth pit, or dig a ditch`);
     const S = this.standing(), empty = this.buildings.filter(b => b.prog >= 1 && BUILD[b.kind].slots && b.want > 0 && !this.assigned(b) && weigh(b, 0, S) >= IDLE); if (empty.length) add(empty.length > 1 ? `Too few hands: ${empty.length} workplaces stand empty` : `Nobody works the ${name(empty[0])}`, false, empty[0]);
     const ropes = this.unroped().length; if (ropes && this.res.wood >= 8 && this.res.stone >= 2 && (this.season === 1 || W.warnings(this.t, this.skill).some(u => ['gale', 'squall', 'blizzard'].includes(u.as)))) add(`${ropes} roofs are not roped`, false, null, 'ropes');
     const full = RES.filter(k => this.res[k] >= this.capacity - 1); if (full.length) add(`Stores are full of ${full.join(' and ')}`, false, null, 'store');
@@ -517,7 +518,7 @@ export class Game {
 
   /** What the village is short of, for sharing out the work. */
   standing() {
-    return standing({ days: this.foodDays, season: this.season, mild: this.mild ?? this.weather.now.temp, res: this.res, cap: this.capacity, pop: this.pop, hurt: this.people.reduce((n, p) => n + (p.hp < 0.7 || p.sick > 0 ? 1 : 0), 0), raid: !!this.raid, building: this.works.some(w => !w.by) || this.buildings.some(b => b.prog < 1 || b.hp < 0.9) });
+    return standing({ earth: this.earth, lacks: this.earthShort, days: this.foodDays, season: this.season, mild: this.mild ?? this.weather.now.temp, res: this.res, cap: this.capacity, pop: this.pop, hurt: this.people.reduce((n, p) => n + (p.hp < 0.7 || p.sick > 0 ? 1 : 0), 0), raid: !!this.raid, building: this.works.some(w => !w.by) || this.buildings.some(b => b.prog < 1 || b.hp < 0.9) });
   }
   whyEmpty(b) { return whyEmpty(b, this.assigned(b), this.standing()); }
   /** Food that has to be in store to see out the cold. */
@@ -717,7 +718,7 @@ export class Game {
     if (wants && (wants.fire || (!hungry && p.id % 2))) { const e = errand(this, p); if (e) return e; } // half of the free hands see to the saved trees first, all of them in a fire
     if (p.job) {
       const b = this.bmap.get(p.job) || this.byId(p.job);
-      if (b && this.res.food < this.pop * 0.7 && !b.top && ['quarry', 'weaver', 'market', 'school', 'lumber', 'sawmill', 'claypit', 'kiln', 'mine', 'furnace', 'smithy', 'guard', 'tower', 'ballista', 'armoury'].includes(b.kind) && !(b.kind === 'lumber' && this.res.wood < 15)) { /* nobody cuts stone on an empty stomach */ }
+      if (b && this.res.food < this.pop * 0.7 && !b.top && ['quarry', 'weaver', 'market', 'school', 'lumber', 'sawmill', 'claypit', 'earthpit', 'kiln', 'mine', 'furnace', 'smithy', 'guard', 'tower', 'ballista', 'armoury'].includes(b.kind) && !(b.kind === 'lumber' && this.res.wood < 15)) { /* nobody cuts stone on an empty stomach */ }
       else if (b) {
         if (b.kind === 'lumber') {
           if (!p.spot || !p.spot.alive) p.spot = this.nearestTree(b);
@@ -1238,6 +1239,10 @@ export class Game {
       }
       return true;
     }
+    if (b.kind === 'earthpit') {
+      const wet = this.water.h[i] > 0.12; b.stuck = wet ? 'flood' : now.temp < -4 ? 'frost' : ''; b.full = plenty(this.earth, this.buildings.reduce((s, q) => s + (q.kind === 'earthpit' && q.prog >= 1 ? 1 : 0), 0), this.earthShort);
+      if (!b.stuck && !b.full && k > 0) { const e = delve(b, k * SPADE * bad * eff); this.earth += e; if (e) this.stats.delved = (this.stats.delved || 0) + e; } b.pile = Math.min(4, Math.ceil(this.earth / 40)); return true;
+    }
     if (b.kind === 'claypit') {
       const wet = this.water.h[i] > 0.12; b.mud = clamp((b.mud || 0) + (wet ? 1.6 : -0.12) * dt); b.stuck = wet ? 'flood' : now.temp < -2 ? 'frost' : '';
       if (!b.stuck) out('clay', k * 10 * bad * (1 + 0.6 * b.mud)); return true;
@@ -1408,7 +1413,7 @@ export class Game {
       { text: 'Sow a field near the river', hint: 'Dark soil grows more, but it floods first.', done: () => g.count('field') > 0 },
       { text: 'Send out woodcutters', hint: 'Everything is made of wood. Build beside the trees.', done: () => g.count('lumber') > 0 },
       { text: 'Ring the bell when the storm breaks', hint: 'Folk caught in hail and lightning get hurt. Ring it again when it passes.', done: () => g.stats.rang },
-      { text: 'Raise a levee, 8 paces long', hint: 'Open Ground and drag along the river. Ditches give you earth.', done: () => g.stats.levee >= 8 },
+      { text: 'Raise a levee, 8 paces long', hint: 'Open Ground and drag along the river. An earth pit or a ditch gives you earth.', done: () => g.stats.levee >= 8 },
       { text: 'Build a sky watch', hint: 'It turns guesses into forecasts.', done: () => g.count('sky') > 0 },
       { text: 'Give 14 people a home', hint: 'Huts beat tents when the wind gets up.', done: () => g.pop >= 14 && g.housing >= 14 },
       { text: 'Learn two pieces of lore', hint: 'Every storm you live through teaches something.', done: () => Object.keys(g.known).length >= 2 },
