@@ -44,6 +44,7 @@ describe('Highwater: what a home costs', () => {
   });
   it('pricing it all gives each home the price it is worth, and it shows on the ground and survives a save', () => {
     const { g } = town(5); priceAll(g); for (const b of homes(g)) expect(tierOf(g, b)).toBe(right(worthOf(g, b).v)); priceAt(g, 40, 60, 2); expect(marks(g, true, null, true).length).toBeGreaterThan(10); expect(marks(g, false, null, false).length).toBe(0);
+    const kinds = new Set(marks(g, true, null, true).map((q: any) => q[1])); priceAt(g, 90, 60, 1); expect(tierOf(g, { x: 90, z: 60, w: 1, d: 1 })).toBe(1); for (const m of marks(g, true, null, true)) kinds.add(m[1]); expect(kinds.size).toBeGreaterThanOrEqual(2);
     const d = Game.load(JSON.parse(JSON.stringify(g.save()))); expect(d.rents).toBe(true); expect(Array.from(d.price)).toEqual(Array.from(g.price)); for (const b of homes(g)) expect(rentOf(d, d.byId(b.id))).toBe(rentOf(g, b));
   });
 });

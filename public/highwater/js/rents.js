@@ -8,8 +8,8 @@ import { clamp } from './util.js';
 
 /** Cheap, fair and dear: what each is called, and coins a day for every grown person who lives there. */
 export const TIER = ['Cheap', 'Fair', 'Dear'], RENT = [1, 2, 5];
-/** Painted ground keeps 0 for fair, so that untouched land is fair. */
-const CODE = [1, 0, 2], READ = [1, 0, 2], BRUSH = 2;
+/** What painted ground keeps for each price. Untouched land, 0, is fair too, but nobody has marked it so. */
+const CODE = [1, 3, 2], READ = [1, 0, 2, 1], BRUSH = 2;
 const FOUL = ['kiln', 'furnace', 'claypit', 'mine', 'colliery', 'engine', 'plant', 'smithy', 'dynamo'], NICE = { market: 'the market', well: 'a well', bath: 'the baths', tavern: 'the tavern', school: 'the school', healer: 'the healer' };
 
 export const tierAt = (g, x, z) => READ[g.price?.[idx(clamp(x | 0, 0, N - 1), clamp(z | 0, 0, N - 1))] || 0];
@@ -48,7 +48,7 @@ function lay(g, x0, z0, x1, z1, tier) {
 /** Price all the ground around the village at what it is worth. */
 export function priceAll(g) {
   if (!g.known.coin) return false; const S = 4, near = (x, z) => g.buildings.some(b => Math.abs(b.x + b.w / 2 - x) < 10 && Math.abs(b.z + b.d / 2 - z) < 10); g.price = new Uint8Array(N * N);
-  for (let z = 0; z < N; z += S) for (let x = 0; x < N; x += S) if (near(x + 2, z + 2)) { const t = right(worthOf(g, { x, z, w: S, d: S }).v); if (t !== 1) lay(g, x, z, x + S - 1, z + S - 1, t); }
+  for (let z = 0; z < N; z += S) for (let x = 0; x < N; x += S) if (near(x + 2, z + 2)) lay(g, x, z, x + S - 1, z + S - 1, right(worthOf(g, { x, z, w: S, d: S }).v));
   for (const b of g.buildings) if (BUILD[b.kind].house) lay(g, b.x, b.z, b.x + b.w - 1, b.z + b.d - 1, right(worthOf(g, b).v)); // a home gets one price, not two halves
   g.rents = true; g.priceV = (g.priceV || 0) + 1; return true;
 }

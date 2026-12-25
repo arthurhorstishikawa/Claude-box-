@@ -3,7 +3,7 @@ import { N, KIND } from './terrain.js';
 const THREE = window.THREE;
 
 /** The colour of each kind of ground work, the same on its button as on the ground. */
-export const MARK = { levee: '#ffc93c', ditch: '#35e0e6', path: '#ff7ac8', pave: '#b9a5ff', plant: '#86ee5a', shaft: '#ff9a3c', clear: '#ff5a4a', level: '#ffffff', cheap: '#3fe0b0', dear: '#e58bff' };
+export const MARK = { levee: '#ffc93c', ditch: '#35e0e6', path: '#ff7ac8', pave: '#b9a5ff', plant: '#86ee5a', shaft: '#ff9a3c', clear: '#ff5a4a', level: '#ffffff', cheap: '#3fe0b0', dear: '#e58bff', fair: '#4f9dff' };
 const KINDS = Object.keys(MARK);
 
 /** Which kind of work lies finished on a square, if any. Trails worn by feet are nobody's plan, so they do not count. */
@@ -17,7 +17,7 @@ export function tally(g, kind) { let done = 0, todo = 0; for (let i = 0; i < N *
 
 /** Every square to mark: [square, kind, planned?, open sides], sides being west, east, north, south. */
 export function marks(g, all, plan, prices) {
-  const at = new Map(); if (prices) { if (g.price && g.rents) for (let i = 0; i < N * N; i++) if (g.price[i]) at.set(i, KINDS.indexOf(g.price[i] === 1 ? 'cheap' : 'dear') * 2); } else if (all) for (let i = 0; i < N * N; i++) { const k = laidAt(g, i); if (k) at.set(i, KINDS.indexOf(k) * 2); }
+  const at = new Map(); if (prices) { if (g.price && g.rents) for (let i = 0; i < N * N; i++) if (g.price[i]) at.set(i, KINDS.indexOf(['cheap', 'dear', 'fair'][g.price[i] - 1]) * 2); } else if (all) for (let i = 0; i < N * N; i++) { const k = laidAt(g, i); if (k) at.set(i, KINDS.indexOf(k) * 2); }
   if (!prices) for (const w of g.works) at.set(w.i, KINDS.indexOf(w.mode) * 2 + 1);
   if (plan) for (const i of plan.cells) at.set(i, KINDS.indexOf('level') * 2 + 1);
   const out = []; for (const [i, v] of at) { const x = i % N; out.push([i, v >> 1, v & 1, [x > 0 && at.get(i - 1) === v ? 0 : 1, x < N - 1 && at.get(i + 1) === v ? 0 : 1, at.get(i - N) === v ? 0 : 1, at.get(i + N) === v ? 0 : 1]]); }
@@ -31,7 +31,7 @@ const FS = `varying vec2 vU; varying vec4 vSide; varying float vPlan, vKind; var
     vec4 e = mix(vec4(9.0), vec4(vU.x, 1.0 - vU.x, vU.y, 1.0 - vU.y), vSide); float d = min(min(e.x, e.y), min(e.z, e.w)), wide = 0.1 + uFar * 0.12;
     float line = step(d, wide), dark = step(d, wide * 1.6) - line;
     float dash = step(0.42, fract((vP.x + vP.z) * 0.9 - uT * 0.5)); // planned work marches, finished work lies still
-    float a = vPlan > 0.5 ? max(0.42 + 0.12 * sin(uT * 3.0), line * (0.45 + 0.55 * dash)) : max(0.2, line * 0.95);
+    float a = vPlan > 0.5 ? max(0.42 + 0.12 * sin(uT * 3.0), line * (0.45 + 0.55 * dash)) : max(vKind > ${KINDS.indexOf('cheap')}.0 - 0.5 ? 0.38 : 0.2, line * 0.95); // prices are read by their fill, over wide ground
     vec3 c = uCols[int(vKind + 0.5)]; c = mix(c, c * 0.18, dark * 0.8); a = max(a, dark * 0.45);
     a *= uSee * (uPick < -0.5 || abs(uPick - vKind) < 0.5 ? 1.0 : 0.72); gl_FragColor = vec4(c, a);
   }`;
