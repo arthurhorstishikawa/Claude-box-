@@ -1,5 +1,5 @@
 // Voxel models, each a list of boxes merged into one geometry with baked vertex colours.
-import { hash2 } from './util.js';
+import { hash2, lerp } from './util.js';
 import { BUILD, DEEP } from './defs.js';
 const THREE = window.THREE;
 
@@ -484,7 +484,8 @@ export function remains() {
   return leafy([mesh(S, 4), mesh([[-0.19, 0, -0.19, 0.38, 0.24, 0.38, '#6d4a30'], [-0.15, 0.24, -0.15, 0.3, 0.03, 0.3, '#d2ab74'], [-0.27, 0, -0.08, 0.1, 0.1, 0.16, '#5f4029'], [0.17, 0, -0.04, 0.1, 0.12, 0.14, '#5f4029']], 5), mesh([[-0.22, 0.42, -0.22, 0.44, 0.17, 0.44, '#3f9fe0'], [0.2, 0.26, -0.05, 0.06, 0.24, 0.1, '#7cc4f2']], 0)]);
 }
 /** Trees of other latitudes: a palm for the tropics and a tall cactus for hot deserts. */
-export function farTrees() {
+export function farTrees(low = false) {
+  if (low) return leafy([mesh([[-0.08, 0, -0.1, 0.2, 2.5, 0.2, '#926d48'], [-0.85, 2.42, -0.17, 1.94, 0.14, 0.34, '#ffffff'], [-0.05, 2.46, -0.97, 0.34, 0.14, 1.94, '#f0f0f0'], [-0.5, 2.36, -0.62, 1.24, 0.12, 1.24, '#e6e6e6']], 7), mesh([[-0.16, 0, -0.16, 0.32, 1.95, 0.32, '#5c7d45'], [0.16, 0.75, -0.1, 0.38, 0.75, 0.2, '#64854a'], [-0.5, 1.05, -0.1, 0.36, 0.55, 0.2, '#64854a']], 8)]); // for groves far off
   const L = ['#ffffff', '#e6e6e6'], P = [], K = []; for (let k = 0; k < 6; k++) P.push([-0.1 + k * 0.035, k * 0.42, -0.1, 0.2, 0.43, 0.2, k % 2 ? '#8a6a44' : '#9a7850']);
   for (let e = 0; e < 7; e++) { const a = e / 7 * 6.283; for (let j = 0; j < 4; j++) { const r = 0.22 + j * 0.3, w = 0.34 - j * 0.05; P.push([0.12 + Math.cos(a) * r - w / 2, 2.5 + [0.08, 0.13, 0, -0.24][j], Math.sin(a) * r - w / 2, w, 0.12, w, L[(e + j) % 2]]); } } P.push([0, 2.4, -0.12, 0.24, 0.2, 0.24, '#7a5230']);
   const g = '#5c7d45', h = '#6b8c50'; K.push([-0.16, 0, -0.16, 0.32, 1.9, 0.32, g], [-0.12, 1.9, -0.12, 0.24, 0.1, 0.24, h], [0.16, 0.75, -0.1, 0.3, 0.2, 0.2, h], [0.34, 0.75, -0.1, 0.2, 0.75, 0.2, g], [-0.42, 1.05, -0.1, 0.28, 0.2, 0.2, h], [-0.5, 1.05, -0.1, 0.2, 0.55, 0.2, g]);
@@ -525,6 +526,18 @@ export function props() {
     acacia: [[-0.12, 0, -0.12, 0.24, 1.5, 0.24, '#6e5238'], [0.05, 1.4, -0.06, 0.6, 0.14, 0.14, '#6e5238'], [-0.7, 1.55, -0.06, 0.6, 0.14, 0.14, '#6e5238'], [-1.5, 1.8, -1.2, 3, 0.3, 2.4, '#6f8a3c'], [-1.1, 2.08, -1.4, 2.2, 0.22, 2.8, '#7c9644'], [-0.8, 2.28, -0.7, 1.6, 0.18, 1.4, '#88a24c']],
   };
   return Object.fromEntries(Object.entries(o).map(([k, B]) => [k, mesh(B, 11, 0.05)]));
+}
+/** Every kind of tree by number: oak, pine, birch, spruce, palm, cactus, gold, red, pink, white and acacia. Made once. */
+const FOREST = []; let THINGS = null;
+export function forest(low = false) {
+  if (FOREST[+low]) return FOREST[+low]; const g = [...trees(low), ...farTrees(low)];
+  g.push(painted(g[0], ['#c98a24', '#dba035', '#b86f1c']), painted(g[2], ['#b8431f', '#cf5a26', '#9c3218']), painted(g[0], ['#e79ab4', '#f2b9ca', '#dc7f9f']), painted(g[2], ['#f6e3e6', '#ffffff', '#f0c9d4']), ...leafy([things().acacia.clone()])); return (FOREST[+low] = g);
+}
+export const things = () => (THINGS ||= props());
+/** Colour of one tree's leaves, by its kind, its place and how far autumn has come. */
+export function leafTone(c, kind, x, z, autumn) {
+  const r = hash2(x, z, 3), pine = kind === 1 || kind === 3, a = autumn * (pine ? 0.12 : 1); if (kind > 5) return c.setScalar(0.82 + r * 0.36), c;
+  c.setRGB(lerp(0.86 + r * 0.26, 1.5 + r * 1.1, a), lerp(0.88 + hash2(x, z, 4) * 0.2, 0.72 + r * 0.35, a), lerp(0.8 + r * 0.2, 0.3, a)); if (pine) c.multiplyScalar(kind === 3 ? 0.62 : 0.74); else if (kind === 2) c.multiplyScalar(1.16); return c;
 }
 /** Animals, facing +z. */
 export function beast(kind) {

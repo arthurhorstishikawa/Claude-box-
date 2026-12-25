@@ -1,7 +1,7 @@
 // The whole world. It has no edge: every land is worked out from the world's own number when somebody looks at it.
 // Lands are squares LAND cells across; a settlement is the 128 by 128 valley in the middle of one. Walking north or
 // south changes the latitude, over the pole and down the other side, and the climate goes with it.
-import { N, SITES, Shape, Terrain, codeSeed, latOf, siteOf } from './terrain.js';
+import { KIND, N, SITES, Shape, Terrain, codeSeed, latOf, level, siteOf, wildIn } from './terrain.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { leanOf } from './climate.js';
 import { MARKS, WILDS, wildOf } from './wilds.js';
@@ -23,7 +23,7 @@ const key = (x, z) => x + ',' + z;
  */
 export function firstLand(rnd = Math.random, not = -1) {
   const lat = 6 + Math.floor(rnd() * 48), odds = [2.2, lat > 47 ? 0 : 2, 2.4, lat > 14 && lat < 38 ? 3 : lat < 47 ? 0.8 : 0, lat < 14 || lat > 40 ? 2.4 : 1.4]; if (not >= 0) odds[not] = 0; let q = rnd() * odds.reduce((a, b) => a + b, 0), site = 0;
-  while (q > odds[site]) q -= odds[site++]; return codeSeed(1 + Math.floor(rnd() * 99998), site, lat, false);
+  while (q > odds[site]) q -= odds[site++]; return codeSeed(1 + Math.floor(rnd() * 99998), site, lat, false, wildOf({ kind: 'valley', site, lat }, rnd()));
 }
 export class Globe {
   /** home: the seed of the first valley, which everything else is laid out around. */
@@ -53,9 +53,9 @@ export class Globe {
   land(cx, cz) {
     const k = key(cx, cz); let L = this.lands.get(k); if (L) return L; L = { cx, cz, ...this.lay(cx, cz) }; const h = q => hash2(cx * 13 + q, cz * 11 + q * 3, this.clim + 71), was = this.fixed.get(k);
     if (L.kind === 'valley' && !L.coast) L.coast = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => this.lay(cx + a, cz + b).kind === 'sea');
-    if (was !== undefined) { L.kind = 'valley'; L.site = siteOf(was); L.seed = was; L.folk = undefined; } else L.seed = codeSeed(1 + Math.floor(h(1) * 99998), L.site, L.lat, L.coast);
+    if (was !== undefined) { L.kind = 'valley'; L.site = siteOf(was); L.seed = was; L.folk = undefined; }
     L.name = L.kind === 'valley' ? pickOf(FIRST[L.site], h(2)) + pickOf(LAST[L.site], h(3)) : `The ${pickOf(WILD[L.kind][0], h(2))} ${pickOf(WILD[L.kind][1], h(3))}`;
-    const f = cx * 0.618 + cz * 0.414 + h(5) * 0.24; L.wild = wildOf(L, f - Math.floor(f)); this.lands.set(k, L); // stepped along, so that neighbours differ
+    const f = cx * 0.618 + cz * 0.414 + h(5) * 0.24; L.wild = was !== undefined ? wildIn(was) : wildOf(L, f - Math.floor(f)); L.seed ??= codeSeed(1 + Math.floor(h(1) * 99998), L.site, L.lat, L.coast, L.wild); this.lands.set(k, L); // stepped along, so that neighbours differ
     // its landmark stands well away from the valley floor and from the river
     let a = h(6) * 6.283, x = 0, z = 0; for (let q = 0; q < 12; q++, a += 0.9) { const R = L.kind === 'valley' ? 104 : 52; x = cx * LAND + C0 + Math.cos(a) * R; z = cz * LAND + C0 + Math.sin(a) * R; if (L.kind === 'sea' || L.kind === 'ice' || this.riverDist(cx, x, z) > 24) break; }
     L.mark = WILDS[L.wild].mark; L.mx = x; L.mz = z; return L;
@@ -74,22 +74,22 @@ export class Globe {
     const o = cz + (b > 0 ? 1 : -1), roam = (fbm(Z * 0.009, cx * 7.7, (this.clim & 1023) + 3, 2) - 0.5) * 210 * smooth(88, 142, Math.abs(b)); // between valleys it goes where it likes
     return cx * LAND + lerp(this.shape(this.land(cx, o)).riverX(Z - o * LAND), x, w) + roam;
   }
-  riverDist(cx, X, Z) {
-    const x = X - this.riverX(cx, Z); if (Math.abs(x) > 46) { const g = this.riverX(cx, Z + 3) - this.riverX(cx, Z - 3); return Math.abs(x) / Math.sqrt(1 + g * g / 36) + 1.5; }
-    let best = x * x; for (let k = -14; k <= 14; k += 2) { const dx = this.riverX(cx, Z + k) - X, d = dx * dx + k * k; if (d < best) best = d; } return Math.sqrt(best);
-  }
-  /** Ground of one land as it would run on for ever, before its neighbours have their say. */
+  /** The same at whole and half steps, remembered: the river is asked for all day long. */
+  bend(cx, Z) { const k = Math.round(Z * 2), T = (this.bends ||= new Map()), key = cx * 4e6 + k; if (k !== Z * 2) return this.riverX(cx, Z); let v = T.get(key); if (v === undefined) { if (T.size > 40000) T.clear(); T.set(key, v = this.riverX(cx, Z)); } return v; }
+  riverDist(cx, X, Z) { let best = 1e9; for (let k = -14; k <= 14; k += 2) { const dx = this.bend(cx, Z + k) - X, d = dx * dx + k * k; if (d < best) best = d; } return Math.sqrt(best); }
+  /** Ground of one land as it would run on for ever, before its neighbours have their say. Valleys tell their own (terrain.js). */
   ground(L, X, Z, d, west, o, w) {
-    o.lake = -99; const W = WILDS[L.wild], v = this.bare(L, X, Z, d, west); if (!W.ground) return v; const x = Math.max(Math.abs(X - L.cx * LAND - C0), Math.abs(Z - L.cz * LAND - C0)), k = (L.kind === 'valley' ? smooth(70, 98, x) : 1) * (L.kind === 'valley' || L.kind === 'range' ? smooth(9, 32, d) : 1); if (k <= 0) return v;
-    o.md = Math.hypot(X - L.mx, Z - L.mz); let h = lerp(v, W.ground(X, Z, 7.4, d, (L.seed & 1023) + 11, o), k); if (k < 0.97 || w < 0.72) { if (h < o.lake + 0.6) h = o.lake + 0.6; o.lake = -99; } return h;
+    const x = X - L.cx * LAND, z = Z - L.cz * LAND, W = WILDS[L.wild]; o.md = Math.hypot(X - L.mx, Z - L.mz); o.lake = -99; o.free = 1; o.far = 999; let h;
+    if (L.kind === 'valley') { const S = this.shape(L); h = S.ground(x, z, d, west, S.plain(clamp(z, -96, 224)), o); }
+    else { h = this.bare(L, X, Z, d); const k = !W.ground ? 0 : L.kind === 'range' ? smooth(9, 32, d) : 1; if (k > 0) h = lerp(h, W.ground(x, z, 7.4, d, (L.seed & 1023) + 11, o), k); if (k < 0.97 && o.lake > -50) { h = Math.max(h, o.lake + 0.6); o.lake = -99; } }
+    if (w < 0.72 && o.lake > -50) { h = Math.max(h, o.lake + 0.6); o.lake = -99; } return h;
   }
-  /** The same without the land's own character: what a valley, a range or a sea is like at bottom. */
-  bare(L, X, Z, d, west) {
-    const S = this.shape(L), x = X - L.cx * LAND, z = Z - L.cz * LAND, F = S.plain(clamp(z, -96, 224)), s = L.seed & 1023;
+  /** Seas, ice and mountains, without the character of the one land. */
+  bare(L, X, Z, d) {
+    const z = Z - L.cz * LAND, F = this.shape(L).plain(clamp(z, -96, 224)), s = L.seed & 1023;
     if (L.kind === 'sea') { const e = fbm(X * 0.011, Z * 0.011, s + 13, 3); return -5 + fbm(X * 0.04, Z * 0.04, s, 2) * 4 + smooth(0.6, 0.74, e) * 17; }
     if (L.kind === 'ice') { const v = noise2(X * 0.05, Z * 0.05, s + 6); return 17 + fbm(X * 0.012, Z * 0.012, s, 3) * 20 - (Math.abs(noise2(X * 0.09 + v * 2, Z * 0.022, s + 2) - 0.5) < 0.028 ? 6 : 0); }
-    if (L.kind === 'range') { const r = 1 - Math.abs(noise2(X * 0.0125, Z * 0.0125, s) * 2 - 1), q = 1 - Math.abs(noise2(X * 0.034, Z * 0.034, s + 7) * 2 - 1), up = 7 + Math.pow(r, 1.7) * 48 + q * q * 17 * (0.35 + r) + fbm(X * 0.1, Z * 0.1, s + 3, 2) * 5; return d < 5.2 ? F - 1.75 : F + 0.4 + up * smooth(5, 60, d); }
-    const v = S.height(x, z, d < 96 ? d : 96 + (1 - Math.exp((96 - d) / 40)) * 34, west, F); return d < 84 ? v : F + 2 + (v - F - 2) * (1 - [0.55, 0.2, 0.82, 0.66, 0.55][L.site] * smooth(84, 140, d)); // beyond the valley's shoulders the land falls away again to open country
+    const r = 1 - Math.abs(noise2(X * 0.0125, Z * 0.0125, s) * 2 - 1), q = 1 - Math.abs(noise2(X * 0.034, Z * 0.034, s + 7) * 2 - 1), up = 7 + Math.pow(r, 1.7) * 48 + q * q * 17 * (0.35 + r) + fbm(X * 0.1, Z * 0.1, s + 3, 2) * 5; return d < 5.2 ? F - 1.75 : F + 0.4 + up * smooth(5, 60, d);
   }
   /** Everything about one point of the world. The answer is shared: read it before asking again. */
   at(X, Z, o = (this._o ||= {})) {
@@ -103,20 +103,29 @@ export class Globe {
     }
     o.look = aux[turn]; o.lake = aux[0].lake; o.h = h; o.d = near; o.flow = flow; o.plain = F; o.a = a; o.b = b; o.cx = cx; o.cz = cz; o.lat = latitude(45 - (Z - C0) / LAND * STEP_LAT); return o;
   }
-  /** Colour of the ground: [red, green, blue, 1 if grass]. `o` is what at() said. */
-  paint(o, X, Z, steep = 0) {
-    const L = o.look.land, W = WILDS[L.wild], h = o.h, A = Math.abs(o.lat), T = 11 + leanOf(o.lat) - Math.max(0, h - 10) * 0.3, s = 0.94 + hash2(X | 0, Z | 0, 5) * 0.12, n = noise2(X * 0.035, Z * 0.035, 4), up = h - o.plain, c = this._c ||= [0, 0, 0, 0];
+  /** What a valley's square is made of here, or -1 where the land is no valley. A settled valley may know better. */
+  sort(o, X, Z) { const L = o.look.land; return L.kind === 'valley' && o.flow > 0.5 ? this.shape(L).sort(X - L.cx * LAND, Z - L.cz * LAND, level(o.h, o.d), o.d, o.plain, o.look.far) : -1; }
+  /**
+   * Colour of the ground: [red, green, blue, 1 if grass]. `o` is what at() said, `kind` what the square is made of.
+   * The valley being played, the ones round it and the open country all take their colour from here.
+   */
+  paint(o, X, Z, kind = this.sort(o, X, Z)) {
+    const L = o.look.land, W = WILDS[L.wild], h = o.h, x = X - L.cx * LAND, z = Z - L.cz * LAND, A = Math.abs(o.lat), r = hash2(X | 0, Z | 0, 5), T = 11 + leanOf(o.lat) - Math.max(0, h - 10) * 0.3, n = noise2(X * 0.035, Z * 0.035, 4), up = h - o.plain, c = this._c ||= [0, 0, 0, 0]; let s = 0.94 + r * 0.12;
     const put = (r, g, b, m = 0) => { c[0] = r * s; c[1] = g * s; c[2] = b * s; c[3] = m; return c; };
-    let q = null; const own = () => ((q = W.paint && W.paint(X, Z, h, (L.seed & 1023) + 11, o.look)) ? put(q[0], q[1], q[2], q[3] || 0) : null);
-    if ((L.kind === 'sea' || L.kind === 'ice') && own()) return c; if (h < o.lake - 0.3) return put(0.36, 0.36, 0.28);
+    const own = () => (W.paint && W.paint(x, z, h, (L.seed & 1023) + 11, o.look)) || null;
+    if (kind === KIND.BED) { s = 0.8 + hash2(X | 0, Z | 0, 13) * 0.4; return r > 0.72 ? put(0.36, 0.36, 0.35) : r > 0.4 ? put(0.4, 0.335, 0.24) : put(0.31, 0.275, 0.21); }
+    if (kind === KIND.DIRT) return put(0.47, 0.35, 0.22);
+    if (L.kind === 'sea' || L.kind === 'ice') { const q = own(); if (q) return put(q[0], q[1], q[2], q[3] || 0); } if (h < o.lake - 0.3) return put(0.36, 0.36, 0.28);
     if (h < SEA - 0.4) return h < SEA - 3 ? put(0.2, 0.22, 0.2) : put(0.42, 0.38, 0.28);
     if (L.kind === 'ice' || (T < -9 && up > 6)) return h > 26 || n > 0.42 ? put(0.84, 0.9, 0.97) : put(0.5, 0.71, 0.84); // old ice shows blue where the wind has swept it
     if (T < -3 + (n - 0.5) * 7 && up > 1) return put(0.86, 0.9, 0.96);
     if (h < SEA + 1.1 && o.flow < 0.92) return put(0.66, 0.57, 0.39);
     if (up < -0.7 && o.flow > 0.5) return put(0.33, 0.29, 0.22);
-    if (own()) return c; const dry = L.kind === 'valley' && L.site === 3; if (up > (L.kind === 'range' ? 17 : dry ? 12 : 17) + n * 10 || steep > 3.4) return dry ? put(0.55, 0.38, 0.25) : put(0.42, 0.42, 0.43);
-    if (dry && (A < 38 ? n > 0.22 : n > 0.6) && up > 0.8) return put(0.68, 0.54, 0.34);
-    if (dry) return put(1.24, 1, 0.66, 1); if (T < 2.5) return put(0.98, 0.9, 0.72, 1); return T > 20 ? put(0.78, 1.02, 0.7, 1) : put(1, 1, 1, 1);
+    if (kind === KIND.ROCK) return put(0.42, 0.42, 0.42); if (kind === KIND.SAND && o.d < 8) return put(0.66, 0.56, 0.38);
+    const dry = L.kind === 'valley' && L.site === 3, g = dry ? [1.04, 0.94, 0.88] : T < 2.5 ? [0.98, 0.9, 0.72] : T > 20 ? [0.78, 1.02, 0.7] : [1, 1, 1], q = own(), k = L.kind === 'valley' ? smooth(0.12, 0.72, o.look.free) : 1; // the land's own colours come up out of the floodplain
+    if (q && q[3]) { if (kind === KIND.SAND && k < 0.5) return put(0.68, 0.54, 0.34); return put(lerp(g[0], q[0], k), lerp(g[1], q[1], k), lerp(g[2], q[2], k), 1); }
+    if (q && (kind === KIND.SAND || k > noise2(X * 0.16, Z * 0.16, 6) * 0.75 + r * 0.25)) return put(q[0], q[1], q[2]); if (kind === KIND.SAND) return put(0.68, 0.54, 0.34);
+    if (L.kind !== 'valley' && up > 17 + n * 10) return put(0.42, 0.42, 0.43); return put(g[0], g[1], g[2], 1);
   }
   /** Name of the ground for the map and the scouts' report. */
   climate(L) { const T = Math.round(11 + leanOf(L.lat) + (L.kind === 'valley' ? SITES[L.site].lean : 0)); return { mean: T, word: T > 22 ? 'Hot all year' : T > 16 ? 'Warm' : T > 8 ? 'Four fair seasons' : T > 3 ? 'Cool, with a long winter' : T > -3 ? 'Cold, with a short summer' : 'Frozen' }; }

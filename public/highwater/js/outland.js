@@ -1,12 +1,13 @@
 // The rest of the world, drawn around whatever valley is being played: ground in coarser blocks the farther off it is,
 // rivers running on to the sea, other settlements where they really stand, and cloud over every land nobody has seen.
-import { KIND, N } from './terrain.js';
+import { KIND, N, cousin, level, sizeOf } from './terrain.js';
 import { LAND, SEA, WILDS } from './globe.js';
 import { BUILD } from './defs.js';
-import { beast, building, farTrees, landmark, painted, props, trees as treeGeo } from './models.js';
+import { beast, building, forest, landmark, leafTone, things } from './models.js';
 import { clamp, fbm, hash2, lerp, smooth, noise2 } from './util.js';
 const THREE = window.THREE, W = 64, FAR = 300;
 const BIG = new Set(['giant', 'acacia', 'rock', 'mound', 'shard']);
+export const TALL = new Set(['giant', 'acacia', 'palm', 'cactus']); // these stand only out in the country
 
 /** Many models as one, so that a whole village on the horizon is a single draw. */
 function join(list) {
@@ -21,16 +22,13 @@ const REACH = 16, HALF = 5.4; // squares of the valley's edge carried on each si
 export class Outland {
   constructor(world, realm) {
     this.w = world; this.realm = realm; this.globe = realm.globe; this.root = new THREE.Group(); world.root.add(this.root); this.parts = new Map(); this.towns = new Map(); this.job = null; this.stage = 0;
-    this.off = realm.home.cell.map(c => c * LAND); this.full = [...treeGeo(), ...farTrees()]; this.low = [...treeGeo(true), ...farTrees()]; for (const g of [this.full, this.low]) g.push(painted(g[0], ['#c98a24', '#dba035', '#b86f1c']), painted(g[2], ['#b8431f', '#cf5a26', '#9c3218']), painted(g[0], ['#e79ab4', '#f2b9ca', '#dc7f9f']), painted(g[2], ['#f6e3e6', '#ffffff', '#f0c9d4'])); // 6 to 9: gold, red, pink and white
+    this.off = realm.home.cell.map(c => c * LAND); this.full = forest(); this.low = forest(true); this.autumn = world.U.uAutumn.value;
     this.smoke = new THREE.MeshLambertMaterial({ color: '#cfd3d6', transparent: true, opacity: 0.3, depthWrite: false });
-    this.props = props(); this.herds = new Map(); this.sights = new Map(); this.tone();
+    this.props = things(); this.herds = new Map(); this.sights = new Map();
     this.plan(); let t = performance.now();
     while (this.todo.length && this.todo[0].d < 230 && performance.now() - t < 1500) { const q = this.todo.shift(); q.s = Math.max(q.s, 4); this.finish(q, this.run(this.make(q.x, q.z, q.s))); } this.settle(); this.plan();
   }
   run(g) { let r; while (!(r = g.next()).done); return r.value; }
-  dispose() { for (const m of [...this.full, ...this.low, ...Object.values(this.props)]) m.dispose(); }
-  /** The grass of the valley being played takes on the colour of the land around it. */
-  tone() { const G = this.globe, L = G.land(...this.realm.home.cell), t = [0, 0, 0]; let n = 0; for (let k = 0; k < 60; k++) { const X = L.cx * LAND + hash2(k, 1) * N, Z = L.cz * LAND + hash2(k, 2) * N, c = G.paint(G.at(X, Z), X, Z); if (c[3]) { n++; for (let e = 0; e < 3; e++) t[e] += c[e]; } } this.w.tone = n > 6 ? t.map(v => clamp(v / n, 0.6, 1.7)) : [1.1, 0.95, 0.7]; }
 
   // ---------------------------------------------------------------- what is known, and where the eye may go
   knows(cx, cz) { return this.realm.knows(cx, cz); }
@@ -67,6 +65,7 @@ export class Outland {
     const r = this.w.rig; if (Math.hypot(r.x - this.px, r.z - this.pz) > 14) { this.plan(); this.due = 1; } if (this.due === 2) this.life(); else if (this.due && !this.job) this.settle();
     if (!this.job && this.todo.length) { const q = this.todo.shift(); this.job = { q, g: this.make(q.x, q.z, q.s) }; }
     if (this.job) { const t = performance.now(), J = this.job; let x; do x = J.g.next(); while (!x.done && performance.now() - t < 3); if (x.done) { this.job = null; this.finish(J.q, x.value); if (J.q.s < 4) this.w.shadowDirty = true; } }
+    const fall = this.w.U.uAutumn.value; if (Math.abs(fall - this.autumn) > 0.05) { this.autumn = fall; const c = new THREE.Color(); for (const p of this.parts.values()) for (const [m, k, L] of p.woods) { L.forEach((s, i) => m.setColorAt(i, leafTone(c, k, s[6], s[7], fall))); m.instanceColor.needsUpdate = true; } } // the woods outside turn with those inside
     this.graze(); if (this.w.frame % 90 === 0) { const n = this.w.g.folk.filter(f => f.met).length; if (this.met !== undefined && n !== this.met) this.refresh(); this.met = n; }
     const st = clamp((this.w.g.weather.discharge - 5) / 75), y = -1.15 + 1.5 * Math.pow(st, 0.55), silt = this.w.g.water.inSilt(), dull = Math.abs(silt - this.stage) > 0.02; if (dull) this.stage = silt;
     for (const p of this.parts.values()) if (p.river) { p.river.position.y = y; if (dull || p.river.userData.new) { p.river.userData.new = false; const a = p.river.geometry.attributes.aW; for (let i = 0; i < a.count; i++) a.array[i * 4 + 1] = silt; a.needsUpdate = true; } }
@@ -111,13 +110,13 @@ export class Outland {
     let wet = false, pond = false, lake = 0; const K = new Float32Array(m * m);
     for (let j = 0; j < m; j++) {
       for (let i = 0; i < m; i++) {
-        const X = X0 + (i - 0.5) * S, Z = Z0 + (j - 0.5) * S, k = j * m + i, u = Math.floor(X - lx * LAND), v = Math.floor(Z - lz * LAND); G.at(X, Z, o); let h = o.h, c;
+        const X = X0 + (i - 0.5) * S, Z = Z0 + (j - 0.5) * S, k = j * m + i, u = Math.floor(X - lx * LAND), v = Math.floor(Z - lz * LAND); G.at(X, Z, o); let h = o.h, c, kind = -1;
         const known = this.knows(o.cx, o.cz), top = known ? -99 : this.cloud(o, X, Z);
         if (top > h) { h = Math.max(h + 0.5, Math.round(top / 3) * 3); const q = 1.18 + hash2(X >> 2, Z >> 2, 3) * 0.1; c = [q * 0.93, q * 0.98, q * 1.03, 0]; }
-        else if (town && u >= 0 && v >= 0 && u < N && v < N) { const w = v * N + u, t = town.kind[w]; h = town.base[w]; o.h = h; c = t === KIND.DIRT ? [0.47, 0.35, 0.22, 0] : t === KIND.SAND ? [0.66, 0.56, 0.38, 0] : t === KIND.BED ? [0.33, 0.29, 0.22, 0] : t === KIND.ROCK ? [0.42, 0.42, 0.42, 0] : G.paint(o, X, Z); }
-        else { const q = o.d < 5 ? 4 : 2, up = Math.max(0, h - o.plain); c = G.paint(o, X, Z); if (this.track(X, Z) && h > SEA && up < 20) c = [0.47, 0.35, 0.22, 0]; h = Math.round(h * q) / q; }
+        else if (town && u >= 0 && v >= 0 && u < N && v < N) { const w = v * N + u; kind = town.kind[w]; h = o.h = town.base[w]; c = G.paint(o, X, Z, kind); }
+        else { kind = G.sort(o, X, Z); if (kind !== KIND.BED && h > SEA && h - o.plain < 20 && this.track(X, Z)) kind = KIND.DIRT; c = G.paint(o, X, Z, kind); h = level(h, o.d); }
         H[k] = h; C.set(c, k * 4); if (h < SEA) wet = true; if (top <= o.h && o.lake > -50) { lake = o.lake; K[k] = h < lake ? lake : 0; if (h < lake) pond = true; }
-        if (top <= h + 0.3 && known && i && j && i <= n && j <= n && (X0 + (i - 0.5) * S) % 4 < S && (Z0 + (j - 0.5) * S) % 4 < S) this.sow(spots, o, X, Z, h, c, L, town);
+        if (top <= h + 0.3 && known && i && j && i <= n && j <= n) if (kind >= 0) { if (kind === KIND.GRASS || kind === KIND.SAND) this.plant(spots, o, X, Z, h, c, S, kind, town); } else if ((X0 + (i - 0.5) * S) % 4 < S && (Z0 + (j - 0.5) * S) % 4 < S) this.sow(spots, o, X, Z, h, c);
       }
       yield;
     }
@@ -149,12 +148,23 @@ export class Outland {
     if (!this.roads) { const R = this.roads = [], G = this.globe, T = [[0, 0], [-1, 0], [1, 0], [0, 1]].map(([a, b]) => { const t = G.terrain(G.land(a, b)).exits, o = [a * LAND, b * LAND]; return Object.fromEntries(Object.entries(t).map(([k, [x, z]]) => [k, [x + o[0], z + o[1]]])); }); R.push([T[0].west, T[1].east, 9], [T[0].east, T[2].west, -8]); R.push([T[0].south, [G.terrain(G.land(0, 1)).home.x, LAND + 1], 10]); }
     for (const [a, b, bend] of this.roads) { const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz, u = ((X - a[0]) * dx + (Z - a[1]) * dz) / l2; if (u < -0.02 || u > 1.02) continue; const l = Math.sqrt(l2), off = ((X - a[0]) * -dz + (Z - a[1]) * dx) / l - Math.sin(u * Math.PI) * bend - Math.sin(u * 14) * 2.2 * Math.sin(u * Math.PI); if (Math.abs(off) < 1.5) return true; } return false;
   }
-  /** Perhaps a tree, or whatever else this land grows. Warmth decides which trees could stand it. */
-  sow(spots, o, X, Z, h, c, L, town) {
-    const A = o.look.land, W = WILDS[A.wild], T = 25.58 - 0.0072 * o.lat * o.lat - Math.max(0, h - 10) * 0.3, r = hash2(X | 0, Z | 0, 9), up = h - o.plain, put = (k, big = 1) => spots.push([X + hash2(X | 0, Z | 0, 1) * 2 - 1, h, Z + hash2(X | 0, Z | 0, 2) * 2 - 1, hash2(X | 0, Z | 0, 41), k, big]);
-    if (h < SEA + 0.7 || o.d < 9 || (h < o.lake + 0.3 && r > 0.3)) return; if (town) { const k = town.home; if (Math.hypot(X - L.cx * LAND - k.x, Z - L.cz * LAND - k.z) < 15) return; }
+  /** What grows on a square of a valley's country: the very rule the valley itself is planted by, step for step. */
+  plant(spots, o, X, Z, h, c, S, kind, town) {
+    const L = o.look.land, T = this.globe.shape(L), ox = L.cx * LAND, oz = L.cz * LAND, f = o.look.free, far = o.look.far, id = T.seed & 1023, wood = town && (town.wood ||= new Set(town.trees.map(t => t.z * N + t.x))); if (h < SEA + 0.7 || h < o.lake + 0.3 || o.d < 7.5) return;
+    if (town && Math.hypot(X - ox - town.home.x, Z - oz - town.home.z) < 15) return; const near = S === 1 && kind === KIND.GRASS && c[3] ? 0.32 * smooth(150, 80, far) : 0;
+    for (let b = 0; b < S; b++) for (let a = 0; a < S; a++) {
+      const x = Math.floor(X - S / 2 + 0.01) + a - ox, z = Math.floor(Z - S / 2 + 0.01) + b - oz, k = kind !== KIND.GRASS ? 0 : T.tree(x, z, h, o.d, o.plain, f, far), r = hash2(x, z, 3);
+      if (k && (!wood || x < 0 || z < 0 || x >= N || z >= N || wood.has(z * N + x))) { const s = sizeOf(x, z, id) * 1.18; spots.push([x + ox + 0.5, h, z + oz + 0.5, s, T.woods[k - 1], Math.floor(r * 4), x, z, 0.95 + r * 0.25]); continue; }
+      const q = T.thing(x, z, f); if (q && (far > 100 || !TALL.has(q))) { const r = hash2(x, z, 41), s = 0.95 + r * 0.5; spots.push([x + ox + 0.5, h, z + oz + 0.5, s, q === 'palm' ? 4 : q === 'cactus' ? 5 : q, Math.floor(r * 97), x, z, 1.05]); }
+      else if (near && hash2(x, z, 45) < near && noise2(x * 0.16, z * 0.16, 8) >= 0.38) { const v = 0.85 + hash2(x, z, 46) * 0.35; spots.push([x + ox + hash2(x, z, 47), h, z + oz + hash2(x, z, 48), 0.8 + hash2(x, z, 49) * 0.9, 'tuft', x * 7 + z, c[0] * v, c[1] * v, c[2] * v]); }
+    }
+  }
+  /** The same for seas, ice and mountains, more thinly. Warmth decides which trees could stand it. */
+  sow(spots, o, X, Z, h, c) {
+    const A = o.look.land, W = WILDS[A.wild], T = 25.58 - 0.0072 * o.lat * o.lat - Math.max(0, h - 10) * 0.3, r = hash2(X | 0, Z | 0, 9), up = h - o.plain, v = hash2(X | 0, Z | 0, 41), put = k => spots.push([X + hash2(X | 0, Z | 0, 1) * 2 - 1, h, Z + hash2(X | 0, Z | 0, 2) * 2 - 1, 0.95 + v * 0.5, k, Math.floor(v * 97), X | 0, Z | 0, 1.05]);
+    if (h < SEA + 0.7 || o.d < 9 || (h < o.lake + 0.3 && r > 0.3)) return;
     let q = r; for (const [k, p] of W.props) { if (q < p) { if (h < o.lake && k !== 'reed') return; put(k === 'palm' ? 4 : k === 'cactus' ? 5 : k); return; } q -= p; } if (h < o.lake || up < 0.5 || T < -5) return;
-    const [thin, ...kinds] = W.tree; if (fbm(X * 0.03, Z * 0.03, 21, 3) < thin || hash2(X | 0, Z | 0, 19) > 0.6 || (!c[3] && A.wild !== 'autumn' && A.wild !== 'blossom' && A.wild !== 'alps')) return;
+    const [thin, ...kinds] = W.tree; if (fbm(X * 0.03, Z * 0.03, 21, 3) < thin || hash2(X | 0, Z | 0, 19) > 0.6 || (!c[3] && A.wild !== 'alps')) return;
     let k = kinds[Math.floor(hash2(X | 0, Z | 0, 23) * kinds.length)]; if (k < 4) { if (T > 20) k = k ? 4 : 0; else if (T < 5) k = k === 2 ? 2 : 3; else if (up > 22 && k === 0) k = 1; } put(k);
   }
   finish(q, d) {
@@ -162,8 +172,12 @@ export class Outland {
     const g = put(new THREE.Mesh(this.w.geo(d.pos, d.nor, d.col, d.mask, d.ind), this.w.matGround)); g.receiveShadow = near; g.castShadow = near;
     const pool = ([p, a, i]) => { const b = new THREE.BufferGeometry(), c = p.length / 3, nn = new Float32Array(c * 3); for (let k = 0; k < c; k++) nn[k * 3 + 1] = 1; b.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); b.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); b.setAttribute('aW', new THREE.Float32BufferAttribute(a, 4)); b.setAttribute('aFoam', new THREE.Float32BufferAttribute(new Float32Array(c), 1)); b.setIndex(i); const m = put(new THREE.Mesh(b, this.w.matWater)); m.renderOrder = 1; return m; };
     if (d.sea) pool(d.sea); if (d.lake) pool(d.lake); if (d.river) { P.river = pool(d.river); P.river.userData.new = true; P.river.frustumCulled = true; }
-    const by = {}; for (const s of d.spots) if (q.s < 4 || hash2(s[0] | 0, s[2] | 0, 8) < 0.62) (by[s[4]] ||= []).push(s); const M = new THREE.Matrix4(), c = new THREE.Color();
-    for (const k in by) { const L = by[k], prop = this.props[k]; if (prop && q.s > 2 && !BIG.has(k)) continue; const m = new THREE.InstancedMesh(prop || (q.s < 2 ? this.full : this.low)[k], prop ? this.w.matModel : this.w.matTree, L.length), big = q.s < 4 ? 1 : 1.25; let lo = 1e9, hi = -1e9; L.forEach((s, i) => { const z = big * (0.95 + s[3] * 0.5); M.makeRotationY(Math.floor(s[3] * 97) * 1.5708); M.scale(new THREE.Vector3(z, z * 1.05, z)); M.setPosition(s[0] - q.x * W, s[1], s[2] - q.z * W); m.setMatrixAt(i, M); const v = +k === 1 || +k === 3 ? 0.68 : +k === 2 ? 1.1 : 0.95; if (prop) m.setColorAt(i, c.setScalar(0.88 + s[3] * 0.24)); else if (k > 5) m.setColorAt(i, c.setScalar(0.82 + s[3] * 0.36)); else m.setColorAt(i, c.setRGB(v * (0.85 + s[3] * 0.25), v * 0.95, v * 0.86)); lo = Math.min(lo, s[1]); hi = Math.max(hi, s[1]); }); m.boundingSphere = new THREE.Sphere(new THREE.Vector3(W / 2, (lo + hi) / 2 + 2, W / 2), 48 + (hi - lo) / 2); m.castShadow = m.receiveShadow = near; put(m); }
+    const by = {}; for (const s of d.spots) if (q.s < 4 || hash2(s[0] | 0, s[2] | 0, 8) < 0.62) (by[s[4]] ||= []).push(s); const M = new THREE.Matrix4(), c = new THREE.Color(), S = new THREE.Vector3(), big = q.s < 4 ? 1 : 1.25; P.woods = [];
+    for (const k in by) {
+      const L = by[k], tuft = k === 'tuft', prop = this.props[k]; if (prop && q.s > 2 && !BIG.has(k)) continue; const m = new THREE.InstancedMesh(tuft ? this.w.tufts.geometry : prop || (q.s < 2 ? this.full : this.low)[k], tuft ? this.w.matGrass : prop ? this.w.matModel : this.w.matTree, L.length); let lo = 1e9, hi = -1e9;
+      L.forEach((s, i) => { const z = big * s[3]; if (tuft) { M.makeRotationY(s[5]); M.scale(S.setScalar(z)); c.setRGB(s[6], s[7], s[8]); } else { M.makeRotationY(s[5] * 1.5708); M.scale(S.set(z, z * s[8], z)); if (prop) c.setScalar(0.88 + hash2(s[6], s[7], 41) * 0.24); else leafTone(c, +k, s[6], s[7], this.autumn); } M.setPosition(s[0] - q.x * W, s[1], s[2] - q.z * W); m.setMatrixAt(i, M); m.setColorAt(i, c); lo = Math.min(lo, s[1]); hi = Math.max(hi, s[1]); });
+      m.boundingSphere = new THREE.Sphere(new THREE.Vector3(W / 2, (lo + hi) / 2 + 2, W / 2), 48 + (hi - lo) / 2); m.receiveShadow = near; m.castShadow = near && !tuft; put(m); if (!prop && !tuft && +k < 6) P.woods.push([m, +k, L]);
+    }
     this.parts.set(q.k, P);
   }
 

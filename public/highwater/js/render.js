@@ -1,11 +1,12 @@
 // The world you see: blocky ground, living water, trees that bend, people, light and fog.
-import { N, KIND, idx } from './terrain.js';
+import { N, KIND, cousin, idx } from './terrain.js';
+import { Globe, LAND } from './globe.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
-import { MILL_Y, beast, rotor, building, farTrees, remains, trees as treeGeo, part, mesh } from './models.js';
+import { MILL_Y, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
 import { thinned } from './forest.js';
-import { Outland } from './outland.js';
+import { Outland, TALL } from './outland.js';
 import { Marks, laidAt } from './marks.js';
 import { halfDay } from './climate.js';
 import { BUILD, faces } from './defs.js';
@@ -222,7 +223,7 @@ export class World {
   // ---------------------------------------------------------------- load a game
   attach(game, realm) {
     if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-    this.g = game; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root);
+    this.g = game; this.globe = realm ? realm.globe : new Globe(game.seed); this.cell = realm ? realm.home.cell : [0, 0]; this.soils = null; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root);
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
       const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; this.root.add(m); this.chunks.push(m);
@@ -231,7 +232,7 @@ export class World {
     this.dirty = new Set(); this.shadowDirty = true;
     const h = game.terrain.home;
     Object.assign(this.rig, { x: h.x + 3, z: h.z, tx: h.x + 3, tz: h.z, y: game.ground(h.x, h.z) });
-    this.updateData(true); game.treesDirty = true; this.out?.dispose(); this.out = realm ? new Outland(this, realm) : null;
+    this.updateData(true); game.treesDirty = true; this.out = realm ? new Outland(this, realm) : null;
     game.on((t, d) => {
       if (t === 'built' || t === 'changed' || t === 'damaged') this.syncBuilding(d.b);
       if (t === 'removed') { const m = this.bmesh.get(d.b.id); if (m) { this.root.remove(m); m.geometry.dispose(); m.children[0]?.geometry.dispose(); this.bmesh.delete(d.b.id); } this.shadowDirty = true; this.grassDirty = true; }
@@ -242,17 +243,16 @@ export class World {
   }
 
   tint(kind, i, x, z) {
-    const g = this.g, s = (0.94 + hash2(x, z, 77) * 0.12) * (kind === KIND.SAND && g.terrain.lip[i] === 1 ? 0.78 : 1); // the edge stays wet
+    const g = this.g, s = 0.94 + hash2(x, z, 77) * 0.12;
     if (g.water.levee[i] > 0 && !g.road[i]) return g.known.stone ? [[0.46, 0.45, 0.43], 0] : [[0.44, 0.31, 0.19], 0];
     if (g.road[i] === 2) { const q = 0.36 + hash2(x, z, 31) * 0.13; return [[q, q * 0.985, q * 0.95], 0]; } if (g.road[i] === 3) { const q = 0.9 + hash2(x, z, 5) * 0.2; return [[0.43 * q, 0.37 * q, 0.2 * q], 0]; } if (g.road[i]) return [[0.56 * s, 0.44 * s, 0.29 * s], 0]; // trodden hard and pale, unlike bare ground
     if (g.terrain.bed[i] < g.terrain.base[i] - 0.1) return [[0.22, 0.155, 0.1], 0];
-    switch (kind) {
-      case KIND.SAND: return [[0.66 * s, 0.56 * s, 0.38 * s], 0];
-      case KIND.ROCK: return [[0.42 * s, 0.42 * s, 0.42 * s], 0];
-      case KIND.BED: { const q = hash2(x, z, 12), v = 0.8 + hash2(x, z, 13) * 0.4; return [q > 0.72 ? [0.36 * v, 0.36 * v, 0.35 * v] : q > 0.4 ? [0.4 * v, 0.335 * v, 0.24 * v] : [0.31 * v, 0.275 * v, 0.21 * v], 0]; }
-      case KIND.DIRT: return [[0.47 * s, 0.35 * s, 0.22 * s], 0];
-      default: return [[s, s, s], 1];
-    }
+    const c = this.soil(i, x, z, kind); if (kind === KIND.SAND && g.terrain.lip[i] === 1) for (let k = 0; k < 3; k++) c[0][k] *= 0.78; return c; // the edge stays wet
+  }
+  /** Colour of the bare square, as the whole world is coloured (globe.js), kept so that digging need not ask twice. */
+  soil(i, x, z, kind) {
+    const S = this.soils ||= { c: new Float32Array(N * N * 4), k: new Uint8Array(N * N) }; if (S.k[i] !== kind + 1) { const G = this.globe, [cx, cz] = this.cell, X = x + 0.5 + cx * LAND, Z = z + 0.5 + cz * LAND, o = G.at(X, Z); o.h = this.g.terrain.base[i]; S.c.set(G.paint(o, X, Z, kind), i * 4); S.k[i] = kind + 1; }
+    return [[S.c[i * 4], S.c[i * 4 + 1], S.c[i * 4 + 2]], S.c[i * 4 + 3]];
   }
 
   chunkGeo(cx, cz) {
@@ -380,12 +380,12 @@ export class World {
   }
 
   buildTrees() {
-    this.treeGeos = treeGeo(); this.treeLow = treeGeo(true); { const L = Math.abs(this.g.weather.lat), A = this.treeGeos, B = this.treeLow, as = (k, a, b = a) => { A[k] = a; B[k] = b; }; if (L < 24) { const [palm, cactus] = farTrees(), dry = this.g.terrain.site === 3; as(1, dry ? cactus : palm); as(2, palm); as(3, dry ? cactus : palm); } else if (L > 57) { as(0, A[2], B[2]); as(1, A[3], B[3]); } } /* palms toward the equator, birch and spruce toward the pole */ this.groves = new Map(); // one batch per kind and quarter of the map, so whole groves off screen are skipped
+const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.treeLow = W.map(k => forest(true)[k]); this.groves = new Map(); // one batch per kind and quarter of the map, so whole groves off screen are skipped
   }
   updateTrees() {
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = V(), P = V(), ax = V(), c = new THREE.Color(), g = this.g, GW = 32, bins = new Map();
     this.updateRemains();
-    for (const t of g.trees) if (t.alive && !t.dead) { const k = t.type + (hash2(t.x, t.z, 71) > (t.type ? 0.6 : 0.68) ? 2 : 0), id = ((t.z / GW) | 0) * 64 + ((t.x / GW) | 0) * 4 + k; let L = bins.get(id); if (!L) bins.set(id, L = []); L.push(t); }
+    for (const t of g.trees) if (t.alive && !t.dead) { const k = t.type + cousin(t.x, t.z, t.type), id = ((t.z / GW) | 0) * 64 + ((t.x / GW) | 0) * 4 + k; let L = bins.get(id); if (!L) bins.set(id, L = []); L.push(t); }
     for (const [id, m] of this.groves) if (!bins.has(id)) m.count = 0;
     for (const [id, L] of bins) {
       let m = this.groves.get(id), n = 0; if (!m || m.instanceMatrix.count < L.length) { if (m) { this.root.remove(m); m.dispose(); } m = new THREE.InstancedMesh(this.treeGeos[id % 4], this.matTree, L.length + 24); m.castShadow = m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); const gx = ((id >> 2) % 16) * GW + GW / 2, gz = (id >> 6) * GW + GW / 2; let lo = 1e9, hi = -1e9; for (const t of L) { const y = g.terrain.bed[idx(t.x, t.z)]; lo = Math.min(lo, y); hi = Math.max(hi, y); } m.boundingSphere = new THREE.Sphere(V(gx, (lo + hi) / 2 + 2, gz), Math.hypot(GW * 0.75, (hi - lo) / 2 + 4) + 3); this.root.add(m); this.groves.set(id, m); }
@@ -393,9 +393,7 @@ export class World {
       const r = hash2(t.x, t.z, 3), y = g.terrain.bed[idx(t.x, t.z)];
       if (t.fall) { ax.set(Math.sin(t.dir), 0, -Math.cos(t.dir)); Q.setFromAxisAngle(ax, -t.fall * t.fall * 1.5); } else Q.setFromAxisAngle(ax.set(0, 1, 0), Math.floor(r * 4) * 1.5708);
       const s = t.size * 1.18; S.set(s, s * (0.95 + r * 0.25), s); P.set(t.x + 0.5, y, t.z + 0.5); M.compose(P, Q, S); m.setMatrixAt(n, M);
-      const a = this.U.uAutumn.value * (k ? 0.12 : 1);
-      c.setRGB(lerp(0.86 + r * 0.26, 1.5 + r * 1.1, a), lerp(0.88 + hash2(t.x, t.z, 4) * 0.2, 0.72 + r * 0.35, a), lerp(0.8 + r * 0.2, 0.3, a));
-      if (k) c.multiplyScalar(id % 4 === 3 ? 0.62 : 0.74); else if (id % 4 === 2) c.multiplyScalar(1.16);
+      leafTone(c, g.terrain.woods[id % 4], t.x, t.z, this.U.uAutumn.value);
       const d = clamp(((t.dry || 0) - 0.15) / 0.6), q = t.char || 0; if (d > 0) c.setRGB(lerp(c.r, k ? 1.5 : 2.0, d), lerp(c.g, k ? 0.48 : 0.66, d), lerp(c.b, 0.5, d)); if (q > 0.05) c.multiplyScalar(1 - 0.78 * Math.min(1, q * 1.2)); c.r += Math.floor(clamp(thinned(t)) * 7.99) * 8; m.setColorAt(n++, c);
       }
       m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
@@ -422,7 +420,7 @@ export class World {
     this.tufts = new THREE.InstancedMesh(g, this.matGrass, 5200); this.tufts.receiveShadow = true; this.tufts.frustumCulled = false; this.root.add(this.tufts);
     const fl = mesh([[-0.02, 0, -0.02, 0.04, 0.26, 0.04, '#7fae45'], [-0.07, 0.24, -0.07, 0.14, 0.1, 0.14, '#ffffff']], 1, 0);
     this.flowers = new THREE.InstancedMesh(fl, this.matCrop, 420); this.flowers.frustumCulled = false; this.root.add(this.flowers);
-    this.grassDirty = true; this.buildBanks();
+    this.bits = {}; this.grassDirty = true; this.buildBanks();
   }
   /** Reeds and river stones along the water's edge. */
   buildBanks() {
@@ -446,10 +444,15 @@ export class World {
       if (noise2(x * 0.16, z * 0.16, 8) < 0.38) continue;
       const s = 0.8 + hash2(k, 3, 3) * 0.9; M.makeRotationY(k); M.scale(V(s, s, s)); M.setPosition(x, T.bed[i], z);
       if (hash2(k, 4, 3) > 0.94 && f < 420) { M.makeScale(1, 1, 1); M.setPosition(x, T.bed[i], z); this.flowers.setMatrixAt(f, M); this.flowers.setColorAt(f++, c.set(['#ffe27a', '#f4f1ff', '#e98aa0', '#9fb4ff'][k % 4])); continue; }
-      this.tufts.setMatrixAt(n, M); this.tufts.setColorAt(n++, c.setScalar(0.85 + hash2(k, 5, 3) * 0.35));
+      const [p, m] = this.soil(i, x | 0, z | 0, T.kind[i]), v = 0.85 + hash2(k, 5, 3) * 0.35; if (!m) continue; this.tufts.setMatrixAt(n, M); this.tufts.setColorAt(n++, c.setRGB(p[0] * v, p[1] * v, p[2] * v));
     }
     this.tufts.count = n; this.flowers.count = f; this.tufts.instanceMatrix.needsUpdate = this.flowers.instanceMatrix.needsUpdate = true;
     if (this.tufts.instanceColor) this.tufts.instanceColor.needsUpdate = true; if (this.flowers.instanceColor) this.flowers.instanceColor.needsUpdate = true;
+    const by = {}; for (let i = 0; i < N * N; i++) { const x = i % N, z = (i / N) | 0; if (T.free[i] < 0.35 || g.occ[i] || g.road[i] || T.kind[i] === KIND.DIRT || T.kind[i] === KIND.ROCK || T.lip[i] < 4 || g.treeAt.has(i) || g.water.levee[i] > 0 || T.bed[i] < T.base[i]) continue; const k = T.thing(x, z, T.free[i]); if (k && !TALL.has(k)) (by[k] ||= []).push(i); }
+    for (const k of Object.keys({ ...by, ...this.bits })) { // what grows wild here, wherever nothing else stands
+      const L = by[k] || []; let m = this.bits[k]; if (!m || m.instanceMatrix.count < L.length) { if (m) { this.root.remove(m); m.dispose(); } m = this.bits[k] = new THREE.InstancedMesh(things()[k], this.matModel, L.length + 40); m.receiveShadow = true; m.frustumCulled = false; this.root.add(m); }
+      L.forEach((i, j) => { const x = i % N, z = (i / N) | 0, r = hash2(x, z, 41), s = 0.95 + r * 0.5; M.makeRotationY(Math.floor(r * 97) * 1.5708); M.scale(V(s, s * 1.05, s)); M.setPosition(x + 0.5, T.bed[i], z + 0.5); m.setMatrixAt(j, M); m.setColorAt(j, c.setScalar(0.88 + r * 0.24)); }); m.count = L.length; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
   }
 
   buildCrops() {
@@ -584,7 +587,7 @@ export class World {
     S.haze = lerp(S.haze || 0, clamp((g.haze || 0) - 0.12), Math.min(1, dt * 0.8)); fc.lerp(C('#6e665a').multiplyScalar(1 - 0.75 * night), S.haze * 0.85); const fogD = S.fog + S.haze * 0.0135; this.scene.fog.color.copy(fc); this.scene.fog.density = fogD; this.scene.background = null;
     const t = (g.t + g.weather.flip) % YEAR, green = C('#83a94c'), sum = C('#7f9d45'), aut = C('#a99850'), win = C('#8b8a60');
     const gr = t < 6 ? win.lerp(green, smooth(0, 3, t)) : t < 12 ? green.lerp(sum, smooth(7, 10, t)) : t < 18 ? sum.lerp(aut, smooth(12.5, 17, t)) : aut.lerp(win, smooth(18, 20, t));
-    if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); gr.lerp(C(['#7fae45', '#93a471', '#84b248', '#c6b06a', '#5c9440'][g.terrain.site]), g.terrain.site ? 0.45 : 0); gr.lerp(C('#c9ad62'), 0.22 * g.weather.arid + 0.5 * smooth(0.4, 1, g.weather.dryness)); if (this.tone) gr.setRGB(gr.r * this.tone[0], gr.g * this.tone[1], gr.b * this.tone[2]); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
+    if (now.temp > 26) gr.lerp(C('#c4ad55'), 0.25); gr.lerp(C(['#7fae45', '#93a471', '#84b248', '#c6b06a', '#5c9440'][g.terrain.site]), g.terrain.site ? 0.45 : 0); gr.lerp(C('#c9ad62'), 0.22 * g.weather.arid + 0.5 * smooth(0.4, 1, g.weather.dryness)); U.uGrass.value.lerp(gr, dt > 0 ? Math.min(1, dt) : 1);
     U.uLeaf.value.set('#6b9a40').lerp(C('#5f8f38'), smooth(4, 9, t)); const mild = smooth(18, 34, Math.abs(g.weather.lat)); U.uAutumn.value = mild * smooth(13, 16.5, t) * (1 - smooth(22.5, 24, t)); U.uBare.value = mild * (0.62 * smooth(16.5, 18.6, t) * (1 - smooth(22.6, 24, t)) + 0.62 * (1 - smooth(-1, 1.6, t)) * (t < 2 ? 1 : 0));
     const spin = g.weather.gust / 100; S.gust = lerp(S.gust, spin, Math.min(1, dt * 1.6));
     U.uGust.value = S.gust; U.uWind.value.set(Math.cos(now.dir), Math.sin(now.dir));

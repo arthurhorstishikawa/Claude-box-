@@ -199,6 +199,9 @@ JavaScript with a vendored three.js, so it needs no build step.
   milliseconds a frame. Lands nobody has seen lie under cloud, and the camera cannot enter them
   until scouts, sent from the map in Towns, come home. Villages are built inside their own
   128 x 128 valley; the country between can be looked at but not built on.
+  A valley is a piece of its land, not a map laid over it: ground, rock, sand, colours, woods and
+  undergrowth come from the same rules (`Shape` in `js/terrain.js`) inside and outside, and the
+  land's character is part of the seed.
 - **The sky** shows rainbows opposite a low sun after rain, and northern lights on clear dark nights.
 
 Tests: `npx vitest run tests/highwater`.

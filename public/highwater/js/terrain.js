@@ -1,5 +1,6 @@
 // The valley: a meandering river, a fertile floodplain, a safer terrace and wooded hills.
 import { Rng, clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
+import { NAMES, WILDS, wildOf } from './wilds.js';
 
 export const N = 128;
 export const idx = (x, z) => z * N + x;
@@ -11,7 +12,7 @@ export const inside = (x, z) => x >= 0 && z >= 0 && x < N && z < N;
  */
 export const SITES = [
   { name: 'River valley', wide: 1, hill: 1, bare: 11, soil: 1, trees: 1, lean: 0, wet: 1, gale: 1 },
-  { name: 'High valley', wide: 0.72, hill: 1.3, bare: 6, soil: 0.86, trees: 0.9, lean: -4.5, wet: 1.05, gale: 1.5 },
+  { name: 'High valley', wide: 0.72, hill: 1.3, bare: 9, soil: 0.86, trees: 0.9, lean: -4.5, wet: 1.05, gale: 1.5 },
   { name: 'Low country', wide: 1.5, hill: 0.55, bare: 13, soil: 1.1, trees: 0.7, lean: 2, wet: 1.3, gale: 1.2 },
   { name: 'Dry country', wide: 0.9, hill: 0.85, bare: 8, soil: 0.92, trees: 0.2, lean: 4, wet: 0.6, gale: 1 },
   { name: 'Deep forest', wide: 0.85, hill: 0.95, bare: 12, soil: 0.98, trees: 1.6, lean: -1, wet: 1.2, gale: 0.7 },
@@ -20,17 +21,19 @@ export const siteOf = seed => Math.floor(seed / 1e5) % SITES.length;
 /**
  * Latitude and coast ride in the seed too, above the site: 0 there means the first valley's own 45 degrees north,
  * so every seed from before there was a globe still means just what it meant.
+ * Above them stands the land's character (meadows, crags, dunes...), so one number tells the whole of a land.
  */
-export const codeSeed = (n, site, lat, coast) => n + site * 1e5 + (1 + (Math.round(lat) + 90) * 2 + (coast ? 1 : 0)) * 5e5;
-const code = seed => Math.floor(seed / 5e5);
+export const codeSeed = (n, site, lat, coast, wild) => n + site * 1e5 + (1 + (Math.round(lat) + 90) * 2 + (coast ? 1 : 0)) * 5e5 + (NAMES.indexOf(wild) + 1) * 2e8;
+const code = seed => Math.floor(seed / 5e5) % 400;
 export const latOf = seed => { const c = code(seed); return c ? ((c - 1) >> 1) - 90 : 45; };
 export const coastOf = seed => { const c = code(seed); return c > 0 && ((c - 1) & 1) === 1; };
+export const wildIn = seed => { const k = Math.floor(seed / 2e8), site = siteOf(seed), lat = latOf(seed); return k ? NAMES[k - 1] : site === 0 && lat > 30 ? 'meadow' : wildOf({ kind: 'valley', site, lat }, hash2(seed % 1e5, site, 7)); };
 export const KIND = { GRASS: 0, SAND: 1, ROCK: 2, BED: 3, DIRT: 4 };
 
 /** The lie of a valley, as sums: cheap to make, and it runs on past the edges. */
 export class Shape {
   constructor(seed) {
-    this.seed = seed; this.site = siteOf(seed); this.S = SITES[this.site];
+    this.seed = seed; this.site = siteOf(seed); this.S = SITES[this.site]; this.lat = latOf(seed); this.wild = wildIn(seed);
     const r = this.r = new Rng(seed);
     this.p1 = r.range(0, 6.28); this.p2 = r.range(0, 6.28); this.a1 = r.range(9, 13); this.a2 = r.range(3, 5);
   }
@@ -49,11 +52,48 @@ export class Shape {
     return Math.sqrt(best);
   }
 
-  /** Continuous ground height anywhere, on the map or beyond it. */
+  /** How far the floodplain reaches from the river here. */
+  wide(x, z, west) { return ((west ? 21 : 14) + (noise2(x * 0.035, z * 0.035, this.seed & 1023) - 0.5) * 16) * this.S.wide; }
+  /** How far out in the country a point is: steps from the middle of the valley, give or take, so that nothing follows the edge of the map. */
+  far(x, z) { return Math.hypot(x - 64, z - 64) + (noise2(x * 0.031, z * 0.031, (this.seed & 1023) + 70) - 0.5) * 34; }
+  /** The valley as height() has it, falling away again to open country beyond its shoulders. */
+  bare(x, z, d, west, F) { const v = this.height(x, z, d < 96 ? d : 96 + (1 - Math.exp((96 - d) / 40)) * 34, west, F); return d < 84 ? v : F + 2 + (v - F - 2) * (1 - [0.55, 0.2, 0.82, 0.66, 0.55][this.site] * smooth(84, 140, d)); }
+
+  /**
+   * The ground at any point, on the map or beyond it: the valley, and rising through it the shape of the land it lies in.
+   * What the river has levelled stays level. `o` hears how far the land's character shows (free), how far out this is, and of any lake.
+   */
+  ground(x, z, d, west, F, o) {
+    const v = this.bare(x, z, d, west, F), W = WILDS[this.wild], m = o.far = this.far(x, z), wide = this.wide(x, z, west), k = o.free = smooth(38, 92, m) * smooth(wide - 3, wide + 24, d); o.lake = -99; if (k <= 0) return v;
+    let g = W.ground(x, z, F, d, (this.seed & 1023) + 11, o); if (o.lake > -50) { const open = smooth(108, 122, m) * smooth(0.97, 1, k); g = Math.max(g, o.lake + 0.6 - 7 * open); if (!open) o.lake = -99; } // lakes lie only out in the country
+    g -= v; if (g > 0) { const c = 6 + 74 * smooth(58, 116, m); g = c * Math.tanh(g / c); } return v + g * k; // tall rocks stay low where people live
+  }
+  /** What a square is made of. `h` is its height as it is drawn. */
+  sort(x, z, h, d, F, far) {
+    const s = this.seed & 1023, up = h - F, open = smooth(62, 118, far); if (up < -0.7 && d < 9) return KIND.BED; if (d < 7 && noise2(x * 0.3, z * 0.3, s + 2) > 0.45) return KIND.SAND;
+    if (up > this.S.bare + noise2(x * 0.15, z * 0.15, s) * 5 + (fbm(x * 0.045, z * 0.045, s + 62, 3) - 0.42) * 14 + open * 40) return KIND.ROCK;
+    return this.site === 3 && up > 1 && noise2(x * 0.07, z * 0.07, s + 61) > lerp(0.6, 0.1, open) ? KIND.SAND : KIND.GRASS;
+  }
+  /** Does a tree grow on this square? 0, or 1 to 4: broad, needle, and a cousin of each. Asked with whole numbers. */
+  tree(x, z, h, d, F, free, far) {
+    const s = this.seed & 1023, few = lerp(1, 0.3, smooth(68, 124, far)), r = hash2(x, z, s + 40), up = h - F; if (r > 0.62 * few || up < -0.5 || (this.lat && 25.58 - 0.0072 * this.lat * this.lat - Math.max(0, h - 10) * 0.3 < -5)) return 0;
+    const g = fbm(x * 0.075, z * 0.075, s + 21, 3), thin = WILDS[this.wild].tree[0], p = up > 3 ? smooth(0.42, 0.6, g) * 0.3 : up > 1.2 ? smooth(0.5, 0.64, g) * 0.24 : smooth(0.56, 0.7, g) * 0.1 + (d < 9 ? 0.05 : 0);
+    const q = free > 0 ? smooth(thin - 0.05, thin + 0.09, fbm(x * 0.03, z * 0.03, s + 22, 3)) * 0.22 : 0; if (r >= lerp(Math.min(0.62, p * this.S.trees), q, free) * few) return 0; // woods thin out where nobody walks
+    const type = up > 6 && hash2(x, z, s + 41) > 0.3 || hash2(x, z, s + 41) > (this.site === 1 ? 0.2 : 0.72) ? 1 : 0; return 1 + type + cousin(x, z, type);
+  }
+  /** Smaller things that grow or lie here: the name of one, or nothing. */
+  thing(x, z, free) { let r = hash2(x, z, (this.seed & 1023) + 43) * 16; if (free < 0.35 || r > 1) return null; for (const [k, p] of WILDS[this.wild].props) { if (r < p) return k; r -= p; } return null; }
+  /** Which four models stand for the trees of this land (numbers into models.js forest()). */
+  get woods() {
+    if (this._w) return this._w; const A = Math.abs(this.lat), k = WILDS[this.wild].tree.slice(1), broad = k.filter(v => v !== 1 && v !== 3), pine = k.filter(v => v === 1 || v === 3), dry = this.site === 3 ? 5 : 4;
+    let w = [broad[0] ?? 0, pine[0] ?? 1, broad[1] ?? (broad[0] > 3 ? broad[0] : 2), pine[1] ?? (pine[0] === 3 ? 3 : pine.length ? 1 : 3)]; if (!pine.length && broad[0] > 3) w[1] = w[3] = broad[broad.length - 1];
+    if (A < 24) w = [w[0], ...[w[1], w[2], w[3]].map(v => (v < 4 ? dry : v))]; else if (A > 57) w = w.map(v => (v === 0 ? 2 : v === 1 ? 3 : v)); return (this._w = w); // palms toward the equator, birch and spruce toward the pole
+  }
+
+  /** Continuous height of the valley alone, on the map or beyond it. */
   height(x, z, d = this.riverDist(x, z), west = x < this.riverX(z), F = this.plain(z)) {
     const s = this.seed & 1023;
-    const span = (west ? 21 : 14) + (noise2(x * 0.035, z * 0.035, s) - 0.5) * 16;
-    const wide = span * this.S.wide;
+    const wide = this.wide(x, z, west);
     let h = F + 0.012 * d + (fbm(x * 0.07, z * 0.07, s + 3, 3) - 0.5) * 1.1;
     // an old oxbow: a low swale that floods first
     const ox = Math.abs(d - wide * 0.62) / 2.6;
@@ -82,21 +122,12 @@ export class Terrain extends Shape {
 
   generate(r) {
     const s = this.seed & 1023;
-    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
-      const i = idx(x, z), d = this.riverDist(x + 0.5, z + 0.5);
-      let h = this.height(x + 0.5, z + 0.5);
-      const channel = d < 5;
-      h = channel ? Math.round(h * 4) / 4 : Math.round(h * 2) / 2;
-      this.base[i] = h; this.dist[i] = d;
-      const above = h - this.plain(z);
-      let k = KIND.GRASS;
-      if (above < -0.7) k = KIND.BED;
-      else if (d < 7 && noise2(x * 0.3, z * 0.3, s + 2) > 0.45) k = KIND.SAND;
-      else if (above > this.S.bare + noise2(x * 0.15, z * 0.15, s) * 5) k = KIND.ROCK;
-      if (this.site === 3 && k === KIND.GRASS && above > 1 && noise2(x * 0.07, z * 0.07, s + 61) > 0.6) k = KIND.SAND;
-      this.kind[i] = k;
+    const o = {}; this.free = new Float32Array(N * N); this.out = new Float32Array(N * N);
+    for (let z = 0; z < N; z++) { const F = this.plain(z + 0.5), rx = this.riverX(z + 0.5); for (let x = 0; x < N; x++) {
+      const i = idx(x, z), d = this.riverDist(x + 0.5, z + 0.5), h = level(this.ground(x + 0.5, z + 0.5, d, x + 0.5 < rx, F, o), d), above = h - F;
+      this.base[i] = h; this.dist[i] = d; this.free[i] = o.free; this.out[i] = o.far; this.kind[i] = this.sort(x + 0.5, z + 0.5, h, d, F, o.far);
       this.fert[i] = this.S.soil * clamp(1.05 - Math.max(0, above) * 0.12 + (hash2(x, z, s) - 0.5) * 0.08, 0.35, 1.1);
-    }
+    } }
     // village heart: flat ground on the terrace, a short walk from the water
     let best = -1e9; this.home = { x: 40, z: 64 };
     for (let z = 44; z < 84; z += 1) for (let x = 24; x < 74; x += 1) {
@@ -138,14 +169,9 @@ export class Terrain extends Shape {
     for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) {
       const i = idx(x, z);
       if (this.kind[i] !== KIND.GRASS || this.lip[i] < 3) continue; // the river keeps its banks clear
-      const d = this.dist[i], above = this.base[i] - this.plain(z);
-      const dh = Math.hypot(x - this.home.x, z - this.home.z);
-      if (dh < 9) continue;
-      const g = fbm(x * 0.075, z * 0.075, s + 21, 3);
-      let p = above > 3 ? smooth(0.42, 0.6, g) * 0.3 : above > 1.2 ? smooth(0.5, 0.64, g) * 0.24 : smooth(0.56, 0.7, g) * 0.1 + (d < 9 ? 0.05 : 0);
-      p = Math.min(0.62, p * this.S.trees);
-      if (dh < 16) p *= 0.4;
-      if (hash2(x, z, s + 40) < p) this.trees.push(makeTree(x, z, above > 6 || this.site === 1 || hash2(x, z, s + 41) > 0.72 ? 1 : 0, 0.75 + hash2(x, z, s + 42) * 0.5));
+      const dh = Math.hypot(x - this.home.x, z - this.home.z); if (dh < 9) continue;
+      const k = this.tree(x, z, this.base[i], this.dist[i], this.plain(z + 0.5), this.free[i], this.out[i]);
+      if (k && (dh > 16 || hash2(x, z, s + 44) < 0.4)) this.trees.push(makeTree(x, z, (k - 1) & 1, sizeOf(x, z, s)));
     }
   }
 
@@ -194,4 +220,9 @@ export class Terrain extends Shape {
   }
 }
 
+/** Heights are drawn in half steps, and in quarter steps by the water. */
+export const level = (h, d) => (d < 5 ? Math.round(h * 4) / 4 : Math.round(h * 2) / 2);
+/** Every third tree or so is a cousin of its kind: birch among oak, spruce among pine. */
+export const cousin = (x, z, type) => (hash2(x, z, 71) > (type ? 0.6 : 0.68) ? 2 : 0);
+export const sizeOf = (x, z, s) => 0.75 + hash2(x, z, s + 42) * 0.5;
 export const makeTree = (x, z, type, size) => ({ x, z, type, size, hp: 1, fall: 0, dir: 0, alive: true });

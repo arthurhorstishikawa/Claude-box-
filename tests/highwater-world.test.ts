@@ -9,7 +9,7 @@ import { Globe, LAND, SEA, firstLand } from '../public/highwater/js/globe.js';
 // @ts-expect-error untyped module
 import { WILDS } from '../public/highwater/js/wilds.js';
 // @ts-expect-error untyped module
-import { Terrain, codeSeed, latOf, siteOf } from '../public/highwater/js/terrain.js';
+import { KIND, Terrain, codeSeed, latOf, level, siteOf } from '../public/highwater/js/terrain.js';
 // @ts-expect-error untyped module
 import { Weather } from '../public/highwater/js/weather.js';
 
@@ -17,10 +17,16 @@ const rich = (g: any) => { for (const k in g.res) g.res[k] = 300; };
 const all = (G: any, n = 14) => { const o: any[] = []; for (let z = -n; z <= n + 18; z++) for (let x = -n; x <= n; x++) o.push(G.land(x, z)); return o; };
 
 describe('Highwater, the world beyond the valley', () => {
-  it('leaves the valley people already live in as it was', () => {
-    const G = new Globe(5, 5), T = new Terrain(5); expect(latOf(5)).toBe(45); expect(siteOf(300733)).toBe(3); let off = 0;
-    for (let z = 2; z < 126; z += 4) for (let x = 2; x < 126; x += 4) off = Math.max(off, Math.abs(G.at(x + 0.5, z + 0.5).h - T.height(x + 0.5, z + 0.5)));
-    expect(off).toBeLessThan(6); expect(G.land(0, 0).kind).toBe('valley');
+  it('is one world from one seed: a valley is the very ground, stone, sand and colour the land has there', () => {
+    expect(latOf(5)).toBe(45); expect(siteOf(300733)).toBe(3);
+    for (const [site, lat, wild] of [[0, 45, 'meadow'], [1, 46, 'crags'], [1, 44, 'lakes'], [2, 40, 'steppe'], [3, 25, 'dunes'], [3, 25, 'mesa'], [4, 10, 'karst'], [2, 50, 'fen']] as const) {
+      const seed = codeSeed(1822, site, lat, false, wild), G = new Realm(seed).globe, T = new Terrain(seed), laid = new Set<number>(); expect([siteOf(seed), latOf(seed), T.wild, G.land(0, 0).wild]).toEqual([site, lat, wild, wild]);
+      for (const o of T.outcrops) for (let b = -5; b <= 5; b++) for (let a = -5; a <= 5; a++) laid.add((o.z + b) * 128 + o.x + a);
+      let kinds = 0, high = 0, n = 0, pools = 0; for (let i = 0; i < 16384; i += 3) { if (T.kind[i] === KIND.DIRT || laid.has(i)) continue; const X = i % 128 + 0.5, Z = ((i / 128) | 0) + 0.5, o = G.at(X, Z); n++; if (G.sort(o, X, Z) !== T.kind[i]) kinds++; high = Math.max(high, Math.abs(level(o.h, o.d) - T.base[i])); if (o.h < o.lake) pools++; }
+      expect(n).toBeGreaterThan(4000); expect([kinds, high, pools], wild).toEqual([0, 0, 0]);
+      const steps = (at: number) => { let s = 0; for (let k = 4; k < 124; k++) { const y = (x: number) => { const o = G.at(x + 0.5, k + 0.5); return level(o.h, o.d); }; s += Math.abs(y(at) - y(at - 1)); } return s / 120; }; // no step along the border that is not found just inside and outside it
+      for (const at of [0, 128]) expect(steps(at)).toBeLessThan(1.2 + 2 * Math.max(steps(at - 5), steps(at + 5)));
+    }
   });
 
   it('has seas, ranges, ice and valleys, with the ice near the poles', () => {
