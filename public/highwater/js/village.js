@@ -17,6 +17,7 @@ import { COAL, darkSoon, gate, gateSpot, hoses, lateShift, litAt, rowers, setGat
 import { EASE, FAIR, FIRST_COINS, fair, inherit, standAt } from './market.js';
 import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, shutters, unlearned, PARTS, retire } from './defs.js';
 import { joins, rowOf, tieRows } from './rows.js';
+import { nearest, passing } from './fronts.js';
 import { choose, pull, rents } from './rents.js';
 import { above, coverFor, perch, shun } from './shelter.js';
 import { SPADE, crowd, delve, layer, order, plenty, ready, short } from './level.js';
@@ -1127,6 +1128,9 @@ export class Game {
     const mood = 0.65 + this.spirit * 0.5;
     const bad = clamp(1 - Math.max(0, this.weather.gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45 - Math.min(0.3, (this.ice || 0) * 0.3), 0.15, 1);
     const spell = this.weather.heatSpell(this.t); if (spell && this.warned.dome !== spell.id && this.t > spell.t0 + 0.35) { this.warned.dome = spell.id; this.say('The air stands still. The old folk say this heat will sit here for days.', 'bad'); this.emit('swelter', {}); }
+    const F = nearest(this.weather.systems, this.t); if (F && this.t > passing(F) + 0.09 && this.t > this.began + 0.5 && this.warned.front !== F.id) { // tell it once the change can be felt
+      this.warned.front = F.id; const was = Math.round(F.was ?? now.temp), is = Math.round(now.temp), cold = F.fr.kind === 'cold'; if (cold ? was - is > 2 : true) this.say(cold ? `A cold front has gone over: ${was}° to ${is}° in a few hours` : 'A warm front has gone over. Milder days ahead', 'info', { front: true });
+    } else { const n = nearest(this.weather.systems, this.t, 0, 0.12); if (n) n.was = now.temp; }
     this.noon = noonRest(this); const open = bad * toil(now.temp); // in the open, with no tree near
     let season = now.temp > 8 ? 1 : now.temp > 1 ? 0.65 : 0.42;
     // builders, diggers, menders
@@ -1460,7 +1464,7 @@ export class Game {
   trackStorms() {
     const now = this.weather.now, W = this.weather;
     const s = now.storm;
-    if (!this.report && s && now.stormK > 0.12 && !['fog', 'heat', 'frost', 'rain', 'snow'].includes(s.type)) {
+    if (!this.report && s && now.stormK > 0.12 && !['fog', 'heat', 'frost', 'rain', 'snow', 'cold', 'warm'].includes(s.type)) {
       this.report = { type: s.type, p: s.power, wind: 0, hail: 0, crest: 0, dead: 0, dmg: 0, crop: 0, food: 0, trees: 0, lost: [], until: s.t0 + s.dur + (s.type === 'icejam' ? 0.45 : 0), t0: this.t };
       this.emit('storm', { s });
     }

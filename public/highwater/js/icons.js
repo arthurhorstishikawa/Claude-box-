@@ -42,6 +42,8 @@ P.twister = '<path d="M2 3h20v3H2zM5 8h15v2.500H5zM8 12.500h10V15H8zM10 17h6v2h-
 P.icestorm = '<path d="M6 11a4 4 0 0 1-.5-8A6.500 6.500 0 0 1 18 4a3.500 3.500 0 0 1 0 7z"/><path d="M5 13h4l-2 9zM10.500 13h4l-2 7zM16 13h4l-2 9z" fill="#bfe8f5"/>';
 P.dust = '<path d="M2 5h13v2H2zM7 9h15v2H7zM2 13h17v2H2zM6 17h12v2H6z"/><path d="M18 4h3v3h-3zM2 9h3v2H2zM21 14h2v3h-2zM2 18h2v2H2z" fill="#e0b070"/>';
 P.icejam = '<path d="M2 11l6-7 5 4 5-5 4 8z" fill="#dff4fb"/><path d="M2 14c3-2 4 1 6.500 0s3.500-2 6 0 4 0 7.500-1v3c-3 2-5 1-7 0s-4 1-6.500 1S5 15 2 17zM2 20c3-1 5 0 7 0s4-2 6 0 4 0 7-1v3H2z" fill="#8fd3e8"/>';
+P.cold = '<path d="M1 7h22v3H1z" fill="#7db8ff"/><path d="M2 10h6l-3 7zM9 10h6l-3 7zM16 10h6l-3 7z" fill="#7db8ff"/>';
+P.warm = '<path d="M1 14h22v3H1z" fill="#ff8a5c"/><path d="M2 14a3.500 3.500 0 0 1 7 0zM8.500 14a3.500 3.500 0 0 1 7 0zM15 14a3.500 3.500 0 0 1 7 0z" fill="#ff8a5c"/>';
 P.deluge = P.flood; P.blizzard = P.snow;
 export const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[k] || P.cloud}</svg>`;
 const cache = {};
