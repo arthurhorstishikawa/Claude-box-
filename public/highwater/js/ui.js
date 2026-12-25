@@ -1,6 +1,6 @@
 // Heads-up display, sheets and cards. Phone first, thumbs first.
 import { BEASTS, HAY, RESTED, TIRED } from './land.js';
-import { BUILD, faces, DEEP, GOODS, GROUPS, LOW, WALLS, FOLK, LORE, RECIPE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, hailproof, resist, rooms, unlearned } from './defs.js';
+import { mates, warmOf, BUILD, faces, DEEP, GOODS, GROUPS, LOW, WALLS, FOLK, LORE, RECIPE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, hailproof, resist, rooms, unlearned } from './defs.js';
 import { bees } from './crafts.js';
 import { DOES, DRAW, GIVES } from './power.js';
 import { aim, chance, defence, force, landed, marchOut, marchers, payOff, soldiers, whither } from './war.js';
@@ -359,7 +359,8 @@ export class UI {
       if (b.kind === 'tower' || b.kind === 'ballista') { const k = aim(g.weather.now, g.isNight); rows.push(`<div class="line"><span>Aim in this weather</span><b>${Math.round(k * 100)}%</b></div>${meter(k)}<p>${!g.assigned(b) ? '<b>Nobody is on watch.</b>' : b.kind === 'ballista' ? (g.weather.now.wind > 60 || g.weather.now.rain > 0.6 ? '<b>Too wet or windy to shoot.</b>' : 'Reaches 26 paces.') : 'Reaches 15 paces. Raiders are seen most of a day off.'}</p>`); }
       if (b.kind === 'armoury') rows.push(`<p>${b.full ? 'Every guard is armed.' : b.lack ? `<b>Waiting for ${b.lack}.</b>` : g.assigned(b) ? 'The hammers ring.' : '<b>No armourer.</b>'} <b>${Math.floor(g.arms)}</b> sets ready.</p>`);
       if (WALLS.includes(b.kind)) rows.push('<p>Your folk pass through the gates. Raiders have to break it or walk round.</p>');
-      if (d.warm) rows.push(`<p>Thick walls: its people burn <b>${Math.round(d.warm * b.wall * 100)}%</b> less wood.</p>`);
+      if (warmOf(b)) rows.push(`<p>${d.warm ? 'Thick walls' : 'Shared walls'}: its people burn <b>${Math.round(warmOf(b) * b.wall * 100)}%</b> less wood.</p>`);
+      if (mates(b)) rows.push(`<p>Joined to the house${mates(b) > 1 ? 's on both sides' : ' beside it'}. The row keeps warmer and stands firmer in wind, but fire crosses from one to the next.</p>`);
     }
     if (b.kind === 'hearth') rows.push('<p>Folk with nowhere drier to go shelter here. The bell calls everyone in.</p>');
     if (d.resist < 200 && b.kind !== 'bridge') rows.push(`<p>Stands wind to <b>${resist(b)} km/h</b>${b.kind === 'mill' && !b.furl ? `, or <b>${resist({ ...b, furl: true })}</b> with sails furled` : ''}${hailproof(b) < 9 ? `, hail to <b>${hailproof(b)} cm</b>` : ''}. Trees upwind here cut the wind by <b>${Math.round(g.shelterAt(c.x, c.z) * 100)}%</b>.</p>`);

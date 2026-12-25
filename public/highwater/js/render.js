@@ -648,7 +648,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
   ghost(kind, f, rot, ok) {
     if (this.gh) { this.root.remove(this.gh); this.gh.children[0].geometry.dispose(); this.gh = null; }
     if (!kind) return;
-    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, race: WHEELS.includes(kind) ? this.g.race(f, rot) : undefined, big: 1.5, w: f.w, d: f.d, rot, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
+    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, race: WHEELS.includes(kind) ? this.g.race(f, rot) : undefined, big: 1.5, w: f.w, d: f.d, rot, row: ok ? this.g.rowAt(kind, f, rot) : null, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
     m.rotation.y = kind === 'bridge' ? 0 : rot * Math.PI / 2; G.add(m);
     if (faces(kind)) { // an arrow on the ground shows which side the door is on
       const a = this.arrow ||= new THREE.ShapeGeometry(new THREE.Shape([[-0.26, 0], [-0.26, 0.6], [-0.7, 0.6], [0, 1.4], [0.7, 0.6], [0.26, 0.6], [0.26, 0]].map(p => new THREE.Vector2(...p)))).rotateX(Math.PI / 2), q = new THREE.Mesh(a, new THREE.MeshBasicMaterial({ color: '#ffd45e', side: THREE.DoubleSide, depthTest: false, transparent: true })); q.position.set(0, 0.3, (rot % 2 ? f.w : f.d) / 2 + 0.15); q.renderOrder = 9; m.add(q);

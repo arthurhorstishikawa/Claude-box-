@@ -5,7 +5,7 @@ import { Rng, clamp, hash2, lerp, smooth } from './util.js';
 import { N, SITES, siteOf } from './terrain.js';
 import { BIG, SYS, Weather, YEAR } from './weather.js';
 import { Globe } from './globe.js';
-import { BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
+import { warmOf, BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
 import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
@@ -222,7 +222,7 @@ export class Realm {
     for (const b of d.buildings) {
       const D = BUILD[b.kind], n = at.get(b.id) || 0, eff = (q > b.fq && !D.floats ? 0 : 1) * (0.4 + 0.6 * b.hp), k = n * work * eff;
       if (b.prog < 1) { b.prog = Math.min(1, b.prog + dt * 2.6 * Math.min(3, free) * DUTY * bad / D.work); continue; }
-      if (D.house) { const m = rooms(b, 'house'); beds += m; warm += m * b.wall * (D.warm || 0); }
+      if (D.house) { const m = rooms(b, 'house'); beds += m; warm += m * b.wall * warmOf(b); }
       if (b.kind === 'field') this.crop(b, d, now, W, C, q, n, wet, dt, gain, r); else if (b.kind === 'fold') this.flock(T, b, d, now, W, C, q, n * DUTY * 1.6, dt, gain);
       else if (b.kind === 'lumber') { const cut = k * 17 * bad; b.cut = (b.cut || 0) + cut; if (d.trees.length > 90) gain('wood', cut * (1 + Math.min(0.6, saw))); if (b.cut > 8) { b.cut -= 8; if (d.trees.length > 90 && r.chance(0.7)) { const i = r.int(0, d.trees.length / 3 - 1) * 3; if (b.replant === false) d.trees.splice(i, 3); else d.trees[i + 2] = 30; } } }
       else if (b.kind === 'quarry') gain('stone', k * 8 * bad * (1 + 0.5 * (b.drive || 0))); else if (b.kind === 'weaver') gain('cloth', k * 2.6 * (1 + 0.8 * (b.drive || 0))); else if (b.kind === 'claypit') { if (now.temp > -2) gain('clay', k * 10 * bad); }

@@ -168,6 +168,9 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Floors** (`up` in `models.js`): new floors stand on the house, in its own walls, on a beam with joist ends
   showing. Timber houses over four storeys get stone lower down. A half-built house is the finished model
   cut off at the height reached, inside scaffolding.
+- **Rows** (`rows.js`): houses set wall to wall along a street join. `b.row` holds who stands at the left and
+  right end; `models.js` builds out to the plot edge there and trims eaves, windows and log ends. A shared
+  wall saves firewood and steadies both in wind, and fire can cross it.
 - **Drying** (`Water.evaporate`, `Water.drain`): floods run back to the river, soak in, and dry with warmth and
   wind. Soil drains to 55%, so pools sink away, except on low ground by the river, in high water or frost.
 - **Power shafts** (`power.js`, `shafts.js`): shafts laid from a windmill or water mill drive looms,

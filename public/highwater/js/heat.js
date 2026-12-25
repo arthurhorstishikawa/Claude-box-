@@ -1,7 +1,7 @@
 // Great heat, and what people do about it: slower work, a rest in the shade at midday, and water within reach.
 import { clamp, smooth } from './util.js';
 import { N, KIND, idx, inside } from './terrain.js';
-import { BUILD } from './defs.js';
+import { warmOf, BUILD } from './defs.js';
 import { frail } from './people.js';
 import { canopy } from './forest.js';
 
@@ -25,7 +25,7 @@ export function feltAt(g, b, temp) {
 }
 /** And how hot it is for one person where they are. Thick walls keep a house cool. */
 export function feltBy(g, p, temp) {
-  if (p.inside) { const h = g.bmap?.get(p.home), D = h && BUILD[h.kind]; return temp - 5 - 5 * (D?.warm || 0) - (D?.cool || 0) - (h ? 3 * shadeOn(g, h) : 0); }
+  if (p.inside) { const h = g.bmap?.get(p.home), D = h && BUILD[h.kind]; return temp - 5 - 5 * (h ? warmOf(h) : 0) - (D?.cool || 0) - (h ? 3 * shadeOn(g, h) : 0); }
   return temp - COOLER * shadeAt(g, p.x, p.z) - (p.at === 'rest' ? 1 : 0) + (p.at === 'work' || p.at === 'build' || p.at === 'dig' ? 2 : 0);
 }
 

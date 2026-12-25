@@ -11,6 +11,10 @@ const model = (kind: string, o = {}) => { const g = M.building({ kind, w: BUILD[
 const HOUSES = ['hut', 'pile', 'longhouse', 'round', 'brickhouse', 'cob', 'store', 'weaver', 'guard', 'armoury', 'school', 'warehouse', 'granary', 'smithy', 'fisher', 'court'];
 
 describe('Highwater: building models', () => {
+  it('houses in a row meet at the edge of the plot and nowhere cross it, and a taller one keeps its own eaves above', () => {
+    for (const k of ['hut', 'longhouse', 'brickhouse', 'town', 'cob', 'pile']) { const e = BUILD[k].w / 2, b = model(k, { row: [null, [9, 99, 99]] }).boundingBox; expect(b.max.x, k).toBeCloseTo(e, 1); expect(b.min.x, k).toBeLessThan(-1); }
+    expect(model('hut', { lv: 2, row: [null, [9, 1.48, 2.48]] }).boundingBox.max.x).toBeGreaterThan(1.55); expect(model('hut', { lv: 0, row: [null, [9, 1.48, 2.48]] }).boundingBox.max.x).toBeCloseTo(1.5, 1);
+  });
   it('each new floor lifts the roof by one storey and hardly widens the house', () => {
     for (const k of HOUSES) { expect(TALL).toContain(k); const h = [0, 1, 2, 5].map(lv => model(k, { lv }).boundingBox), top = h.map(b => b.max.y); expect(top[1] - top[0], k).toBeCloseTo(1.1, 0); expect(top[3] - top[2], k).toBeCloseTo(3.3, 0); for (const b of h) { expect(b.max.x, k).toBeLessThan(h[0].max.x + 0.3); expect(b.max.z, k).toBeLessThan(Math.max(h[0].max.z, BUILD[k].d / 2) + 0.3); } }
   });

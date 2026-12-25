@@ -57,7 +57,7 @@ const C = {
   brick: '#a8583c', brick2: '#96492f', tile: '#7c3a2a', tile2: '#8c4631', turf: '#6f8d43', turf2: '#5d7a38', sod: '#6a5237', sod2: '#5b452e', iron: '#4a5056', clay: '#a06c48', clay2: '#8a5a3b', ember: '#ff8a3a', pane: '#bfe0dc',
 };
 
-let shabby = 1, seed0 = 1, heavy = false; // wall soundness of the building being modelled: weak walls show gaps
+let shabby = 1, seed0 = 1, heavy = false, row = null, half = 0, top0 = 0; // `row`: who is joined on at the left and right end, `half`: from the middle to the edge of the plot // wall soundness of the building being modelled: weak walls show gaps
 
 function frame(w, d, h, o, wall, wall2, B, gate = true) {
   if (heavy && gate) return courses(w, d, h, o, C.stone, C.stone2, B, 0.24);
@@ -174,7 +174,7 @@ function lite(B, x, y, z, side = 0, shut = true, w = 0.32, h = 0.38) {
  *  the house itself, windows in line. Timber floors lean out a little over the one below. Very tall timber houses have stone lower down.
  *  Returns where the roof goes: [height, width, depth]. */
 function up(b, B, w, d, y, how, c1, c2, roof = C.thatch2) {
-  const n = Math.min(b.lv || 0, 14); if (!n) return [y, w, d]; let W = w, D = d; const q = k => hash2(k, seed0, 63), out = !heavy && n < 5 && w > 2.25 && q(1) > 0.45;
+  const n = Math.min(b.lv || 0, 14); top0 = y + n * STOREY; if (!n) return [y, w, d]; let W = w, D = d; const q = k => hash2(k, seed0, 63), out = !heavy && n < 5 && w > 2.25 && q(1) > 0.45;
   for (let k = 0; k < n; k++) {
     const st = heavy && k < n - 3 ? 'stone' : how, j = st === 'log' || st === 'plaster' ? 0.07 : 0, Y = y + k * STOREY, h = STOREY - 0.14, bot = Y + 0.14, last = W; W = w + 2 * j; D = d + 2 * j;
     if (st === 'brick' || st === 'stone') B.push([-W / 2 - 0.05, Y, -D / 2 - 0.05, W + 0.1, 0.14, D + 0.1, st === 'brick' ? '#d8cdb4' : C.stone2]);
@@ -212,6 +212,19 @@ function ropes(b, w, d, top, B) {
   }
 }
 
+/** How wide to build: out to the edge of the plot wherever another house is joined on. */
+let lastW = 0;
+const reach = w => ((lastW = w), row ? (row[0] ? half : w / 2) + (row[1] ? half : w / 2) : w);
+/** Set a house in a row in its place, and trim whatever would run into the next one: eaves, log ends, side windows, firewood. A house that stands
+ *  taller than its neighbour keeps all that above the neighbour's roof. */
+function party(B, edge) {
+  const wide = { l: row[0] ? edge : 0, r: row[1] ? edge : 0 }, own = lastW / 2, mid = ((wide.r || own) - (wide.l || own)) / 2, out = [];
+  for (const q of B) {
+    let x0 = q[0] + mid, x1 = x0 + q[3]; const y = q[1] + q[4] * 0.5; if (row[0] && (top0 <= row[0][1] + 0.35 || y < row[0][2])) x0 = Math.max(x0, -edge); if (row[1] && (top0 <= row[1][1] + 0.35 || y < row[1][2])) x1 = Math.min(x1, edge);
+    if (x1 - x0 > 0.02) { q[0] = x0; q[3] = x1 - x0; out.push(q); }
+  }
+  return out;
+}
 /** A building as one mesh. */
 export const building = b => mesh(boxes(b), b.id || 1);
 function boxes(b) {
@@ -229,6 +242,7 @@ function boxes(b) {
     for (let k = 0; k < 5 - Math.floor(P * 4); k++) B.push([-w / 2 + 0.1 + (k % 3) * 0.2, 0.05 + ((k / 3) | 0) * 0.15, d / 2 - 0.55, 0.17, 0.14, 0.9, k % 2 ? C.log2 : C.plank]);
     return B;
   }
+  row = b.row && (b.row[0] || b.row[1]) ? b.row : null; half = w0 / 2; top0 = 0;
   switch (b.kind) {
     case 'hearth': {
       for (let k = 0; k < 10; k++) { const a = k / 10 * 6.283; B.push([Math.cos(a) * 0.72 - 0.15, 0, Math.sin(a) * 0.72 - 0.15 + 0.35, 0.3, 0.26, 0.3, k % 2 ? C.stone : C.stone2]); }
@@ -249,14 +263,14 @@ function boxes(b) {
       ropes(q, 1.8, 1.6, o + 1.6, B); break;
     }
     case 'hut': {
-      const o = stilts(q, B), w = 2.5, d = 2.3;
+      const o = stilts(q, B), w = reach(2.5), d = 2.3;
       B.push([-w / 2 - 0.06, o - 0.12, -d / 2 - 0.06, w + 0.12, 0.22, d + 0.12, C.stone]);
       frame(w, d, 1.35, o + 0.06, C.log, C.log2, B); windows(w, d, o, B);
       const [y, W, D] = up(b, B, w, d, o + 1.36, 'log', C.log, C.log2), t = gable(W, D, y, hp, C.thatch, C.thatch2, B, s, 0.27);
       B.push([w * 0.22, y + 0.14, -0.55, 0.36, t - y + 0.36, 0.36, C.stone2]); ropes(q, W, D, t, B); break;
     }
     case 'longhouse': {
-      const o = stilts(q, B), w = 4.5, d = 2.4;
+      const o = stilts(q, B), w = reach(4.5), d = 2.4;
       B.push([-w / 2 - 0.08, o - 0.12, -d / 2 - 0.08, w + 0.16, 0.42, d + 0.16, C.stone]);
       frame(w, d, 1.5, o + 0.2, C.log, C.plank, B); windows(w, d, o + 0.2, B);
       B.push([-w * 0.3, o + 0.7, d / 2 - 0.02, 0.4, 0.4, 0.05, C.glow, { glow: 1 }]);
@@ -274,7 +288,7 @@ function boxes(b) {
       B.push([0.55, 1.5, -0.5, 0.26, 0.6, 0.26, C.stone2], [0.62, 0.42, d / 2 - 0.02, 0.32, 0.28, 0.05, C.glow, { glow: 1 }]); ropes(q, w, d, 1.9, B); break;
     }
     case 'pile': {
-      const o = stilts(q, B), w = 2.3, d = 2.1; frame(w, d, 1.25, o + 0.04, C.plank, C.plank2, B); windows(w, d, o, B);
+      const o = stilts(q, B), w = reach(2.3), d = 2.1; frame(w, d, 1.25, o + 0.04, C.plank, C.plank2, B); windows(w, d, o, B);
       const [y, W, D] = up(b, B, w, d, o + 1.3, 'log', C.plank, C.plank2), t = gable(W, D, y, hp, C.thatch2, '#a48f4d', B, s, 0.3, 0.3);
       for (let k = 0; k < 7; k++) B.push([-1.36 + k * 0.45, o, 1.24, 0.06, 0.42, 0.06, C.log2]); B.push([-1.36, o + 0.42, 1.23, 2.76, 0.07, 0.08, C.log2]);
       B.push([-1.15, 0, 0.9, 0.5, 0.18, 1.3, C.log2], [-1.05, 0.12, 1.0, 0.3, 0.1, 1.1, C.dark]); ropes(q, W, D, t, B); break;
@@ -292,15 +306,15 @@ function boxes(b) {
       clutter(2.7, 2.7, o, B); ropes(q, 2.4, 2.4, top + 1.4, B); break;
     }
     case 'brickhouse': {
-      const o = stilts(q, B), w = 2.4, d = 2.3; B.push([-w / 2 - 0.07, o - 0.12, -d / 2 - 0.07, w + 0.14, 0.24, d + 0.14, C.stone2]);
+      const o = stilts(q, B), w = reach(2.4), d = 2.3; B.push([-w / 2 - 0.07, o - 0.12, -d / 2 - 0.07, w + 0.14, 0.24, d + 0.14, C.stone2]);
       courses(w, d, 1.4, o + 0.06, C.brick, C.brick2, B, 0.2); windows(w, d, o + 0.06, B); for (const x of [-w / 2 - 0.02, w / 2 - 0.12]) for (const z of [-d / 2 - 0.02, d / 2 - 0.12]) B.push([x, o, z, 0.15, 1.46, 0.15, C.white]);
       B.push([w * 0.24 - 0.05, o + 0.44, d / 2 - 0.02, 0.46, 0.08, 0.1, C.white]); const [y, W, D] = up(b, B, w, d, o + 1.46, 'brick', C.brick, C.brick2, C.tile2), t = gable(W, D, y, hp, C.tile, C.tile2, B, s, 0.27, 0.2);
       B.push([w * 0.2, y + 0.04, -0.62, 0.4, t - y + 0.56, 0.4, C.brick2], [w * 0.2 - 0.04, t + 0.56, -0.66, 0.48, 0.1, 0.48, C.stone2]); ropes(q, W, D, t, B); break;
     }
     case 'town': {
-      const o = stilts(q, B), w = 2.5, d = 2.4; B.push([-w / 2 - 0.07, o - 0.12, -d / 2 - 0.07, w + 0.14, 0.24, d + 0.14, C.stone2]);
+      const o = stilts(q, B), w = reach(2.5), d = 2.4; B.push([-w / 2 - 0.07, o - 0.12, -d / 2 - 0.07, w + 0.14, 0.24, d + 0.14, C.stone2]);
       courses(w, d, 1.1, o + 0.06, C.brick, C.brick2, B, 0.2);
-      const n = 2 + Math.min(b.lv || 0, 14), Y = o + 1.16 + n; for (let f = 0; f < n; f++) { const y = o + 1.16 + f * 1.0, W = w + 0.16 + Math.min(f, 1) * 0.1, D = d + 0.16 + Math.min(f, 1) * 0.1; courses(W, D, 0.92, y + 0.08, C.white, '#e3dac4', B, 0.23, false); B.push([-W / 2 - 0.03, y, -D / 2 - 0.03, W + 0.06, 0.1, D + 0.06, C.log]);
+      const n = 2 + Math.min(b.lv || 0, 14), Y = o + 1.16 + n; top0 = Y; for (let f = 0; f < n; f++) { const y = o + 1.16 + f * 1.0, W = w + 0.16 + Math.min(f, 1) * 0.1, D = d + 0.16 + Math.min(f, 1) * 0.1; courses(W, D, 0.92, y + 0.08, C.white, '#e3dac4', B, 0.23, false); B.push([-W / 2 - 0.03, y, -D / 2 - 0.03, W + 0.06, 0.1, D + 0.06, C.log]);
         for (let k = 0; k < 4; k++) for (const e of [-1, 1]) B.push([-W / 2 + k * (W - 0.12) / 3, y + 0.08, e > 0 ? D / 2 - 0.07 : -D / 2 - 0.02, 0.12, 0.92, 0.09, C.log]); for (const e of [-1, 1]) for (const z of [-D / 2, -0.06, D / 2 - 0.12]) B.push([e > 0 ? W / 2 - 0.07 : -W / 2 - 0.02, y + 0.08, z, 0.09, 0.92, 0.12, C.log]);
         for (let k = 0; k < 3; k++) { const x = -W / 2 + 0.06 + (k + 0.5) * (W - 0.12) / 3 - 0.16; lite(B, x, y + 0.36, D / 2, 0, false); if (n < 8) B.push([x, y + 0.36, -D / 2 - 0.04, 0.32, 0.38, 0.05, C.glow, { glow: 1 }]); } for (const e of [-1, 1]) lite(B, e * W / 2, y + 0.36, 0.28, e, false); if (f === 0 || n < 5) for (let k = 0; k < 5; k++) B.push([-W / 2 + 0.1 + k * (W - 0.3) / 4, y - 0.06, D / 2 - 0.06, 0.1, 0.1, 0.16, C.log2]); }
       lite(B, 0.56, o + 0.42, d / 2, 0, true); lite(B, -0.88, o + 0.42, d / 2, 0, true); const t = gable(w + 0.26, d + 0.26, Y, hp, C.tile, C.tile2, B, s, 0.33, 0.16);
@@ -319,7 +333,7 @@ function boxes(b) {
       B.push([-0.12, o + 0.1, -0.12, 0.24, 1.3, 0.24, C.log], [-0.75, o + 1.3, -0.75, 1.5, 0.9, 1.5, C.green], [-0.5, o + 2.1, -0.5, 1, 0.5, 1, '#6f9a45'], [1.5, y, -1.9, 0.42, 1.2, 0.42, C.brick2], [-1.9, y, 1.3, 0.42, 1.2, 0.42, C.brick2]); break;
     }
     case 'cob': { // flat-roofed, with beam ends poking through thick, rounded walls
-      const o = stilts(q, B), w = 2.4, d = 2.3, H = 1.4, a = '#c08f63', a2 = '#b58459'; B.push([-w / 2 - 0.08, o - 0.12, -d / 2 - 0.08, w + 0.16, 0.24, d + 0.16, C.stone2]); courses(w, d, H, o + 0.06, a, a2, B, 0.28); windows(w, d, o + 0.06, B); const y = up(b, B, w, d, o + 0.06 + H, 'cob', a, a2, a2)[0];
+      const o = stilts(q, B), w = reach(2.4), d = 2.3, H = 1.4, a = '#c08f63', a2 = '#b58459'; B.push([-w / 2 - 0.08, o - 0.12, -d / 2 - 0.08, w + 0.16, 0.24, d + 0.16, C.stone2]); courses(w, d, H, o + 0.06, a, a2, B, 0.28); windows(w, d, o + 0.06, B); const y = up(b, B, w, d, o + 0.06 + H, 'cob', a, a2, a2)[0];
       for (let k = 0; k < 6; k++) if (hash2(k, s, 9) < hp * 1.12) B.push([-w / 2 + k * w / 6, y, -d / 2, w / 6, 0.16, d, k % 2 ? '#a97d55' : '#b38860']); for (const z of [-d / 2 - 0.05, d / 2 - 0.13]) B.push([-w / 2 - 0.05, y, z, w + 0.1, 0.34, 0.18, a]); for (const x of [-w / 2 - 0.05, w / 2 - 0.13]) B.push([x, y, -d / 2, 0.18, 0.34, d, a2]);
       for (let k = 0; k < 5; k++) for (const z of [d / 2, -d / 2 - 0.26]) B.push([-w / 2 + 0.22 + k * 0.46, y - 0.2, z, 0.1, 0.1, 0.26, C.log]); B.push([-0.75, 0, d / 2 + 0.3, 0.3, 0.36, 0.3, C.clay], [-0.4, 0, d / 2 + 0.42, 0.22, 0.26, 0.22, '#b07a53']); for (let k = 0; k * 0.32 < y + 0.2; k++) B.push([w / 2 + 0.08, 0.1 + k * 0.32, 0.2, 0.06, 0.06, 0.42, C.log2]); for (const z of [0.18, 0.6]) B.push([w / 2 + 0.07, 0, z, 0.08, y + 0.5, 0.06, C.log]);
       ropes(q, w, d, y + 0.3, B); break;
@@ -557,7 +571,7 @@ function boxes(b) {
       break;
     }
   }
-  return B;
+  return row ? party(B, w0 / 2) : B;
 }
 
 export function trees(low = false) {

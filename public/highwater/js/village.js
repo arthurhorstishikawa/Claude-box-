@@ -12,7 +12,8 @@ import { PACE, TRADE, TRADES, ageOf, appetite, best, frail, grown, learn, lives,
 import { feltAt, hasWater, noonRest, restSpot, shadeOn, swelter, toil, watered } from './heat.js';
 import { canopy, carry, errand, keepAt, keepBest, kept, leaveStump, packTrees, replant, scorch, snap, sowing, tendTrees, unpackTrees, wanting } from './forest.js';
 import { BEASTS, healScars, lieFallow, mendSoil, muck, reaped, sicken, slideRisk, slopes, sow, tend, TIRED, watchHills } from './land.js';
-import { DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, unlearned } from './defs.js';
+import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, unlearned } from './defs.js';
+import { joins, rowOf, tieRows } from './rows.js';
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
 import { DRAW, GIVES, drive, nets, threshed } from './power.js';
 import { bathed, bees, breadOf, cheer, crafts, spoil, wheelRun, wheelStuck } from './crafts.js';
@@ -126,7 +127,7 @@ export class Game {
   /** Firewood saved by thick walls, and by living close to a furnace. */
   get warmth() {
     let s = 0, n = 0; const hot = this.buildings.filter(b => b.kind === 'furnace' && b.lit > 0.3);
-    for (const b of this.buildings) { const d = BUILD[b.kind]; if (!d.house || b.prog < 1) continue; const r = rooms(b, 'house'); n += r; s += r * Math.max(b.wall * (d.warm || 0), hot.some(f => Math.hypot(f.x - b.x, f.z - b.z) < 9) ? 0.55 : 0); }
+    for (const b of this.buildings) { const d = BUILD[b.kind]; if (!d.house || b.prog < 1) continue; const r = rooms(b, 'house'); n += r; s += r * Math.max(b.wall * warmOf(b), hot.some(f => Math.hypot(f.x - b.x, f.z - b.z) < 9) ? 0.55 : 0); }
     return n ? s / Math.max(n, this.pop) : 0;
   }
   /** Extra wood from the river-driven saws, shared among the woodcutters. */
@@ -224,6 +225,8 @@ export class Game {
     return r;
   }
 
+  /** Who a house set down here would be joined to. */
+  rowAt(kind, f, rot) { if (!joins(kind) || !f.ok) return null; let y = -99; for (let b = f.z; b < f.z + f.d; b++) for (let a = f.x; a < f.x + f.w; a++) y = Math.max(y, this.terrain.base[idx(a, b)]); return rowOf({ kind, rot, x: f.x, z: f.z, w: f.w, d: f.d, y }, this.occ, id => (id ? this.byId(id) : null), N); }
   place(kind, x, z, rot = 0, free = false) {
     const def = BUILD[kind];
     const f = free ? { x, z, w: def.w, d: def.d } : this.canPlace(kind, x, z, rot);
@@ -271,7 +274,7 @@ export class Game {
       for (let j = b.z; j < b.z + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) { const k = idx(i, j), t = this.treeAt.get(k); this.road[k] = 0; this.tread[k] = 0; if (t) { t.alive = false; this.treeAt.delete(k); this.treesDirty = true; } if (T.bed[k] !== b.y && b.kind !== 'bridge') { T.base[k] = T.bed[k] = b.y; this.terrainDirty.add(k); } }
       this.countRoads(); this.refreshGround(); for (const p of this.people) p.path = null;
     }
-    b.rot = (b.rot + 1) % 4; if (WHEELS.includes(b.kind)) this.hang(b); this.shaftV++; this.emit('changed', { b }); return '';
+    b.rot = (b.rot + 1) % 4; if (WHEELS.includes(b.kind)) this.hang(b); this.shaftV++; this.bmap = new Map(this.buildings.map(q => [q.id, q])); tieRows(this, N); this.emit('changed', { b }); return '';
   }
 
   clearAround(x, z, r) {
@@ -1055,7 +1058,7 @@ export class Game {
       f.heat = clamp(f.heat + (2.6 - wet - crew * (tank ? 4.4 : 2.2) - (tank ? 1 : 0)) * dt * 2, 0, 1);
       if (f.b) {
         f.life = 1; if (!this.buildings.includes(f.b)) f.heat = 0;
-        else { this.batter(f.b, 'roof', f.heat * 3 * dt, 'fire'); this.batter(f.b, 'wall', f.heat * 1.7 * dt, 'fire'); this.settle(f.b, 'fire'); if (!this.buildings.includes(f.b)) f.heat = 0; }
+        else { this.batter(f.b, 'roof', f.heat * 3 * dt, 'fire'); this.batter(f.b, 'wall', f.heat * 1.7 * dt, 'fire'); this.settle(f.b, 'fire'); if (!this.buildings.includes(f.b)) f.heat = 0; else if (f.b.row && f.heat > 0.5 && r.chance(1.6 * f.heat * dt)) { const n = f.b.row.map(q => q && this.bmap.get(q[0])).filter(q => q && this.buildings.includes(q)); if (n.length) { const q = n[r.int(0, n.length - 1)], c = this.center(q); this.ignite({ b: q, x: c.x, z: c.z }); } } } // through the shared wall
       }
       else f.life -= dt * f.heat;
       if (f.t && f.life <= 0) f.heat = 0;
@@ -1432,7 +1435,7 @@ export class Game {
     if (this.over) return;
     const dd = dt / DAY, W = this.weather, w = this.water;
     this.real += dt; this.t += dd;
-    this.bmap = new Map(this.buildings.map(b => [b.id, b]));
+    this.bmap = new Map(this.buildings.map(b => [b.id, b])); tieRows(this, N);
     const now = W.update(this.t, dd, this.real);
     for (const e of note(this.book, this.t, dd, now, W.gust, W.discharge)) { if (e.kind === 'record') this.lore++; this.say(e.text, 'info'); }
     // snow lying on the ground, and hail for a while
