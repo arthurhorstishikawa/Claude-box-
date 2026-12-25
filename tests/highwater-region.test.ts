@@ -5,7 +5,7 @@ import { DAY, Game } from '../public/highwater/js/village.js';
 // @ts-expect-error untyped module
 import { Realm } from '../public/highwater/js/region.js';
 // @ts-expect-error untyped module
-import { BUILD, BUILD_ORDER } from '../public/highwater/js/defs.js';
+import { BUILD, BUILD_ORDER, LORE } from '../public/highwater/js/defs.js';
 // @ts-expect-error untyped module
 import { Terrain, siteOf } from '../public/highwater/js/terrain.js';
 // @ts-expect-error untyped module
@@ -23,7 +23,7 @@ const run = (r: any, days: number) => { const end = r.game.t + days; while (r.ga
 
 describe('Highwater houses and workshops', () => {
   it('every building can stand somewhere in the valley, and is listed once', () => {
-    const g = new Game(5); g.era = 9;
+    const g = new Game(5); g.era = 9; for (const k in LORE) g.known[k] = true;
     for (const k of BUILD_ORDER) if (k !== 'bridge') put(g, k);
     expect(new Set(BUILD_ORDER).size).toBe(BUILD_ORDER.length);
     expect(Object.keys(BUILD).filter(k => !BUILD[k].hidden).sort()).toEqual([...BUILD_ORDER].sort());

@@ -12,7 +12,8 @@ import { PACE, TRADE, TRADES, ageOf, appetite, best, frail, grown, learn, lives,
 import { feltAt, hasWater, noonRest, restSpot, shadeOn, swelter, toil, watered } from './heat.js';
 import { canopy, carry, errand, keepAt, keepBest, kept, leaveStump, packTrees, replant, scorch, snap, sowing, tendTrees, unpackTrees, wanting } from './forest.js';
 import { BEASTS, healScars, lieFallow, mendSoil, muck, reaped, sicken, slideRisk, slopes, sow, tend, TIRED, watchHills } from './land.js';
-import { DEEP, LOW, WALLS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms } from './defs.js';
+import { DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, unlearned } from './defs.js';
+import { bathed, bees, breadOf, cheer, crafts, spoil } from './crafts.js';
 
 export const DAY = 80;           // real seconds in a day at normal speed
 export const WATER_RATE = 440 / DAY; // hydraulic seconds per real second: the same water moves in a day however long the day is
@@ -136,6 +137,7 @@ export class Game {
   floor(b) { return b.y + (b.stilts ? 1.25 : 0.12); }
   /** Water above the floor of a building. */
   floodIn(b) {
+    if (BUILD[b.kind].floats) return 0;
     let s = 0, n = 0;
     for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) {
       const i = idx(x, z); s = Math.max(s, this.terrain.bed[i] + this.water.h[i] - (this.water.h[i] > 0.03 ? 0 : 99)); n++;
@@ -177,6 +179,7 @@ export class Game {
   canPlace(kind, x, z, rot = 0) {
     const def = BUILD[kind], f = this.footprint(kind, x, z, rot), T = this.terrain;
     const r = { ok: false, ...f, why: '' };
+    const l = unlearned(this.known, kind); if (l) { r.why = `Learn ${LORE[l].name} in Lore first`; return r; }
     if (f.bad) { r.why = 'Place it on the river'; return r; }
     if (f.x < 2 || f.z < 2 || f.x + f.w > N - 2 || f.z + f.d > N - 2) { r.why = 'Too close to the edge'; return r; }
     let lo = 99, hi = -99, wet = 0, bed = 0;
@@ -223,6 +226,7 @@ export class Game {
     for (let b = f.z; b < f.z + f.d; b++) for (let a = f.x; a < f.x + f.w; a++) y = Math.max(y, this.terrain.base[idx(a, b)]);
     const T = this.terrain;
     const b = { id: this.nextId++, kind, x: f.x, z: f.z, w: f.w, d: f.d, rot, y, prog: 0, hp: 1, roof: 1, wall: 1, base: 1, stilts: !!def.raised, brace: false, want: def.slots || 0, fire: 0 };
+    if (WHEELS.includes(kind)) b.race = this.race(b, rot);
     if (kind === 'field') Object.assign(b, { grow: 0, health: 1, mats: false, fert: 0 });
     if (kind === 'bridge') { b.y = Math.max(T.base[idx(f.x, f.z)], T.base[idx(f.x + f.w - 1, f.z)], T.plain(f.z)) + 0.25; }
     for (let q = f.z; q < f.z + f.d; q++) for (let a = f.x; a < f.x + f.w; a++) {
@@ -243,6 +247,9 @@ export class Game {
   }
 
   /** Turn a standing building a quarter round, or right about if a long one has no room for that. Returns why not, or ''. */
+  /** How far a mill's wheel is from the river on the side it faces, and which way to turn it to be nearest. */
+  race(f, rot) { const [dx, dz] = [[1, 0], [0, -1], [-1, 0], [0, 1]][rot], cx = f.x + (f.w >> 1), cz = f.z + (f.d >> 1); for (let k = 2; k < 9; k++) { const x = cx + dx * k, z = cz + dz * k; if (!inside(x, z)) return 0; if (this.terrain.kind[idx(x, z)] === KIND.BED) return k - 1; } return 0; }
+  riverSide(f, rot) { let best = rot, bd = 99; for (let r = 0; r < 4; r++) { const k = this.race(f, r); if (k && k < bd) { bd = k; best = r; } } return best; }
   turn(b) {
     if (b.w !== b.d) {
       const w = b.d, d = b.w, x = b.x + Math.trunc((b.w - b.d) / 2), z = b.z + Math.trunc((b.d - b.w) / 2), set = v => { for (let j = b.z; j < b.z + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) this.occ[idx(i, j)] = v; };
@@ -251,7 +258,7 @@ export class Game {
       for (let j = b.z; j < b.z + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) { const k = idx(i, j), t = this.treeAt.get(k); this.road[k] = 0; this.tread[k] = 0; if (t) { t.alive = false; this.treeAt.delete(k); this.treesDirty = true; } if (T.bed[k] !== b.y && b.kind !== 'bridge') { T.base[k] = T.bed[k] = b.y; this.terrainDirty.add(k); } }
       this.countRoads(); this.refreshGround(); for (const p of this.people) p.path = null;
     }
-    b.rot = (b.rot + 1) % 4; this.emit('changed', { b }); return '';
+    b.rot = (b.rot + 1) % 4; if (WHEELS.includes(b.kind)) b.race = this.race(b, b.rot); this.emit('changed', { b }); return '';
   }
 
   clearAround(x, z, r) {
@@ -288,7 +295,7 @@ export class Game {
   get matted() { return this.buildings.filter(b => b.kind === 'field' && b.mats); }
   unmatAll() { const L = this.matted; for (const b of L) this.upgrade(b, 'unmat'); return L.length; }
   /** Every roof that can still be roped, and what doing them all costs. */
-  unroped() { return this.known.brace ? this.buildings.filter(b => b.prog >= 1 && !b.brace && b.kind !== 'hearth' && b.kind !== 'bridge' && b.kind !== 'market' && ![...LOW, ...WALLS, ...DEEP].includes(b.kind) && !['rod', 'glass', 'ballista', 'tower'].includes(b.kind)) : []; }
+  unroped() { return this.known.brace ? this.buildings.filter(b => b.prog >= 1 && !b.brace && b.kind !== 'hearth' && b.kind !== 'bridge' && b.kind !== 'market' && ![...LOW, ...WALLS, ...DEEP].includes(b.kind) && !['rod', 'glass', 'hive', 'windpump', 'ballista', 'tower'].includes(b.kind)) : []; }
   ropeAll() { let n = 0; for (const b of this.unroped()) if (this.upgrade(b, 'brace')) n++; return n; }
   /** What needs a decision, worst first. Each says where to look. */
   needs() {
@@ -309,7 +316,7 @@ export class Game {
     const full = RES.filter(k => this.res[k] >= this.capacity - 1); if (full.length) add(`Stores are full of ${full.join(' and ')}`, false, null, 'store');
     return out.sort((a, b) => (b.bad ? 1 : 0) - (a.bad ? 1 : 0));
   }
-  get foodDays() { let bread = 0; for (const b of this.buildings) if (b.kind === 'mill') bread += 30 * (b.power || 0); return this.res.food / Math.max(0.1, (this.mouths - Math.min(this.mouths, bread) / 3) * 0.78); }
+  get foodDays() { const bread = breadOf(this.buildings); return this.res.food / Math.max(0.1, (this.mouths - Math.min(this.mouths, bread) / 3) * 0.78); }
   /** Goods are carried to the nearest store. Roads shorten the carry, so the same crew gets more done; open ground is the plain rate. */
   haul(b) {
     if (b.haul && this.t < b.haul.till) return b.haul.ease;
@@ -433,7 +440,7 @@ export class Game {
       else if (e.type === 'old') { p.dead = true; this.tally('died'); mourn(this.people, p, t, 'of old age'); this.stats.aged = (this.stats.aged || 0) + 1; const b = best(p); this.murmur(`${p.name} has died at ${e.age}${b && b[1] > 0.85 ? `, a master of ${TRADES[b[0]].toLowerCase()}` : ''}`, 'info', p); }
       else if (e.type === 'pair') this.murmur(`${p.name} and ${e.o.name} now share a hearth`, 'good', p);
     }
-    let elders = 0; for (const p of this.people) { if (p.dead) continue; if (old(p, t)) elders++; if (p.job && p.at === 'work') { const b = this.bmap?.get(p.job); if (b && learn(p, b.kind, dt)) { remember(p, t, `Became a master of ${TRADES[TRADE[b.kind]].toLowerCase()}`); this.murmur(`${p.name} is now a master of ${TRADES[TRADE[b.kind]].toLowerCase()}`, 'good', p); this.stats.masters = (this.stats.masters || 0) + 1; } } }
+    const taught = this.buildings.some(b => b.kind === 'school' && b.prog >= 1 && this.workersAt(b)) ? 1.25 : 1; let elders = 0; for (const p of this.people) { if (p.dead) continue; if (old(p, t)) elders++; if (p.job && p.at === 'work') { const b = this.bmap?.get(p.job); if (b && learn(p, b.kind, dt * taught)) { remember(p, t, `Became a master of ${TRADES[TRADE[b.kind]].toLowerCase()}`); this.murmur(`${p.name} is now a master of ${TRADES[TRADE[b.kind]].toLowerCase()}`, 'good', p); this.stats.masters = (this.stats.masters || 0) + 1; } } }
     this.lore += Math.min(1.2, elders * 0.12) * dt; // the old remember
     swelter(this, dt, (p, n) => this.hurt(p, n, 'heat'));
   }
@@ -458,7 +465,7 @@ export class Game {
     for (const p of this.people) if (p.job && !grown(p, this.t)) p.job = 0;
     let free = this.people.filter(p => !p.job && !p.trip && !p.rest && grown(p, this.t));
     const keep = Math.max(need ? 2 : 1, Math.floor((free.length + this.people.reduce((n, p) => n + (p.job ? 1 : 0), 0)) * 0.15));
-    const order = ['field', 'fold', 'fisher', 'glass', 'lumber', 'sky', 'quarry', 'sawmill', 'claypit', 'kiln', 'weaver', 'mine', 'furnace', 'smithy', 'mill', 'market', 'healer', 'tower', 'guard', 'ballista', 'armoury'];
+    const order = ['field', 'fold', 'fisher', 'glass', 'orchard', 'lumber', 'sky', 'quarry', 'sawmill', 'claypit', 'kiln', 'weaver', 'mine', 'furnace', 'smithy', 'watermill', 'mill', 'market', 'healer', 'school', 'tower', 'guard', 'ballista', 'armoury'];
     const list = this.buildings.filter(b => BUILD[b.kind].slots && b.prog >= 1).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
     for (const b of list) while (this.assigned(b) > b.want) { const p = this.people.find(q => q.job === b.id); p.job = 0; p.at = ''; p.path = null; }
     for (let pass = 0; pass < 2; pass++) for (const b of list) {
@@ -574,7 +581,7 @@ export class Game {
 
   /** A place in a storm cellar, if one is near, dry and has room. */
   refugeFor(p) {
-    const cs = this.buildings.filter(b => BUILD[b.kind].refuge && b.prog >= 1); if (!cs.length) return null;
+    const cs = this.buildings.filter(b => BUILD[b.kind].refuge && b.prog >= 1).sort((a, b) => (a.kind === 'hall') - (b.kind === 'hall')); if (!cs.length) return null; // under the ground first
     let k = this.people.indexOf(p);
     for (const b of cs) { const n = BUILD[b.kind].refuge; if (k < n) { const c = this.center(b); return !this.cellarWet(b) && Math.hypot(p.x - c.x, p.z - c.z) < 40 ? b : null; } k -= n; }
     return null;
@@ -589,7 +596,7 @@ export class Game {
     // Highest dry roof or, failing that, the hearth.
     let best = this.hearth, by = -99;
     for (const b of this.buildings) {
-      if (b.prog < 1 || LOW.includes(b.kind) || ['bridge', 'mill', 'rod', 'kiln', 'glass', 'wall', 'rampart', 'ballista', 'tower'].includes(b.kind)) continue;
+      if (b.prog < 1 || LOW.includes(b.kind) || ['bridge', 'mill', 'rod', 'kiln', 'glass', 'hive', 'windpump', 'wall', 'rampart', 'ballista', 'tower'].includes(b.kind)) continue;
       if (this.floodIn(b) > 0.05) continue;
       const y = this.floor(b) + (BUILD[b.kind].house ? 0.4 : 0);
       if (y > by) { by = y; best = b; }
@@ -625,13 +632,13 @@ export class Game {
     }
     if (this.noon && !this.starving && !p.goal?.b?.first) { // the worst of the day is spent under a tree, or under a roof
       const s = restSpot(this, p); if (s && p.job !== 0 || s && p.id % 2) return { key: 'rest' + s[1] + ',' + s[2], x: s[1] + 0.5, z: s[2] + 0.5, act: 'rest', near: 0.9 };
-      const b = (p.home && this.byId(p.home)) || this.hearth, c = this.center(b); if (!p.job || !['mine', 'weaver', 'healer', 'market', 'armoury', 'mill'].includes(this.bmap.get(p.job)?.kind)) return { key: 'home' + b.id, x: c.x, z: c.z, target: b.id, act: 'home' };
+      const b = (p.home && this.byId(p.home)) || this.hearth, c = this.center(b); if (!p.job || !['mine', 'weaver', 'healer', 'market', 'armoury', 'mill', 'watermill', 'school'].includes(this.bmap.get(p.job)?.kind)) return { key: 'home' + b.id, x: c.x, z: c.z, target: b.id, act: 'home' };
     }
     const hungry = this.res.food < this.pop * 3, wants = !p.job && !this.starving && wanting(this);
     if (wants && (wants.fire || (!hungry && p.id % 2))) { const e = errand(this, p); if (e) return e; } // half of the free hands see to the saved trees first, all of them in a fire
     if (p.job) {
       const b = this.bmap.get(p.job) || this.byId(p.job);
-      if (b && this.res.food < this.pop * 0.7 && ['quarry', 'weaver', 'market', 'lumber', 'sawmill', 'claypit', 'kiln', 'mine', 'furnace', 'smithy', 'guard', 'tower', 'ballista', 'armoury'].includes(b.kind) && !(b.kind === 'lumber' && this.res.wood < 15)) { /* nobody cuts stone on an empty stomach */ }
+      if (b && this.res.food < this.pop * 0.7 && ['quarry', 'weaver', 'market', 'school', 'lumber', 'sawmill', 'claypit', 'kiln', 'mine', 'furnace', 'smithy', 'guard', 'tower', 'ballista', 'armoury'].includes(b.kind) && !(b.kind === 'lumber' && this.res.wood < 15)) { /* nobody cuts stone on an empty stomach */ }
       else if (b) {
         if (b.kind === 'lumber') {
           if (!p.spot || !p.spot.alive) p.spot = this.nearestTree(b);
@@ -931,7 +938,7 @@ export class Game {
       } else if (!LOW.includes(b.kind)) {
         // still water rots the walls; a current digs the footings out from under them
         let v = 0, deep = 0; for (const [x, z] of [[b.x - 1, b.z - 1], [b.x + b.w, b.z - 1], [b.x - 1, b.z + b.d], [b.x + b.w, b.z + b.d]]) if (inside(x, z)) { const i = idx(x, z); if (this.water.h[i] > 0.12) { v = Math.max(v, this.water.speed(i)); deep = Math.max(deep, this.water.h[i]); } }
-        if (deep) hit('base', Math.max(0, v - 0.35) * Math.min(1.2, deep) * 2.6 * dt * (b.foot ? 0.3 : 1) * (b.stilts ? 0.5 : 1), 'flood');
+        if (deep) hit('base', Math.max(0, v - 0.35) * Math.min(1.2, deep) * 2.6 * dt * (b.foot ? 0.3 : 1) * (b.stilts ? 0.5 : def.floats ? 0.3 : 1), 'flood');
         if (wet > 0.04) {
           hit('wall', wet * (0.6 + v) * 2.4 * dt * (b.foot ? 0.6 : 1) * (def.rot ?? 1) * (b.kind === 'furnace' && b.lit > 0.3 ? 3 : 1), 'flood');
           if (b.kind === 'furnace' && b.lit > 0.3) { b.lit = 0; this.say('Floodwater hit the hot furnace and cracked it', 'bad', c); }
@@ -1078,17 +1085,18 @@ export class Game {
       } else if (b.kind === 'weaver') this.gain('cloth', k * 2.6 * eff);
       else if (b.kind === 'sky') this.lore += k * 0.75;
       else if (b.kind === 'armoury') { b.lack = this.res.iron < 2 ? 'iron' : this.res.wood < 6 ? 'wood' : ''; b.full = this.arms >= this.buildings.reduce((s, q) => s + (q.kind === 'guard' ? crew(q) : 0), 0); if (n && !b.lack && !b.full) { const m = k * 3 * eff; this.res.iron -= 2 * m; this.res.wood -= m; this.arms += m; } }
+      else if (crafts(this, b, dt, n, k, eff, cells)) { /* crafts.js */ }
       else if (this.industry(b, dt, n, k, eff, bad)) { /* fires, pits and shafts look after themselves */ }
       else if (b.kind === 'fold') this.herd(b, dt, n * tools * ease, cells);
       else if (b.kind === 'field') this.growField(b, dt, n * tools * ease, cells);
     }
     this.sharp = Math.max(0, (this.sharp || 0) - dt); this.minds(dt); this.breathe(dt); this.livingLand(dt);
     // stomachs, hearth fires and spoilage
-    let bread = 0; for (const b of this.buildings) if (b.kind === 'mill') bread += 30 * (b.power || 0);
+    const bread = breadOf(this.buildings);
     const mouths = this.mouths, eat = (mouths - Math.min(mouths, bread) / 3) * dt * 0.78;
     this.res.food -= eat;
     this.starving = this.res.food <= 0; if (this.starving) this.res.food = 0;
-    this.res.food -= this.res.food * (1 - 0.7 * this.kept) * dt * (this.known.smoke ? 0.006 : 0.018) * (now.temp > 26 ? 2 : now.temp < 2 ? 0.3 : 1);
+    this.res.food -= this.res.food * (1 - 0.7 * this.kept) * dt * (this.known.smoke ? 0.006 : 0.018) * spoil(now.temp, this.buildings);
     const chill = Math.max(0, 7 - now.temp);
     const burn = this.pop * chill * 0.017 * dt * (1 - this.warmth) + (this.known.boil ? this.pop * 0.012 * dt : 0);
     this.cold = burn > 0 && this.res.wood < burn;
@@ -1102,7 +1110,7 @@ export class Game {
     }
     // spirit drifts toward how life feels
     const homeless = this.people.filter(p => !p.home).length / Math.max(1, this.pop);
-    let want = 0.62 + (this.res.food > this.pop * 4 ? 0.12 : this.res.food < this.pop ? -0.3 : 0) - homeless * 0.4 - (this.cold ? 0.2 : 0) + (healers ? 0.06 : 0) + kindly + Math.min(5, this.era) * 0.03 - 0.16 * (this.sooty || 0);
+    let want = 0.62 + (this.res.food > this.pop * 4 ? 0.12 : this.res.food < this.pop ? -0.3 : 0) - homeless * 0.4 - (this.cold ? 0.2 : 0) + (healers ? 0.06 : 0) + cheer(this.buildings, now.temp) + kindly + Math.min(5, this.era) * 0.03 - 0.16 * (this.sooty || 0);
     if (this.bell && !this.danger()) want -= 0.25; // a bell with no storm frays nerves
     this.spirit = clamp(this.spirit + (want - this.spirit) * dt * 0.5);
     // a word of warning while there is still time to act
@@ -1223,7 +1231,7 @@ export class Game {
     const tend = 0.35 + 0.65 * Math.min(1, workers / 2);
     const light = 1 - 0.45 * now.cloud;
     const before = b.health;
-    b.rate = 0.6 * fT * fM * tend * light * Math.min(1.25, b.fert) * (1 - 0.25 * smooth(0.35, 1.1, b.smoke || 0));
+    b.rate = 0.6 * fT * fM * tend * light * Math.min(1.25, b.fert) * bees(this.buildings, b) * (1 - 0.25 * smooth(0.35, 1.1, b.smoke || 0));
     if (b.grow < 1 && b.health > 0.05) b.grow = Math.min(1, b.grow + b.rate * dt);
     if (wet > 0.1) b.health -= (wet > 0.35 ? 2.4 : 0.7) * dt;
     if (soil < 0.08) b.health -= (hardy ? 0.12 : 0.4) * dt;
@@ -1277,7 +1285,7 @@ export class Game {
     const now = this.weather.now, up = this.buildings.filter(b => b.prog >= 1), homes = up.filter(b => BUILD[b.kind].house || b.kind === 'fold' || b.kind === 'hearth'), under = homes.filter(b => b.flood > 0.1).length, wells = up.filter(b => b.kind === 'well'), bad = wells.filter(b => b.flood > 0.05).length;
     const healers = up.reduce((m, b) => (b.kind === 'healer' ? Math.max(m, this.craftAt(b)) : m), 0), safe = up.some(b => b.kind === 'cistern' && b.water > 0.15 && !(b.flood > 0.1));
     const foul = Math.min(1.3, under / Math.max(3, homes.length) * 2.4) + (wells.length ? bad / wells.length * 0.5 : 0) + (now.temp > 28 && this.wells < 0.5 ? 0.05 : 0);
-    const R = sicken(this, { foul, clean: 1 - (safe ? 0.5 : 1) * (this.known.boil ? 0.35 : 1) * (wells.length && bad < wells.length ? 0.8 : 1), heal: healers, t: this.t }, dt, this.rng, (p, n) => this.hurt(p, n, 'sick'));
+    const R = sicken(this, { foul, clean: 1 - (safe ? 0.5 : 1) * (this.known.boil ? 0.35 : 1) * (bathed(up) ? 0.65 : 1) * (wells.length && bad < wells.length ? 0.8 : 1), heal: healers, t: this.t }, dt, this.rng, (p, n) => this.hurt(p, n, 'sick'));
     this.sickly = R.sick; if (R.fresh.length && !this.fever) { this.fever = true; this.say(this.bug > 0.1 ? 'Fever: the flood fouled the water folk drink' : 'Fever is in the village', 'bad', R.fresh[0]); } if (!R.sick && this.fever) { this.fever = false; this.say('The fever has passed', 'good'); }
     if (this.bug > 0.12 && (this.bugT || -9) < this.t - 3 && !R.sick) { this.bugT = this.t; this.say('Floodwater is in the drinking water. A cistern or a healer would help.', 'warn'); }
     const melt = this.snow > 0 && now.temp > 1 ? 1 : 0; watchHills(this, dt, now.rain, melt); healScars(this);

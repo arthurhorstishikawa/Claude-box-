@@ -157,6 +157,10 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **One sky** (`weather.js`, `region.js`): the oldest settlement makes the weather and its neighbours get
   what reaches them of it, hours earlier or later and as their own air allows. Far lands have their own.
   Settlements already in a storm light signal fires for the one it will reach next.
+- **Building on what is known** (`defs.js`, `crafts.js`): some buildings need a piece of lore first, set
+  by `lore` in `BUILD` and checked both in the Build sheet and when placing. `crafts.js` holds the rules
+  for orchards, hives, water mills, wind pumps, ice houses, bathhouses, schools and moored houses, and
+  settlements under a steward use the same ones.
 - **Replanting** (`forest.js`): woodcutters set a sapling of the same kind where each tree stood, clear of
   homes and laid roads, unless told not to. Plant in Ground marks every stump at once.
 - **Ground marks** (`marks.js`): work laid out but not yet dug always shows on the ground in its own

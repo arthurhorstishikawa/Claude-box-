@@ -4,7 +4,7 @@ import { Globe, LAND } from './globe.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
-import { MILL_Y, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
+import { MILL_Y, PUMP_Y, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
 import { thinned } from './forest.js';
 import { Outland, TALL } from './outland.js';
 import { Marks, laidAt } from './marks.js';
@@ -42,6 +42,8 @@ function noiseTexture(n = 128) {
 
 const FALL = 0.8; // how far water drops between two cells before it hangs as a fall
 const EDGE = [[1, 2], [3, 0], [0, 1], [2, 3]], TWIN = [[0, 3], [2, 1], [3, 2], [1, 0]]; // corners on each side of a cell, and the same corners as its neighbour counts them
+/** Buildings with a wheel or sails, buildings that change by themselves, and how those look just now. */
+const TURNS = new Set(['mill', 'sawmill', 'watermill', 'windpump']), MOVES = new Set([...TURNS, 'cistern', 'mine', 'raft', 'orchard', 'icehouse']), lookOf = b => (b.kind === 'orchard' ? b.look || '' : b.kind === 'icehouse' ? '' + Math.round((b.ice || 0) * 5) : '');
 export class World {
   constructor(canvas) {
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -365,6 +367,8 @@ export class World {
   }
 
   // ---------------------------------------------------------------- things
+  /** The posts of a moored house stay where they are while it rides up and down them. */
+  moor(b, m, lift) { let q = m.children[0]; if (!q) { const P = []; for (const x of [-1.42, 1.26]) for (const z of [-1.42, 1.26]) P.push([x, -0.6, z, 0.16, 3.5, 0.16, '#7a5233']); q = new THREE.Mesh(mesh(P, b.id), this.matModel); q.castShadow = true; m.add(q); } q.position.y = -lift; }
   syncBuilding(b) {
     let m = this.bmesh.get(b.id);
     if (!this.g.buildings.includes(b)) return;
@@ -372,11 +376,11 @@ export class World {
     m.geometry = building(b); m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2); m.rotation.y = b.kind === 'bridge' ? 0 : b.rot * Math.PI / 2;
     // undermined footings: the whole frame leans and sinks at one corner
     const lean = b.kind === 'field' || b.kind === 'bridge' ? 0 : (1 - (b.base ?? 1)) * 0.2; m.rotation.z = lean * (b.id % 2 ? 1 : -1); m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1); m.position.y = b.y - lean * 1.6;
-    if ((b.kind === 'mill' || b.kind === 'sawmill') && b.prog >= 1) {
-      let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; if (b.kind === 'mill') q.position.set(0, MILL_Y, 1.36); else q.position.set(1.32, 0.62, 0); m.add(q); } else q.geometry.dispose();
+    if (TURNS.has(b.kind) && b.prog >= 1) {
+      let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; if (b.kind === 'mill') q.position.set(0, MILL_Y, 1.36); else if (b.kind === 'windpump') { q.position.set(0, PUMP_Y, 0.68); q.scale.setScalar(0.5); } else q.position.set(1.32, 0.62, 0); m.add(q); } else q.geometry.dispose();
       q.geometry = rotor(b); m.userData.furl = !!b.furl;
     }
-    m.userData.step = Math.floor(b.prog * 6); m.userData.water = Math.round((b.water || 0) * 6); this.shadowDirty = true;
+    m.userData.step = Math.floor(b.prog * 6); m.userData.water = Math.round((b.water || 0) * 6); m.userData.look = lookOf(b); this.shadowDirty = true;
   }
 
   buildTrees() {
@@ -643,7 +647,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
   ghost(kind, f, rot, ok) {
     if (this.gh) { this.root.remove(this.gh); this.gh.children[0].geometry.dispose(); this.gh = null; }
     if (!kind) return;
-    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, w: f.w, d: f.d, rot, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
+    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, race: BUILD[kind].near === 'water' && TURNS.has(kind) ? this.g.race(f, rot) : 0, w: f.w, d: f.d, rot, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
     m.rotation.y = kind === 'bridge' ? 0 : rot * Math.PI / 2; G.add(m);
     if (faces(kind)) { // an arrow on the ground shows which side the door is on
       const a = this.arrow ||= new THREE.ShapeGeometry(new THREE.Shape([[-0.26, 0], [-0.26, 0.6], [-0.7, 0.6], [0, 1.4], [0.7, 0.6], [0.26, 0.6], [0.26, 0]].map(p => new THREE.Vector2(...p)))).rotateX(Math.PI / 2), q = new THREE.Mesh(a, new THREE.MeshBasicMaterial({ color: '#ffd45e', side: THREE.DoubleSide, depthTest: false, transparent: true })); q.position.set(0, 0.3, (rot % 2 ? f.w : f.d) / 2 + 0.15); q.renderOrder = 9; m.add(q);
@@ -686,9 +690,11 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     if (this.frame % 15 === 0) this.updateCrops();
     if (this.frame % 10 === 0) for (const b of g.buildings) if (b.prog < 1) { const m = this.bmesh.get(b.id); if (m && m.userData.step !== Math.floor(b.prog * 6)) this.syncBuilding(b); }
     for (const b of g.buildings) {
-      if (b.kind !== 'mill' && b.kind !== 'cistern' && b.kind !== 'sawmill' && b.kind !== 'mine') continue; const m = this.bmesh.get(b.id); if (!m || b.prog < 1) continue;
-      if (b.kind === 'sawmill') { if (m.children[0]) m.children[0].rotation.x += (b.power || 0) * gdt * 1.7; continue; }
-      if (b.kind !== 'mill') { if (m.userData.water !== Math.round((b.water || 0) * 6)) this.syncBuilding(b); continue; }
+      if (!MOVES.has(b.kind)) continue; const m = this.bmesh.get(b.id); if (!m || b.prog < 1) continue;
+      if (b.kind === 'raft') { const v = b.lift || 0, k = Math.min(1, v * 3); m.position.y = b.y - (1 - (b.base ?? 1)) * 0.32 + v + Math.sin(g.real * 1.3 + b.id) * 0.05 * k; m.rotation.z = Math.sin(g.real * 0.9 + b.id) * 0.018 * k; this.moor(b, m, v); continue; }
+      if (b.kind === 'orchard' || b.kind === 'icehouse') { if (m.userData.look !== lookOf(b)) this.syncBuilding(b); continue; }
+      if (b.kind === 'sawmill' || b.kind === 'watermill') { if (m.children[0]) m.children[0].rotation.x += (b.power || 0) * gdt * 1.7; continue; }
+      if (b.kind !== 'mill' && b.kind !== 'windpump') { if (m.userData.water !== Math.round((b.water || 0) * 6)) this.syncBuilding(b); continue; }
       if (m.userData.furl !== !!b.furl) this.syncBuilding(b); const q = m.children[0]; if (!q) continue;
       m.userData.spin = lerp(m.userData.spin || 0, b.furl || b.roof < 0.12 ? 0 : clamp(g.millWind(b) / 26, 0, 4), Math.min(1, gdt * 0.8)); q.rotation.z -= m.userData.spin * gdt * 1.6;
     }

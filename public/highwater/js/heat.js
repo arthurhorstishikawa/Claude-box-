@@ -5,7 +5,7 @@ import { BUILD } from './defs.js';
 import { frail } from './people.js';
 import { canopy } from './forest.js';
 
-const OPEN_AIR = ['field', 'fold', 'fisher', 'quarry', 'claypit', 'lumber'], AT_FIRES = ['kiln', 'furnace', 'smithy'];
+const OPEN_AIR = ['field', 'orchard', 'fold', 'fisher', 'quarry', 'claypit', 'lumber'], AT_FIRES = ['kiln', 'furnace', 'smithy'];
 const COOLER = 6; // degrees a full tree crown takes off how hot it feels
 
 /** How deep the shade is on a spot, 0 to 1, from the trees that stand over it. */
@@ -25,7 +25,7 @@ export function feltAt(g, b, temp) {
 }
 /** And how hot it is for one person where they are. Thick walls keep a house cool. */
 export function feltBy(g, p, temp) {
-  if (p.inside) { const h = g.bmap?.get(p.home), D = h && BUILD[h.kind]; return temp - 5 - 5 * (D?.warm || 0) - (h ? 3 * shadeOn(g, h) : 0); }
+  if (p.inside) { const h = g.bmap?.get(p.home), D = h && BUILD[h.kind]; return temp - 5 - 5 * (D?.warm || 0) - (D?.cool || 0) - (h ? 3 * shadeOn(g, h) : 0); }
   return temp - COOLER * shadeAt(g, p.x, p.z) - (p.at === 'rest' ? 1 : 0) + (p.at === 'work' || p.at === 'build' || p.at === 'dig' ? 2 : 0);
 }
 
@@ -33,7 +33,7 @@ export const hasWater = g => g.buildings.some(b => b.prog >= 1 && ((b.kind === '
 /** Harm from heat. The very young and the old feel it first, everyone in the end, and each hot day on end makes it worse. */
 export function swelter(g, dt, hurt) {
   const T = g.weather.now.temp; g.swelt = clamp((g.swelt || 0) + (T > 29 ? 1 : -0.8) * dt, 0, 6);
-  if (T < 32) return; const relief = hasWater(g) ? 0.35 : 1, worn = 1 + 0.25 * g.swelt;
+  if (T < 32) return; const relief = (hasWater(g) ? 0.35 : 1) * (g.buildings.some(b => b.kind === 'icehouse' && b.prog >= 1 && b.ice > 0.02) ? 0.5 : 1), worn = 1 + 0.25 * g.swelt;
   for (const p of g.people) if (!p.dead && !p.away) { const over = feltBy(g, p, T) - (frail(p, g.t) > 1 ? 32 : 37); if (over > 0) hurt(p, over * 0.085 * relief * worn * dt); }
 }
 

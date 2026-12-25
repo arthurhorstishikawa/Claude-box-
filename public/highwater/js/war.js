@@ -136,7 +136,7 @@ export function stepRaid(g, dt) {
     if (u.fight && u.mode === 'in') { u.moving = false; u.at = 'fight'; u.stun = Math.max(0, u.stun - dt); return; }
     u.at = '';
     if (u.mode === 'out') { if (Math.hypot(u.x - R.ex, u.z - R.ez) < 3 || u.lost > 5) { u.done = true; if (u.load) for (const k in u.load) R.got = true; return; } move(u, R.ex, R.ez, 0); return; }
-    let b = u.goal && g.bmap.get(u.goal); if (!b || !g.buildings.includes(b)) { const list = g.buildings.filter(q => q.prog >= 1 && ['store', 'granary', 'market', 'hearth'].includes(q.kind)).map(q => ({ ...g.center(q), b: q })); b = near(list, u.x, u.z, q => q.b.kind !== 'hearth' || list.length === 1)[0]?.b || g.hearth; u.goal = b.id; u.path = null; }
+    let b = u.goal && g.bmap.get(u.goal); if (!b || !g.buildings.includes(b)) { const list = g.buildings.filter(q => q.prog >= 1 && ['store', 'warehouse', 'granary', 'market', 'hearth'].includes(q.kind)).map(q => ({ ...g.center(q), b: q })); b = near(list, u.x, u.z, q => q.b.kind !== 'hearth' || list.length === 1)[0]?.b || g.hearth; u.goal = b.id; u.path = null; }
     const c = g.center(b); if (g.occ[idx(u.x | 0, u.z | 0)] !== b.id && Math.hypot(u.x - c.x, u.z - c.z) > 1.4) { move(u, c.x, c.z, b.id); if (u.lost > 4) { if (!R.rout) rout(g, g.weather.discharge > 14 ? 'The river is too high to cross. The raiders turn back.' : 'The raiders can find no way in'); } return; }
     u.moving = false; u.at = 'loot'; u.grab = (u.grab || 0) + dt; if (u.grab < 2.6) return;
     const k = ['iron', 'food', 'cloth', 'wood'].filter(q => R.cap[q] > (R.taken[q] || 0) + 1).sort((a, c) => (R.cap[c] - (R.taken[c] || 0)) - (R.cap[a] - (R.taken[a] || 0)))[0];
