@@ -85,15 +85,22 @@ export class Water {
 
   /** Advance by `time` sim-seconds in as many CFL-stable steps as needed. */
   advance(time, maxSteps = 40) {
-    let steps = 0;
-    while (time > 1e-6 && steps < maxSteps) {
-      const dt = Math.min(time, this.stableDt());
-      this.step(dt); time -= dt; steps++;
+    // Steps are all one size, and what is left over waits for the next call. A big step followed by a small
+    // one, over and over, shakes the surface into a sawtooth however short both are.
+    this.owed = (this.owed || 0) + time; let steps = 0;
+    for (let dt = this.stableDt(); this.owed >= dt - 1e-6; dt = this.stableDt()) {
+      if (steps >= maxSteps) { this.owed = 0; break; } // too far behind: let it go rather than stall
+      this.step(dt); this.owed -= dt; steps++;
     }
     return steps;
   }
 
-  stableDt() { return Math.min(this.dtMax, 0.62 / Math.sqrt(G * Math.max(0.25, this.hmax || 1))); }
+  /** The longest safe step, from a short ladder so that it rarely changes, and slow to climb back up. */
+  stableDt() {
+    const most = Math.min(this.dtMax, 0.56 / Math.sqrt(G * Math.max(0.25, this.hmax || 1)));
+    if (!(this.pace <= most) || this.pace < most * 0.72) { let p = this.dtMax; while (p > most) p *= 0.85; this.pace = p; }
+    return this.pace;
+  }
 
   step(dt) {
     const { n, bed, h, qx, qz, nx, nz, rough, lim, sed } = this;
