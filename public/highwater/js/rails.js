@@ -8,9 +8,14 @@ import { BIG, SYS } from './weather.js';
 import { whither } from './war.js';
 
 /** A train takes this share of the time a carrier does, and carries this much more. */
-export const HASTE = 0.3, HAUL = 1.6, LOAD = 75;
+export const HASTE = 0.3,
+  HAUL = 1.6,
+  LOAD = 75;
 const FIRE = 1.2; // coal for one journey
-export const KINDS = { rail: { house: 'station', name: 'railway', lore: 'rail' }, wire: { house: 'telegraph', name: 'telegraph line', lore: 'wire' } };
+export const KINDS = {
+  rail: { house: 'station', name: 'railway', lore: 'rail' },
+  wire: { house: 'telegraph', name: 'telegraph line', lore: 'wire' },
+};
 const up = b => b.prog >= 1;
 /** A crewed station or telegraph office in this village. */
 export const office = (g, kind) => g.buildings.find(b => b.kind === KINDS[kind].house && up(b) && g.assigned(b) > 0) || null;
@@ -18,65 +23,241 @@ const anyOffice = (g, kind) => g.buildings.find(b => b.kind === KINDS[kind].hous
 
 /** Where lines can go: friendly neighbours, and your own settlements with a station or office of their own. */
 export function ends(g, realm, kind) {
-  const L = FOLK.filter(f => !g.folk.find(o => o.id === f.id)?.gone).map(f => { const q = g.folk.find(o => o.id === f.id), w = whither(g, f.id); return { to: f.id, name: f.name, days: w.days, side: w.side, far: Math.max(1, (w.days - 0.5) / 0.85), why: q.rel < 0.4 ? 'They want to know you better first. Trade with them.' : '' }; });
-  for (const T of realm?.towns || []) if (T.id !== realm.here && T.snap) { const [x, z] = realm.home.cell, a = T.cell[0] - x, b = T.cell[1] - z; L.push({ to: T.id, name: T.name, days: realm.gap(realm.home, T), side: Math.abs(a) >= Math.abs(b) || b < 0 ? (a < 0 ? 'west' : 'east') : 'south', far: Math.max(1, Math.hypot(a, b)), why: T.snap.buildings.some(q => q.kind === KINDS[kind].house && q.prog >= 1) ? '' : `${T.name} has no ${kind === 'rail' ? 'station' : 'telegraph office'} yet. Go there and build one.` }); }
+  const L = FOLK.filter(f => !g.folk.find(o => o.id === f.id)?.gone).map(f => {
+    const q = g.folk.find(o => o.id === f.id),
+      w = whither(g, f.id);
+    return {
+      to: f.id,
+      name: f.name,
+      days: w.days,
+      side: w.side,
+      far: Math.max(1, (w.days - 0.5) / 0.85),
+      why: q.rel < 0.4 ? 'They want to know you better first. Trade with them.' : '',
+    };
+  });
+  for (const T of realm?.towns || [])
+    if (T.id !== realm.here && T.snap) {
+      const [x, z] = realm.home.cell,
+        a = T.cell[0] - x,
+        b = T.cell[1] - z;
+      L.push({
+        to: T.id,
+        name: T.name,
+        days: realm.gap(realm.home, T),
+        side: Math.abs(a) >= Math.abs(b) || b < 0 ? (a < 0 ? 'west' : 'east') : 'south',
+        far: Math.max(1, Math.hypot(a, b)),
+        why: T.snap.buildings.some(q => q.kind === KINDS[kind].house && q.prog >= 1)
+          ? ''
+          : `${T.name} has no ${kind === 'rail' ? 'station' : 'telegraph office'} yet. Go there and build one.`,
+      });
+    }
   return L;
 }
-export const lineCost = (kind, far) => (kind === 'rail' ? { iron: Math.round(14 + 8 * (far - 1)), wood: Math.round(50 + 24 * (far - 1)), stone: Math.round(24 + 10 * (far - 1)) } : { iron: Math.round(4 + 2 * (far - 1)), wood: Math.round(24 + 12 * (far - 1)) });
+export const lineCost = (kind, far) =>
+  kind === 'rail'
+    ? { iron: Math.round(14 + 8 * (far - 1)), wood: Math.round(50 + 24 * (far - 1)), stone: Math.round(24 + 10 * (far - 1)) }
+    : { iron: Math.round(4 + 2 * (far - 1)), wood: Math.round(24 + 12 * (far - 1)) };
 export const lineTo = (g, kind, to) => (g.lines || []).find(l => l.kind === kind && l.to === to);
 
 /** The way across this valley, from the building to where the road leaves it. */
-export function route(g, kind, side) { const b = anyOffice(g, kind), e = g.terrain.exits[side]; if (!b) return null; const c = g.center(b), p = g.findPath(c.x, b.z + b.d + 0.5, e[0], e[1], b.id, 9000); return p ? p.filter(i => g.occ[i] !== b.id) : null; }
+export function route(g, kind, side) {
+  const b = anyOffice(g, kind),
+    e = g.terrain.exits[side];
+  if (!b) return null;
+  const c = g.center(b),
+    p = g.findPath(c.x, b.z + b.d + 0.5, e[0], e[1], b.id, 9000);
+  return p ? p.filter(i => g.occ[i] !== b.id) : null;
+}
 export function layLine(g, realm, kind, to) {
-  const E = ends(g, realm, kind).find(e => e.to === to); if (!E || E.why) return E?.why || 'Nobody lives there'; if (lineTo(g, kind, to)) return 'There is a line already'; const c = lineCost(kind, E.far); if (!anyOffice(g, kind)) return `Build a ${kind === 'rail' ? 'station' : 'telegraph office'} first`; if (!g.afford(c)) return 'Not enough in store'; const cells = route(g, kind, E.side);
-  if (!cells) return E.side === 'east' ? 'No way across the river. Build a bridge or a dam.' : 'There is no way through for a line'; g.pay(c); (g.lines ||= []).push({ kind, to, name: E.name, side: E.side, days: E.days, far: E.far, cells, prog: 0, cut: 0, why: '' }); g.linesV = (g.linesV || 0) + 1; g.say(`Work starts on the ${KINDS[kind].name} to ${E.name}`, 'info'); return '';
+  const E = ends(g, realm, kind).find(e => e.to === to);
+  if (!E || E.why) return E?.why || 'Nobody lives there';
+  if (lineTo(g, kind, to)) return 'There is a line already';
+  const c = lineCost(kind, E.far);
+  if (!anyOffice(g, kind)) return `Build a ${kind === 'rail' ? 'station' : 'telegraph office'} first`;
+  if (!g.afford(c)) return 'Not enough in store';
+  const cells = route(g, kind, E.side);
+  if (!cells)
+    return E.side === 'east' ? 'No way across the river. Build a bridge or a dam.' : 'There is no way through for a line';
+  g.pay(c);
+  (g.lines ||= []).push({ kind, to, name: E.name, side: E.side, days: E.days, far: E.far, cells, prog: 0, cut: 0, why: '' });
+  g.linesV = (g.linesV || 0) + 1;
+  g.say(`Work starts on the ${KINDS[kind].name} to ${E.name}`, 'info');
+  return '';
 }
 /** A line is laid from both ends at once, so the other town gets its half as well. */
 export function mirror(g, realm) {
-  for (const T of realm.towns) for (const l of T.snap?.lines || []) if (l.to === realm.here && !lineTo(g, l.kind, T.id)) { const E = ends(g, realm, l.kind).find(e => e.to === T.id), cells = E && route(g, l.kind, E.side); if (cells) (g.lines ||= []).push({ ...l, to: T.id, name: T.name, side: E.side, cells, cut: 0, why: '' }); }
-  if (g.lines) g.lines = g.lines.filter(l => typeof l.to !== 'number' || realm.town(l.to)); g.linesV = (g.linesV || 0) + 1;
+  for (const T of realm.towns)
+    for (const l of T.snap?.lines || [])
+      if (l.to === realm.here && !lineTo(g, l.kind, T.id)) {
+        const E = ends(g, realm, l.kind).find(e => e.to === T.id),
+          cells = E && route(g, l.kind, E.side);
+        if (cells) (g.lines ||= []).push({ ...l, to: T.id, name: T.name, side: E.side, cells, cut: 0, why: '' });
+      }
+  if (g.lines) g.lines = g.lines.filter(l => typeof l.to !== 'number' || realm.town(l.to));
+  g.linesV = (g.linesV || 0) + 1;
 }
 
 /** Building, blocking, breaking and mending. */
 export function tendLines(g, dt, realm) {
-  for (const k of ['rail', 'wire']) for (const b of g.buildings) if (b.kind === KINDS[k].house) b.dull = !(g.lines || []).some(l => l.kind === k);
-  const T = g.terrain, W = g.water, free = g.freeFolk().length, calm = g.weather.gust < 58 && !g.bell && !g.isNight;
+  for (const k of ['rail', 'wire'])
+    for (const b of g.buildings) if (b.kind === KINDS[k].house) b.dull = !(g.lines || []).some(l => l.kind === k);
+  const T = g.terrain,
+    W = g.water,
+    free = g.freeFolk().length,
+    calm = g.weather.gust < 58 && !g.bell && !g.isNight;
   for (const l of g.lines || []) {
-    const other = typeof l.to === 'number' ? realm?.town(l.to) : null; if (l.prog < 1) { if (calm) l.prog = Math.min(1, l.prog + dt * (0.3 + 0.12 * Math.min(6, free)) * (l.kind === 'rail' ? 0.75 : 1.5) / Math.sqrt(l.far)); if (l.prog >= 1) { g.stats[l.kind + 's'] = (g.stats[l.kind + 's'] || 0) + 1; g.linesV++; g.say(l.kind === 'rail' ? `The railway to ${l.name} is open!` : `The first message has come down the wire from ${l.name}`, 'good'); g.emit('line', { l }); } else { l.why = 'being built'; continue; } }
-    let why = '', wash = 0, at = 0;
+    const other = typeof l.to === 'number' ? realm?.town(l.to) : null;
+    if (l.prog < 1) {
+      if (calm)
+        l.prog = Math.min(
+          1,
+          l.prog + (dt * (0.3 + 0.12 * Math.min(6, free)) * (l.kind === 'rail' ? 0.75 : 1.5)) / Math.sqrt(l.far),
+        );
+      if (l.prog >= 1) {
+        g.stats[l.kind + 's'] = (g.stats[l.kind + 's'] || 0) + 1;
+        g.linesV++;
+        g.say(
+          l.kind === 'rail' ? `The railway to ${l.name} is open!` : `The first message has come down the wire from ${l.name}`,
+          'good',
+        );
+        g.emit('line', { l });
+      } else {
+        l.why = 'being built';
+        continue;
+      }
+    }
+    let why = '',
+      wash = 0,
+      at = 0;
     if (l.kind === 'rail') {
-      let snow = g.snow > 0.55 && !g.known.plough; for (const i of l.cells) { const o = g.occ[i] && g.bmap.get(g.occ[i]), deck = o && (o.kind === 'bridge' || o.kind === 'dam'); if (deck ? W.h[i] + T.bed[i] > o.y + 0.1 : W.h[i] > 0.28) { why = 'under water'; at = i; if (W.speed(i) > 1.1) wash++; } const t = g.treeAt.get(i); if (t && t.fall >= 1) { why ||= 'a tree is down across it'; at ||= i; } }
-      if (l.cells.some(i => g.occ[i] && !g.bmap.get(g.occ[i]))) why ||= 'broken'; if (snow) why ||= 'deep snow'; if (wash > 2) l.cut = Math.min(1, l.cut + dt * 5); if (other?.snap && !why) { if (other.snap.snow > 0.55 && !g.known.plough) why = `deep snow at ${l.name}`; else if (other.W.discharge > 62) why = `the river is over it at ${l.name}`; } if (!other && !why && g.folk.find(f => f.id === l.to)?.mood === 'flood' && g.weather.discharge > 24) why = `floodwater at ${l.name}`;
-    } else { const risk = (g.ice > 0.5 ? (g.ice - 0.5) * 7 : 0) + (g.weather.gust > 86 ? (g.weather.gust - 86) * 0.06 : 0) + (g.weather.twister ? 2 : 0); if (!l.cut && risk && g.rng.chance(risk * dt)) l.cut = 1; }
-    if (l.cut > 0) { why = l.kind === 'rail' ? 'washed out' : 'the wire is down'; if (calm && !(l.kind === 'rail' && wash) && g.ice < 0.4) { l.cut = Math.max(0, l.cut - dt * (0.35 + 0.35 * Math.min(4, free))); if (!l.cut) why = ''; } }
-    if (why !== l.why) { const c = at || l.cells[l.cells.length >> 1], spot = { x: c % N, z: (c / N) | 0 }; if (why && (!l.why || l.why === 'being built')) g.say(l.kind === 'rail' ? `The railway to ${l.name} is blocked: ${why}` : `The wire to ${l.name} is down`, 'warn', spot); else if (!why && l.why && l.why !== 'being built') g.say(l.kind === 'rail' ? `Trains run to ${l.name} again` : `The wire to ${l.name} is up again`, 'good', spot); l.why = why; g.linesV++; }
+      let snow = g.snow > 0.55 && !g.known.plough;
+      for (const i of l.cells) {
+        const o = g.occ[i] && g.bmap.get(g.occ[i]),
+          deck = o && (o.kind === 'bridge' || o.kind === 'dam');
+        if (deck ? W.h[i] + T.bed[i] > o.y + 0.1 : W.h[i] > 0.28) {
+          why = 'under water';
+          at = i;
+          if (W.speed(i) > 1.1) wash++;
+        }
+        const t = g.treeAt.get(i);
+        if (t && t.fall >= 1) {
+          why ||= 'a tree is down across it';
+          at ||= i;
+        }
+      }
+      if (l.cells.some(i => g.occ[i] && !g.bmap.get(g.occ[i]))) why ||= 'broken';
+      if (snow) why ||= 'deep snow';
+      if (wash > 2) l.cut = Math.min(1, l.cut + dt * 5);
+      if (other?.snap && !why) {
+        if (other.snap.snow > 0.55 && !g.known.plough) why = `deep snow at ${l.name}`;
+        else if (other.W.discharge > 62) why = `the river is over it at ${l.name}`;
+      }
+      if (!other && !why && g.folk.find(f => f.id === l.to)?.mood === 'flood' && g.weather.discharge > 24)
+        why = `floodwater at ${l.name}`;
+    } else {
+      const risk =
+        (g.ice > 0.5 ? (g.ice - 0.5) * 7 : 0) +
+        (g.weather.gust > 86 ? (g.weather.gust - 86) * 0.06 : 0) +
+        (g.weather.twister ? 2 : 0);
+      if (!l.cut && risk && g.rng.chance(risk * dt)) l.cut = 1;
+    }
+    if (l.cut > 0) {
+      why = l.kind === 'rail' ? 'washed out' : 'the wire is down';
+      if (calm && !(l.kind === 'rail' && wash) && g.ice < 0.4) {
+        l.cut = Math.max(0, l.cut - dt * (0.35 + 0.35 * Math.min(4, free)));
+        if (!l.cut) why = '';
+      }
+    }
+    if (why !== l.why) {
+      const c = at || l.cells[l.cells.length >> 1],
+        spot = { x: c % N, z: (c / N) | 0 };
+      if (why && (!l.why || l.why === 'being built'))
+        g.say(l.kind === 'rail' ? `The railway to ${l.name} is blocked: ${why}` : `The wire to ${l.name} is down`, 'warn', spot);
+      else if (!why && l.why && l.why !== 'being built')
+        g.say(l.kind === 'rail' ? `Trains run to ${l.name} again` : `The wire to ${l.name} is up again`, 'good', spot);
+      l.why = why;
+      g.linesV++;
+    }
   }
 }
 /** The line a train could take there now, or null. */
-export const railTo = (g, to) => { const l = lineTo(g, 'rail', to); return l && l.prog >= 1 && !l.why && office(g, 'rail') ? l : null; };
-export const wireTo = (g, to) => { const l = lineTo(g, 'wire', to); return l && l.prog >= 1 && !l.why && office(g, 'wire') ? l : null; };
+export const railTo = (g, to) => {
+  const l = lineTo(g, 'rail', to);
+  return l && l.prog >= 1 && !l.why && office(g, 'rail') ? l : null;
+};
+export const wireTo = (g, to) => {
+  const l = lineTo(g, 'wire', to);
+  return l && l.prog >= 1 && !l.why && office(g, 'wire') ? l : null;
+};
 /** Light the engine for one journey. False without fuel. */
 export const fire = g => stoke(g.res, FIRE);
 /** Show a train on its way across the valley. */
-export function depart(g, l, back = false, n = 2) { (g.trains ||= []).push({ to: l.to, u: 0, back, n }); if (g.trains.length > 4) g.trains.shift(); }
+export function depart(g, l, back = false, n = 2) {
+  (g.trains ||= []).push({ to: l.to, u: 0, back, n });
+  if (g.trains.length > 4) g.trains.shift();
+}
 
 /** What the wire brings: storms that stand over the far end of a line now, and are on their way here. */
 export function wireNews(g, realm, tell) {
-  const W = g.weather, lines = (g.lines || []).filter(l => l.kind === 'wire' && wireTo(g, l.to)); if (!lines.length) return; const kin = (w, s) => (w.met ? s.kin : s.id);
+  const W = g.weather,
+    lines = (g.lines || []).filter(l => l.kind === 'wire' && wireTo(g, l.to));
+  if (!lines.length) return;
+  const kin = (w, s) => (w.met ? s.kin : s.id);
   for (const s of W.systems) {
-    if (s.wired || s.ghost || !BIG.includes(s.type)) continue; const eta = s.t0 - g.t, k = kin(W, s); if (eta < 0.02 || eta > 0.9 || k === undefined) continue;
+    if (s.wired || s.ghost || !BIG.includes(s.type)) continue;
+    const eta = s.t0 - g.t,
+      k = kin(W, s);
+    if (eta < 0.02 || eta > 0.9 || k === undefined) continue;
     for (const l of lines) {
-      const far = typeof l.to === 'number' ? realm.town(l.to)?.W : realm.village(l.to)?.W, o = far?.systems.find(q => !q.ghost && kin(far, q) === k && q.t0 <= g.t && q.t0 + q.dur > g.t - 0.05); if (!o) continue;
-      s.wired = s.told = true; W.assure(s); const h = Math.max(1, Math.round(eta * 24)); g.stats.wired = (g.stats.wired || 0) + 1; g.say(`Telegraph from ${l.name}: ${SYS[o.type].name.toLowerCase()} over them now. ${o.type === s.type ? 'It' : `Expect ${SYS[s.type].name.toLowerCase()} here. It`} should reach you in about ${h} hour${h > 1 ? 's' : ''}.`, 'warn'); tell?.(s); break;
+      const far = typeof l.to === 'number' ? realm.town(l.to)?.W : realm.village(l.to)?.W,
+        o = far?.systems.find(q => !q.ghost && kin(far, q) === k && q.t0 <= g.t && q.t0 + q.dur > g.t - 0.05);
+      if (!o) continue;
+      s.wired = s.told = true;
+      W.assure(s);
+      const h = Math.max(1, Math.round(eta * 24));
+      g.stats.wired = (g.stats.wired || 0) + 1;
+      g.say(
+        `Telegraph from ${l.name}: ${SYS[o.type].name.toLowerCase()} over them now. ${o.type === s.type ? 'It' : `Expect ${SYS[s.type].name.toLowerCase()} here. It`} should reach you in about ${h} hour${h > 1 ? 's' : ''}.`,
+        'warn',
+      );
+      tell?.(s);
+      break;
     }
   }
 }
 /** Trains keep the towns of the tribe level: what one has plenty of goes to where there is little. One load each half day. */
 export function freight(g, realm) {
-  if (g.t < (g.freightT ?? 0)) return; g.freightT = g.t + 0.5; if (g.isNight) return; for (const l of g.lines || []) {
-    if (l.kind !== 'rail' || l.still || !railTo(g, l.to)) continue; const T = typeof l.to === 'number' && realm?.town(l.to); if (!T?.snap) continue; const A = realm.view(realm.home), B = realm.view(T); let best = null;
-    for (const k of ['food', 'wood', 'stone', 'cloth', 'clay', 'ore', 'coal', 'brick', 'iron']) { const a = (A.res[k] || 0) / A.cap, b = (B.res[k] || 0) / B.cap, d = a - b; if (Math.abs(d) > 0.3 && (!best || Math.abs(d) > Math.abs(best.d)) && !realm.loads.some(q => q.res?.[k] && [q.from, q.to].includes(T.id))) best = { k, d }; }
-    if (best) { const out = best.d > 0, S = out ? A : B, n = Math.min(LOAD, Math.floor((S.res[best.k] || 0) * 0.3)); if (n >= 5) { realm.send(out ? realm.here : T.id, out ? T.id : realm.here, best.k, n); g.stats.freight = (g.stats.freight || 0) + n; } }
+  if (g.t < (g.freightT ?? 0)) return;
+  g.freightT = g.t + 0.5;
+  if (g.isNight) return;
+  for (const l of g.lines || []) {
+    if (l.kind !== 'rail' || l.still || !railTo(g, l.to)) continue;
+    const T = typeof l.to === 'number' && realm?.town(l.to);
+    if (!T?.snap) continue;
+    const A = realm.view(realm.home),
+      B = realm.view(T);
+    let best = null;
+    for (const k of ['food', 'wood', 'stone', 'cloth', 'clay', 'ore', 'coal', 'brick', 'iron']) {
+      const a = (A.res[k] || 0) / A.cap,
+        b = (B.res[k] || 0) / B.cap,
+        d = a - b;
+      if (
+        Math.abs(d) > 0.3 &&
+        (!best || Math.abs(d) > Math.abs(best.d)) &&
+        !realm.loads.some(q => q.res?.[k] && [q.from, q.to].includes(T.id))
+      )
+        best = { k, d };
+    }
+    if (best) {
+      const out = best.d > 0,
+        S = out ? A : B,
+        n = Math.min(LOAD, Math.floor((S.res[best.k] || 0) * 0.3));
+      if (n >= 5) {
+        realm.send(out ? realm.here : T.id, out ? T.id : realm.here, best.k, n);
+        g.stats.freight = (g.stats.freight || 0) + n;
+      }
+    }
   }
 }
-export const words = l => (l.prog < 1 ? `Being laid: ${Math.round(l.prog * 100)}%` : l.why ? `Blocked: ${l.why}` : l.kind === 'rail' ? 'Open' : 'Up');
+export const words = l =>
+  l.prog < 1 ? `Being laid: ${Math.round(l.prog * 100)}%` : l.why ? `Blocked: ${l.why}` : l.kind === 'rail' ? 'Open' : 'Up';
