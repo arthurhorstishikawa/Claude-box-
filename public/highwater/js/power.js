@@ -3,14 +3,14 @@ import { N } from './terrain.js';
 import { clamp, lerp } from './util.js';
 
 /** What a mill gives at full turn: with its own stones grinding, and with them out of gear. */
-export const GIVES = { mill: [3, 6], watermill: [5, 9] };
+export const GIVES = { mill: [3, 6], watermill: [5, 9], engine: [12, 12] };
 /** What each machine takes to run at full speed. */
-export const DRAW = { weaver: 1, quarry: 1, smithy: 1, armoury: 1, well: 1, sawmill: 2, kiln: 2, mine: 2, windpump: 2, thresher: 2, furnace: 3 };
+export const DRAW = { weaver: 1, quarry: 1, smithy: 1, armoury: 1, well: 1, sawmill: 2, kiln: 2, mine: 2, windpump: 2, thresher: 2, furnace: 3, colliery: 2, dynamo: 4 };
 /** What the power does there. */
 export const DOES = {
   weaver: 'Powered looms weave up to 80% more cloth.', quarry: 'A powered saw cuts up to 50% more stone.', smithy: 'The trip hammer keeps tools keener: all work goes up to 10% faster still.', armoury: 'The trip hammer arms guards up to 60% faster.',
   well: 'The pump draws from deep down, even in a drought, and reaches 18 paces.', sawmill: 'The shaft turns the saw, so it needs no river.', kiln: 'Bellows fire up to 60% more brick.', furnace: 'Bellows smelt up to 60% more iron.',
-  mine: 'Pumps keep the shaft dry, and the crew digs up to 30% more.', windpump: 'It pumps even when the wind is still.', thresher: 'Beats up to 25% more grain out of every harvest.',
+  mine: 'Pumps keep the shaft dry, and the crew digs up to 30% more.', colliery: 'Pumps keep the pit dry, and the crew digs up to 30% more.', dynamo: 'It makes electric light from dusk until dawn.', windpump: 'It pumps even when the wind is still.', thresher: 'Beats up to 25% more grain out of every harvest.',
 };
 /** Turning lost to every square of shaft. */
 export const LOSS = 0.01;

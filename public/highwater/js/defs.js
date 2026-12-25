@@ -1,8 +1,8 @@
 // Everything the tribe can build, learn and trade.
 export const RES = ['food', 'wood', 'stone', 'cloth'];
 /** Made and dug goods, for those who want more than a village. */
-export const GOODS = ['clay', 'ore', 'brick', 'iron', 'coin'];
-export const RES_NAME = { food: 'Food', wood: 'Wood', stone: 'Stone', cloth: 'Cloth', clay: 'Clay', ore: 'Ore', brick: 'Brick', iron: 'Iron', coin: 'Coins' };
+export const GOODS = ['clay', 'ore', 'coal', 'brick', 'iron', 'coin'];
+export const RES_NAME = { food: 'Food', wood: 'Wood', stone: 'Stone', cloth: 'Cloth', clay: 'Clay', ore: 'Ore', coal: 'Coal', brick: 'Brick', iron: 'Iron', coin: 'Coins' };
 const ERAS = ['Camp', 'Hamlet', 'Village', 'River town', 'Market town', 'City', 'Great city', 'Capital'];
 const ERA_POP = [0, 14, 28, 45, 70, 110, 170, 260];
 /** Growth never ends: past the last name the ages are simply counted. */
@@ -25,6 +25,7 @@ export const BUILD = {
   brickhouse:{ name: 'Brick house', w: 3, d: 3, cost: { wood: 24, brick: 26 }, work: 1.7, house: 8, resist: 128, hail: 10, warm: 0.4, rot: 0.35, fire: 0.25, era: 1, desc: 'Tile roof and brick walls for 8. Hard to burn, slow to rot.' },
   town:     { name: 'Townhouse', w: 3, d: 3, cost: { wood: 40, brick: 52, iron: 4 }, work: 2.6, house: 16, resist: 122, hail: 10, warm: 0.5, rot: 0.35, fire: 0.25, era: 2, desc: 'Three storeys on a small plot, for 16.' },
   court:    { name: 'Courtyard house', w: 5, d: 5, cost: { wood: 80, brick: 110, iron: 12, cloth: 12 }, work: 4.2, house: 36, resist: 134, hail: 10, warm: 0.6, rot: 0.35, fire: 0.25, era: 3, desc: 'Four wings round a sheltered yard, for 36.' },
+  dome:     { name: 'Storm dome', w: 3, d: 3, cost: { wood: 14, stone: 46, brick: 20, iron: 6 }, work: 2.6, house: 10, resist: 240, hail: 99, warm: 0.55, cool: 4, rot: 0.2, fire: 0.1, era: 2, lore: 'cement', desc: 'A smooth shell of poured concrete for 10. The wind finds no edge to lift, and hail bounces off. Only a twister or a flood can hurt it.' },
   longhouse:{ name: 'Longhouse', w: 5, d: 3, cost: { wood: 60, stone: 34, cloth: 6 }, work: 2.2, house: 12, resist: 102, hail: 6, era: 1, desc: 'A sturdy hall for 12.' },
   field:    { name: 'Field', w: 4, d: 4, cost: { wood: 6 }, work: 0.6, slots: 2, resist: 999, hail: 99, flat: true, desc: 'Grain. Loves dark floodplain soil, sun and steady rain. Hates hail and standing water.' },
   orchard:  { name: 'Orchard', w: 4, d: 4, cost: { wood: 14, food: 12 }, work: 0.8, slots: 1, resist: 999, hail: 99, flat: true, desc: 'Five days to grow, then fruit year after year with no sowing. Late frost kills the blossom, and gales shake down the fruit.' },
@@ -36,6 +37,7 @@ export const BUILD = {
   store:    { name: 'Storehouse', w: 3, d: 3, cost: { wood: 30, stone: 4 }, work: 1, cap: 130, resist: 88, hail: 4, desc: 'Holds 130 more of everything. Floodwater ruins what is inside.' },
   weaver:   { name: 'Weavers', w: 3, d: 2, cost: { wood: 22, stone: 6 }, work: 0.8, slots: 2, resist: 80, hail: 4, desc: 'Turns reeds and wool into cloth for tents, hail mats and trade.' },
   sky:      { name: 'Sky watch', w: 2, d: 2, cost: { wood: 26, stone: 10 }, work: 1, slots: 1, resist: 96, hail: 6, desc: 'A watcher sees storms sooner and more surely, and gathers lore.' },
+  balloon:  { name: 'Balloon station', w: 3, d: 3, cost: { wood: 26, cloth: 14, iron: 2 }, work: 1.4, slots: 1, resist: 88, hail: 5, era: 1, lore: 'balloon', desc: 'Lets up a balloon each calm day to read the high winds, so a sky watch sees further and errs less. In rough weather none can fly.' },
   market:   { name: 'Market', w: 6, d: 5, cost: { wood: 40, cloth: 6 }, work: 1.2, slots: 1, resist: 70, hail: 2.5, desc: 'A square of stalls where your people trade with each other on dry, calm days, if somebody keeps it. Also sends caravans to other villages.' },
   well:     { name: 'Well', w: 1, d: 1, cost: { stone: 16 }, work: 0.6, resist: 200, hail: 99, desc: 'Waters fields within 11 paces when the sky will not.' },
   cistern:  { name: 'Cistern', w: 2, d: 2, cost: { wood: 10, stone: 24 }, work: 0.9, resist: 300, hail: 99, desc: 'Catches rain and keeps it. Waters fields and helps douse fires within 14 paces, even when wells run low.' },
@@ -43,9 +45,13 @@ export const BUILD = {
   mill:     { name: 'Windmill', w: 3, d: 3, cost: { wood: 44, stone: 18, cloth: 6 }, work: 1.6, slots: 1, resist: 92, hail: 5, era: 1, desc: 'Grinds grain when the wind blows, so 30 people eat a third less. Wants open ground, and a miller to furl the sails in a storm.' },
   watermill:{ name: 'Water mill', w: 3, d: 3, cost: { wood: 40, stone: 34 }, work: 1.9, slots: 1, resist: 96, hail: 6, near: 'water', reach: 2, era: 1, desc: 'The river grinds the grain, so 45 people eat a third less. No wind needed, but low water, hard frost and flood all stop it.' },
   icehouse: { name: 'Ice house', w: 3, d: 3, cost: { wood: 24, stone: 28 }, work: 1.4, resist: 400, hail: 99, era: 1, lore: 'ice', desc: 'Packed with river ice in hard frost. While it lasts, food spoils far slower and heat waves harm fewer. Useless where it never freezes.' },
+  sluice:   { name: 'Floodgate', w: 1, d: 1, cost: { wood: 14, stone: 6, iron: 1 }, work: 0.6, resist: 300, hail: 99, near: 'ditch', lore: 'gate', desc: 'Stands in a ditch. It drops by itself when the water nears the top of the banks and lifts again after, or you can work it by hand.' },
   windpump: { name: 'Wind pump', w: 2, d: 2, cost: { wood: 34, stone: 10, cloth: 4 }, work: 1.4, resist: 108, hail: 6, era: 1, lore: 'pump', desc: 'Lifts standing water off the land within 14 paces whenever the wind blows. It cannot hold back a river still in flood.' },
   bath:     { name: 'Bathhouse', w: 3, d: 3, cost: { wood: 24, stone: 32 }, work: 1.4, resist: 110, hail: 8, rot: 0.6, fire: 0.6, era: 1, desc: 'Hot water for a little firewood each day. A third less sickness, and good cheer, most of all in the cold.' },
   hall:     { name: 'Meeting hall', w: 5, d: 4, cost: { wood: 74, stone: 40, cloth: 8 }, work: 2.6, resist: 134, hail: 10, refuge: 40, era: 1, desc: 'Lifts every heart, and 40 people can sit out a storm under its great beams. Not proof against a twister.' },
+  tavern:   { name: 'Tavern', w: 4, d: 3, cost: { wood: 40, stone: 12, cloth: 4 }, work: 1.6, slots: 1, resist: 98, hail: 6, era: 1, desc: 'Ale and company lift the spirit, twice as much in long rain, snow and cold. Uses a little food each day.' },
+  firehall: { name: 'Fire hall', w: 3, d: 3, cost: { wood: 24, brick: 18, iron: 5 }, work: 1.7, slots: 2, resist: 112, hail: 8, fire: 0.3, era: 2, desc: 'Two fire hands with a pump put out any fire within 22 paces several times faster than buckets.' },
+  boathouse:{ name: 'Boathouse', w: 3, d: 3, cost: { wood: 38, cloth: 4 }, work: 1.3, slots: 1, resist: 90, hail: 5, near: 'water', floats: true, rot: 0.6, desc: 'Rowers put out for anyone swept away within 80 paces and bring them back alive.' },
   school:   { name: 'Schoolhouse', w: 4, d: 3, cost: { wood: 42, stone: 22, cloth: 6 }, work: 1.8, slots: 1, resist: 98, hail: 6, era: 2, desc: 'A teacher gathers lore every day, more with more children, and everyone learns their trade a quarter faster.' },
   warehouse:{ name: 'Warehouse', w: 4, d: 4, cost: { wood: 40, brick: 44, iron: 4 }, work: 2.6, cap: 460, resist: 130, hail: 10, rot: 0.35, fire: 0.25, era: 2, desc: 'Brick walls and iron doors. Holds 460 more of everything.' },
   thresher: { name: 'Threshing barn', w: 4, d: 3, cost: { wood: 44, stone: 12 }, work: 1.6, resist: 98, hail: 6, era: 1, lore: 'gears', desc: 'Joined to a mill by a shaft, it beats up to 25% more grain out of every harvest. It does nothing by itself.' },
@@ -56,6 +62,9 @@ export const BUILD = {
   claypit:  { name: 'Clay pit', w: 3, d: 3, cost: { wood: 12 }, work: 0.6, slots: 2, resist: 400, hail: 99, near: 'low', desc: 'Digs clay from the floodplain. Frozen or flooded ground cannot be dug, but each flood leaves more behind.' },
   kiln:     { name: 'Kiln', w: 2, d: 2, cost: { stone: 30, wood: 8 }, work: 1.2, slots: 1, resist: 170, hail: 12, fire: 0, hot: true, desc: 'Fires clay and wood into brick. Rain slows it, and in a dry wind its sparks travel.' },
   mine:     { name: 'Mine', w: 3, d: 3, cost: { wood: 46, stone: 10 }, work: 2, slots: 2, resist: 150, hail: 20, near: 'rock', refuge: 12, era: 1, desc: 'Brings up ore whatever the sky does, and shelters 12. Long rain seeps in and drowns the shaft.' },
+  colliery: { name: 'Coal mine', w: 3, d: 3, cost: { wood: 50, stone: 14 }, work: 2, slots: 2, resist: 150, hail: 20, near: 'rock', refuge: 12, era: 1, desc: 'One load of coal burns as long as three of wood. Homes burn it in the cold, and engines run on it. Long rain floods the pit.' },
+  engine:   { name: 'Engine house', w: 4, d: 3, cost: { brick: 36, iron: 16, stone: 10 }, work: 3, slots: 1, resist: 140, hail: 12, fire: 0.3, rot: 0.5, era: 2, lore: 'steam', desc: 'Steam turns your shafts with twice the strength of a mill, in dead calm, hard frost or low water. It burns coal, or wood if it must.' },
+  dynamo:   { name: 'Power house', w: 2, d: 2, cost: { brick: 22, iron: 14 }, work: 2.2, resist: 130, hail: 10, rot: 1.5, fire: 0.5, era: 3, lore: 'spark', desc: 'Joined to a shaft, it lights every street and house within 24 paces at night, and lit workshops work longer days. Ice and gales bring its lines down.' },
   furnace:  { name: 'Furnace', w: 3, d: 3, cost: { brick: 30, stone: 20 }, work: 2, slots: 1, resist: 150, hail: 14, fire: 0, hot: true, era: 1, desc: 'Smelts ore and wood into iron. Homes within 9 paces share its warmth. Floodwater cracks it.' },
   smithy:   { name: 'Smithy', w: 3, d: 2, cost: { wood: 26, brick: 14, stone: 8 }, work: 1.4, slots: 1, resist: 108, hail: 7, fire: 0.6, era: 1, desc: 'Keeps tools sharp with a little iron, so all work goes 20% faster. Forges iron straps for roofs.' },
   rod:      { name: 'Lightning rod', w: 1, d: 1, cost: { wood: 8, iron: 5 }, work: 0.5, resist: 300, hail: 99, fire: 0, desc: 'Draws lightning within 18 paces safely into the ground.' },
@@ -69,11 +78,11 @@ export const BUILD = {
   bridge:   { name: 'Bridge', w: 1, d: 2, cost: { wood: 44, stone: 12 }, work: 2, resist: 140, hail: 9, near: 'river', desc: 'Crosses the river, opening the road east. A big flood can carry it off.' },
 };
 export const GROUPS = {
-  Homes: ['tent', 'hut', 'turf', 'cob', 'pile', 'raft', 'round', 'longhouse', 'brickhouse', 'town', 'court'],
+  Homes: ['tent', 'hut', 'turf', 'cob', 'pile', 'raft', 'round', 'longhouse', 'brickhouse', 'dome', 'town', 'court'],
   Food: ['field', 'orchard', 'fold', 'fisher', 'hive', 'store', 'granary', 'mill', 'watermill', 'glass', 'warehouse'],
-  Work: ['lumber', 'sawmill', 'quarry', 'weaver', 'claypit', 'kiln', 'mine', 'furnace', 'smithy', 'thresher'],
-  Weather: ['sky', 'well', 'cistern', 'cellar', 'windpump', 'icehouse', 'rod'],
-  Folk: ['market', 'mint', 'healer', 'bath', 'hall', 'school', 'bridge'],
+  Work: ['lumber', 'sawmill', 'quarry', 'weaver', 'claypit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'thresher', 'engine', 'dynamo'],
+  Weather: ['sky', 'balloon', 'sluice', 'firehall', 'boathouse', 'well', 'cistern', 'cellar', 'windpump', 'icehouse', 'rod'],
+  Folk: ['market', 'mint', 'healer', 'bath', 'tavern', 'hall', 'school', 'bridge'],
   Guard: ['guard', 'tower', 'wall', 'rampart', 'ballista', 'armoury'],
 };
 export const BUILD_ORDER = Object.values(GROUPS).flat();
@@ -88,12 +97,12 @@ export const RECIPE = {
 export const WALLS = ['wall', 'rampart'];
 /** Buildings a river wheel turns. */
 export const WHEELS = ['sawmill', 'watermill'];
-export const LOW = ['field', 'orchard', 'fold', 'well', 'cistern', 'cellar', 'claypit', 'icehouse'];
+export const LOW = ['sluice', 'field', 'orchard', 'fold', 'well', 'cistern', 'cellar', 'claypit', 'icehouse'];
 
 // Homes and workshops can be built upward for ever; each floor adds as much again.
-export const TALL = ['hut', 'cob', 'pile', 'warehouse', 'school', 'round', 'longhouse', 'brickhouse', 'town', 'court', 'store', 'granary', 'weaver', 'fisher', 'lumber', 'quarry', 'claypit', 'kiln', 'mine', 'furnace', 'smithy', 'guard', 'tower', 'armoury', 'mint'];
+export const TALL = ['hut', 'cob', 'pile', 'warehouse', 'school', 'round', 'longhouse', 'brickhouse', 'town', 'court', 'store', 'granary', 'weaver', 'fisher', 'lumber', 'quarry', 'claypit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'guard', 'tower', 'armoury', 'mint'];
 /** Worked downward or outward, so a floor more changes nothing about the wind. */
-export const DEEP = ['quarry', 'claypit', 'mine', 'kiln', 'furnace'];
+export const DEEP = ['quarry', 'claypit', 'mine', 'colliery', 'kiln', 'furnace'];
 export const rooms = (b, k) => (BUILD[b.kind][k] || 0) * (1 + (b.lv || 0));
 export const crew = b => (BUILD[b.kind].slots || 0) + (b.lv || 0);
 /** Walls shared with the buildings next door. */
@@ -124,6 +133,12 @@ export const LORE = {
   pump:    { name: 'Wind pumps', cost: 9, desc: 'Lets you build pumps that dry out flooded land.' },
   gears:   { name: 'Shafts and gears', cost: 8, desc: 'Lets you lay shafts from a mill, in Ground, to drive saws, looms, bellows, hammers and pumps. Also lets you build a threshing barn.' },
   seed:    { name: 'Hardy seed', cost: 8, desc: 'Crops stand cold and drought far better.' },
+  gate:    { name: 'Floodgates', cost: 8, desc: 'Lets you build gates in your ditches. They let water in when you want it and hold a flood out.' },
+  balloon: { name: 'Weather balloons', cost: 10, desc: 'Lets you build a balloon station, for the surest forecasts there are.' },
+  plough:  { name: 'Snow ploughs', cost: 7, desc: 'Roads and paths are kept clear, so snow no longer slows anyone on them.' },
+  cement:  { name: 'Concrete', cost: 11, desc: 'Lets you build storm domes, homes that shrug off nearly any wind.' },
+  steam:   { name: 'Steam engines', cost: 14, after: 'gears', desc: 'Lets you build engine houses, which turn shafts whatever the weather.' },
+  spark:   { name: 'Electric light', cost: 18, after: 'steam', desc: 'Lets you build a power house to light the village after dark.' },
   coin:    { name: 'Coinage', cost: 9, desc: 'Coins instead of swaps: people nearly always find what they want at the market, work can be paid, and other villages buy and sell for coin. Lets you build a mint.' },
   stone:   { name: 'Stone-faced banks', cost: 9, desc: 'Levees wear away three times slower.' },
   tools:   { name: 'Iron tools', cost: 11, desc: 'All work goes a quarter faster.' },
@@ -137,6 +152,6 @@ export const FOLK = [
   { id: 'saltmere', name: 'Saltmere', kind: 'Coast folk', days: 1.5, side: 'south', gives: ['food', 'cloth'], wants: ['wood', 'stone'], hue: '#4f9fb0', note: 'Fishers and salt-makers. Gales are their curse.' },
   { id: 'reedwick', name: 'Reedwick', kind: 'Marsh folk', days: 1.2, side: 'east', gives: ['cloth', 'food'], wants: ['stone', 'wood'], hue: '#8aa04c', note: 'Weavers across the river. The road needs a bridge.' },
 ];
-export const RATE = { food: 1, wood: 1.15, stone: 2.1, cloth: 3.4, clay: 1, ore: 2.4, brick: 3.4, iron: 9, coin: 0.25 };
+export const RATE = { food: 1, wood: 1.15, stone: 2.1, cloth: 3.4, clay: 1, ore: 2.4, coal: 2.6, brick: 3.4, iron: 9, coin: 0.25 };
 
 export const NAMES = 'Ama Bero Cael Dua Esk Fenn Goa Hild Issa Joru Kest Lio Mara Neth Orin Pell Quill Runa Sorrel Tam Una Vey Wren Yara Zeb Ash Brim Cory Dell Elm Finch Gale Haze Iva Juni Kit Lark Moss Nell Oda Pike Rue Sage Tarn Ulla Vale Wick Yew Zora Bram Coll Dara Ede Flint Gorse Heath'.split(' ');

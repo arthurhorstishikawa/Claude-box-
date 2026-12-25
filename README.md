@@ -174,6 +174,11 @@ JavaScript with a vendored three.js, so it needs no build step.
   others go round them, and each deal needs a buyer and a seller standing face to face. Before Coinage is learned a swap only works
   if each wants what the other has. After it, buyers pay from their purses at prices that follow scarcity and the coin in circulation,
   the store pays wages and gets coin back when people buy from it, and caravans and the mint bring in new coin.
+- **Steam and light** (`engines.js`, drawn by `fixtures.js`): an engine house turns shafts in any weather on coal, or on wood at three to one.
+  A power house on the shaft lights everything within 24 paces, so lit workshops work longer days. Ice and gales bring the lines down.
+  Also here: weather balloons (one more step of forecast skill), fire hands, rowers who fetch people out of the river, and the tavern.
+- **Floodgates** (`gate` in `engines.js`): a gate raises the bed of its ditch square, so the water simulation itself is what it holds back.
+  Water standing on the square is pushed to its neighbours, never lost. The flood forecast takes a gate left to itself to be shut.
 - **Rows** (`rows.js`): houses and roofed workshops set wall to wall along a street join. `b.row` holds who stands at the left and
   right end; `models.js` builds out to the plot edge there and trims eaves, windows and log ends. A shared
   wall saves firewood and steadies both in wind, and fire can cross it.

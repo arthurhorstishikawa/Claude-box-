@@ -4,6 +4,7 @@ import { Globe, LAND } from './globe.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
+import { Fixtures } from './fixtures.js';
 import { Shafts } from './shafts.js';
 import { MILL_Y, PUMP_Y, wheelAt, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
 import { thinned } from './forest.js';
@@ -44,7 +45,7 @@ function noiseTexture(n = 128) {
 const FALL = 0.8; // how far water drops between two cells before it hangs as a fall
 const EDGE = [[1, 2], [3, 0], [0, 1], [2, 3]], TWIN = [[0, 3], [2, 1], [3, 2], [1, 0]]; // corners on each side of a cell, and the same corners as its neighbour counts them
 /** Buildings with a wheel or sails, buildings that change by themselves, and how those look just now. */
-const TURNS = new Set(['mill', 'sawmill', 'watermill', 'windpump']), MOVES = new Set([...TURNS, 'cistern', 'mine', 'raft', 'orchard', 'icehouse']), lookOf = b => (b.kind === 'orchard' ? b.look || '' : b.kind === 'icehouse' ? '' + Math.round((b.ice || 0) * 5) : '');
+const TURNS = new Set(['mill', 'sawmill', 'watermill', 'windpump']), MOVES = new Set([...TURNS, 'cistern', 'mine', 'colliery', 'raft', 'orchard', 'icehouse']), lookOf = b => (b.kind === 'orchard' ? b.look || '' : b.kind === 'icehouse' ? '' + Math.round((b.ice || 0) * 5) : '');
 export class World {
   constructor(canvas) {
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -226,7 +227,7 @@ export class World {
   // ---------------------------------------------------------------- load a game
   attach(game, realm) {
     if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-    this.g = game; this.globe = realm ? realm.globe : new Globe(game.seed); this.cell = realm ? realm.home.cell : [0, 0]; this.soils = null; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root); this.shafts = null;
+    this.g = game; this.globe = realm ? realm.globe : new Globe(game.seed); this.cell = realm ? realm.home.cell : [0, 0]; this.soils = null; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root); this.shafts = this.fixtures = null;
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
       const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; this.root.add(m); this.chunks.push(m);
@@ -237,6 +238,7 @@ export class World {
     Object.assign(this.rig, { x: h.x + 3, z: h.z, tx: h.x + 3, tz: h.z, y: game.ground(h.x, h.z) });
     this.updateData(true); game.treesDirty = true; this.out = realm ? new Outland(this, realm) : null;
     game.on((t, d) => {
+      if (t === 'balloon') this.fixtures?.launch(d.b, this.g);
       if (t === 'built' || t === 'changed' || t === 'damaged') this.syncBuilding(d.b);
       if (t === 'removed') { const m = this.bmesh.get(d.b.id); if (m) { this.root.remove(m); m.geometry.dispose(); m.children[0]?.geometry.dispose(); this.bmesh.delete(d.b.id); } this.shadowDirty = true; this.grassDirty = true; }
       if (t === 'built') { this.grassDirty = true; }
@@ -259,7 +261,7 @@ export class World {
   }
 
   chunkGeo(cx, cz) {
-    const T = this.g.terrain, H = T.bed, pos = [], nor = [], colr = [], mask = [], ind = [];
+    const T = this.g.terrain, pos = [], nor = [], colr = [], mask = [], ind = []; let H = T.bed; for (const b of this.g.buildings) if (b.shut) { if (H === T.bed) H = H.slice(); H[b.z * N + b.x] = b.low; } // under a shut gate the ditch is still a ditch: the leaf is what stops the water
     const at = (x, z) => (x < 0 || z < 0 || x >= N || z >= N ? -99 : H[z * N + x]);
     const quad = (p, n, c, m, ao) => {
       const o = pos.length / 3;
@@ -534,7 +536,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], cloth = ['#6b5a48', '#4d4a44', '#7d6a50', '#55483c'], cape = ['#8f9a5c', '#b08a52', '#7f97a8', '#b5674a'], num = { pail: 0, full: 0, hair: 0, long: 0, beard: 0, straw: 0, cloak: 0 }, wx = g.weather.now, foul = wx.rain > 0.12 || wx.snow > 0.1 || wx.temp < -1, hot = wx.temp > 23 && wx.cloud < 0.6 && !g.isNight, hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
     for (const q of all) {
       const post = q.side ? q.side : q.job && guard.has(q.job) ? 'guard' : '', mail = post === 'guard' && this.g.bmap?.get(q.job)?.kind === 'guard' && arm-- > 0;
-      if (q.inside || q.away || q.delay > 0 || (q.born > babe)) continue;
+      if (q.inside || q.aboard || q.away || q.delay > 0 || (q.born > babe)) continue;
       const wk = q.moving && !q.swept ? Math.sin(time * 11 + q.id) : 0, jab = !q.moving && q.at === 'fight', busy = !q.moving && !jab && q.tool in held && ['work', 'build', 'dig', 'forage'].includes(q.at);
       O.position.set(q.x, q.y + Math.abs(wk) * 0.05, q.z); O.rotation.set(0, q.face, 0);
       // hoeing is slow and low with both hands; an axe or pick comes right down from overhead; a hammer taps
@@ -701,6 +703,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
       m.userData.spin = lerp(m.userData.spin || 0, b.furl || b.roof < 0.12 ? 0 : clamp(g.millWind(b) / 26, 0, 4), Math.min(1, gdt * 0.8)); q.rotation.z -= m.userData.spin * gdt * 1.6;
     }
     if ((this.shafts ||= new Shafts(this.root, this.matModel)).update(g, gdt)) this.shadowDirty = true;
+    if ((this.fixtures ||= new Fixtures(this.root, this.matModel)).update(g, this.night || 0, gdt)) this.shadowDirty = true;
     this.updatePeople(g.real); this.updateHerds(g.real);
     this.updateLight(dt); this.updateCamera(dt); this.out?.update();
     this.U.uTime.value = time;

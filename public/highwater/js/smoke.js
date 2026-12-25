@@ -3,8 +3,8 @@
 // air when it lies still, and one river's water when it runs low.
 import { clamp } from './util.js';
 
-const STACK = { furnace: 1, kiln: 0.7, smithy: 0.25 };
-const FOUL = { mine: 0.35, claypit: 0.12, furnace: 0.2 };
+const STACK = { furnace: 1, engine: 0.8, kiln: 0.7, smithy: 0.25 };
+const FOUL = { mine: 0.35, claypit: 0.12, colliery: 0.25, furnace: 0.2 };
 
 /** Every fire that is burning now, and how much it smokes. */
 export function stacks(buildings) {

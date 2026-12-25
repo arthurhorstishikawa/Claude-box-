@@ -20,7 +20,7 @@ export const shadeOn = (g, b) => (shadeAt(g, b.x - 1, b.z + b.d / 2) + shadeAt(g
 export const toil = felt => 1 - 0.6 * smooth(28, 42, felt);
 /** How hot the work feels at a building: under trees less, by a fire more, down a mine not at all. */
 export function feltAt(g, b, temp) {
-  if (b.kind === 'mine') return Math.min(temp, 18);
+  if (b.kind === 'mine' || b.kind === 'colliery') return Math.min(temp, 18);
   return temp - COOLER * (b.kind === 'lumber' ? 0.7 : shadeOn(g, b)) + (AT_FIRES.includes(b.kind) ? 4 : OPEN_AIR.includes(b.kind) ? 0 : -5);
 }
 /** And how hot it is for one person where they are. Thick walls keep a house cool. */

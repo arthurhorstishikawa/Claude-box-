@@ -42,8 +42,8 @@ const ALIKE = {
 /** How many days ahead a watcher of each skill can see, and how badly they misjudge it. */
 /** How much of the rain reaches the ground as water. Freezing rain sets where it lands, and snow never runs. */
 export const runs = s => s.rain * smooth(-0.3, 0.8, s.temp) * (1 - clamp((s.glaze || 0) * 5));
-export const HORIZON = [0.6, 1.7, 2.4, 3.2];
-const ERR = [0.6, 0.36, 0.25, 0.17], GHOSTS = 0.17;
+export const HORIZON = [0.6, 1.7, 2.4, 3.2, 4];
+const ERR = [0.6, 0.36, 0.25, 0.17, 0.1], GHOSTS = 0.17;
 
 const WEIGHTS = [
   { rain: 3, thunder: 2, deluge: 1, gale: 0.3, fog: 0.9, frost: 0.4, squall: 0.9 },
@@ -447,7 +447,7 @@ export class Weather {
     return s;
   }
 
-  /** How a forecaster of the given skill (0..3) sees a coming system. */
+  /** How a forecaster of the given skill (0..4) sees a coming system. */
   warp(now, skill) {
     const err = ERR[skill];
     return s => {

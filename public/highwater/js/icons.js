@@ -4,6 +4,7 @@ const P = {
   ore: '<path d="M4 9l6-6 8 2 4 8-4 8H7l-5-6z"/><path d="M8 9h3v3H8zM14 8h2v2h-2zM12 14h4v3h-4zM6 14h2v2H6z" fill="#e07b45"/>',
   brick: '<path d="M2 5h9v6H2zM13 5h9v6h-9zM2 13h4v6H2zM8 13h9v6H8zM19 13h3v6h-3z"/>',
   iron: '<path d="M6 7h12l4 11H2z"/><path d="M8 9h8l1 3H7z" fill="#fff" opacity=".4"/>',
+  coal: '<path d="M3 15l3-7 6-4 7 3 3 7-3 6-8 1-6-1z" fill="#3a3f44" stroke="currentColor" stroke-width="1.300"/><path d="M8 9l4-2 3 3-4 3zM14 14l4-1 1 4-4 1z" fill="#fff" opacity=".4"/>',
   coin: '<circle cx="9" cy="14" r="7.500"/><circle cx="9" cy="14" r="5" fill="#000" opacity=".28"/><path d="M8 10.500h2v7H8z"/><path d="M12 4a7 7 0 0 1 4.500 12.500 9.500 9.500 0 0 0-8-11.800A7 7 0 0 1 12 4z" opacity=".7"/>',
   guard: '<path d="M12 2l8 3v6c0 5-3 9-8 11-5-2-8-6-8-11V5z"/><path d="M12 5v14c-3-2-5-5-5-8V7z" fill="#000" opacity=".3"/>',
   towns: '<path d="M1 11l5-5 5 5v3H1zM13 9l5-6 5 6v5H13z"/><path d="M2 14h8v7H2zM14 14h8v7h-8z" opacity=".7"/><path d="M5 17h2v4H5zM17 16h2v5h-2z" fill="#000" opacity=".45"/>',

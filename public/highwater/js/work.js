@@ -5,7 +5,7 @@ import { grown, worth } from './people.js';
 import { clamp, smooth } from './util.js';
 
 export const FOOD = ['field', 'fold', 'fisher', 'glass', 'orchard'], POSTS = ['guard', 'tower', 'ballista'];
-const MAKES = { quarry: 'stone', claypit: 'clay', mine: 'ore', weaver: 'cloth', kiln: 'brick', furnace: 'iron', mint: 'coin' };
+const MAKES = { quarry: 'stone', claypit: 'clay', mine: 'ore', weaver: 'cloth', kiln: 'brick', furnace: 'iron', mint: 'coin', colliery: 'coal' };
 /** Below this nobody is sent: there is no use for them there now. */
 export const IDLE = 0.3;
 
@@ -36,7 +36,10 @@ export function weigh(b, n, s) {
     case 'sawmill': v = s.felling ? 1.7 * (1 - 0.95 * s.full('wood')) : 0.1; break;
     case 'armoury': v = b.full || b.lack ? 0.1 : 1.5; break;
     case 'guard': case 'tower': case 'ballista': v = (s.raid ? 5 : 1.5) * (n ? 0.7 : 1); break;
-    case 'school': v = 1.5; break;
+    case 'school': case 'tavern': v = 1.5; break;
+    case 'balloon': case 'boathouse': v = 1.7 * more; break;
+    case 'firehall': v = 1.6 * more; break;
+    case 'engine': v = s.res.coal >= 1 || s.res.wood > 40 ? 2.4 : 0.1; break;
     default: { // whatever is dug, fired or woven
       const out = MAKES[k]; v = (out ? 1.95 + 0.6 * s.short(out) : 1.5) * more * (out ? 1 - 0.95 * s.full(out) : 1); const R = RECIPE[k]; if (R && Object.keys(R.from).some(q => (s.res[q] || 0) < (q === 'wood' ? 12 : 1))) v *= 0.1;
     }

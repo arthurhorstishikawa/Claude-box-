@@ -3,7 +3,7 @@ import { BUILD } from './defs.js';
 
 /** Height of the wall top above the floor, for every kind that can join a row, before floors are added. Round, open and dug works have no end wall to share. */
 const WALL = { hut: 1.36, longhouse: 1.7, brickhouse: 1.46, town: 3.16, cob: 1.46, pile: 1.3,
-  lumber: 1.34, fisher: 1.1, weaver: 1.2, smithy: 1.25, armoury: 1.35, mint: 1.35, guard: 1.42, school: 1.41, warehouse: 1.8, store: 1.6, granary: 1.45, healer: 1.36, bath: 1.35, hall: 1.5, thresher: 1.76, sawmill: 1.56, watermill: 1.7 };
+  lumber: 1.34, fisher: 1.1, weaver: 1.2, smithy: 1.25, armoury: 1.35, mint: 1.35, tavern: 1.41, firehall: 1.5, guard: 1.42, school: 1.41, warehouse: 1.8, store: 1.6, granary: 1.45, healer: 1.36, bath: 1.35, hall: 1.5, thresher: 1.76, sawmill: 1.56, watermill: 1.7 };
 /** A water mill's wheel hangs at its right end, so only the left can join. */
 const LEFT = ['sawmill', 'watermill'];
 export const joins = k => k in WALL;

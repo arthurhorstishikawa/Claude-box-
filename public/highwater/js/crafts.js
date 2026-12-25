@@ -3,6 +3,7 @@
 import { KIND, N, idx, inside } from './terrain.js';
 import { clamp, lerp, smooth } from './util.js';
 import { grown } from './people.js';
+import { engines, merry } from './engines.js';
 
 const up = b => b.prog >= 1;
 /** How well a river wheel turns: not in low water, hard frost or flood. */
@@ -20,7 +21,7 @@ export const freeze = (ice, temp, dt, flooded) => clamp((ice || 0) + (0.42 * smo
 export const spoil = (temp, list) => (list.some(b => b.kind === 'icehouse' && up(b) && b.ice > 0.02) ? (temp > 26 ? 0.8 : temp < 2 ? 0.3 : 0.6) : temp > 26 ? 2 : temp < 2 ? 0.3 : 1);
 export const bathed = list => list.some(b => b.kind === 'bath' && up(b) && b.lit > 0.3);
 /** What gathering places do for the spirit. A hot bath is worth most in the cold. */
-export const cheer = (list, temp) => (bathed(list) ? 0.04 + 0.05 * smooth(8, -2, temp) : 0) + (list.some(b => b.kind === 'hall' && up(b)) ? 0.07 : 0);
+export const cheer = (list, temp) => (bathed(list) ? 0.04 + 0.05 * smooth(8, -2, temp) : 0) + (list.some(b => b.kind === 'hall' && up(b)) ? 0.07 : 0) + merry(list);
 /** Lore a teacher passes on, more with children to teach, in shares of a day's work. */
 export const lessons = kids => 0.35 + 0.1 * Math.min(12, kids);
 
@@ -57,7 +58,7 @@ export function crafts(g, b, dt, n, k, eff, cells) {
     case 'school': g.lore += k * eff * lessons(g.people.filter(p => !grown(p, g.t)).length); return true;
     case 'raft': { let deep = 0; for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) { const i = idx(x, z), h = g.water.h[i]; if (h > 0.03) deep = Math.max(deep, g.terrain.bed[i] + h - b.y); } b.lift = lerp(b.lift || 0, Math.max(0, deep - 0.12), Math.min(1, dt * 60)); return true; }
   }
-  return b.kind === 'hall' || b.kind === 'warehouse' || b.kind === 'cob' || b.kind === 'thresher';
+  return engines(g, b, dt, eff) || b.kind === 'hall' || b.kind === 'warehouse' || b.kind === 'cob' || b.kind === 'thresher';
 }
 
 export const PUMP = 14;

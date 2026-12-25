@@ -2,6 +2,7 @@
 import { hash2, lerp } from './util.js';
 import { BUILD, DEEP } from './defs.js';
 import { STALLS } from './market.js';
+import { balloonBoxes } from './balloon.js';
 const THREE = window.THREE;
 
 const col = new THREE.Color();
@@ -411,6 +412,57 @@ function boxes(b) {
       const m = 1 + Math.min(2, b.lv || 0) * 0.12; for (let k = 0; k < 8; k++) { const r = (k > 2 ? 1 : m) * 0.92 * Math.sqrt(1 - (k / 8.6) ** 2); if (hash2(k, s, 12) < 0.4 + shabby * 0.7) drum(B, 0, -0.05, r, k * 0.19, 0.19, k % 3 === 2 ? C.brick2 : k % 2 ? C.brick : '#b06a4a'); } B.push([-0.42, 0, 0.6, 0.84, 0.8, 0.3, C.brick2], [-0.5, 0.78, 0.58, 1.0, 0.1, 0.36, C.stone2]);
       B.push([-0.22, 1.4, -0.27, 0.44, 0.6, 0.44, C.brick2], [-0.28, 1.96, -0.33, 0.56, 0.1, 0.56, C.stone2], [-0.3, 0.05, 0.84, 0.6, 0.58, 0.1, C.dark], [-0.22, 0.05, 0.9, 0.44, 0.34, 0.06, C.ember, { glow: 1 }]);
       for (let k = 0; k < 6 + 3 * Math.min(3, b.lv || 0); k++) B.push([0.55 + (k % 3) * 0.14, ((k / 3) | 0) * 0.12, 0.62, 0.13, 0.11, 0.3, k % 2 ? C.brick : '#b8664a']); B.push([-0.98, 0, 0.35, 0.3, 0.22, 0.55, C.log], [-0.95, 0.2, 0.4, 0.22, 0.18, 0.5, C.log2]); break;
+    }
+    case 'colliery': { // a winding wheel over the shaft, a boiler shed, and heaps of coal
+      const K = ['#26282b', '#303338', '#1d1f22']; B.push([-1.4, 0, -1.4, 2.8, 0.1, 2.8, '#4b4640'], [-0.75, 0.1, -0.85, 1.3, 0.3, 1.2, C.stone2], [-0.5, 0.4, -0.6, 0.8, 0.02, 0.7, '#0c0b0a']);
+      for (const x of [-0.8, 0.5]) { for (const z of [-0.95, 0.3]) B.push([x, 0.1, z, 0.13, 2.4, 0.13, C.log]); B.push([x, 1.2, -0.9, 0.12, 0.12, 1.3, C.log2], [x, 2.42, -0.95, 0.13, 0.14, 1.4, C.log]); } B.push([-0.8, 2.5, -0.38, 1.43, 0.12, 0.12, C.iron]);
+      for (let k = 0; k < 12; k++) { const e = k / 12 * 6.283; B.push([-0.12, 2.56 + Math.sin(e) * 0.42 - 0.08, -0.32 + Math.cos(e) * 0.42 - 0.08, 0.1, 0.17, 0.17, C.iron]); } B.push([-0.09, 0.4, -0.75, 0.04, 2.15, 0.04, C.rope], [-0.26, 0.45, -0.9, 0.4, 0.34, 0.34, C.plank]);
+      for (const [x, z, r] of [[0.95, 0.75, 0.42], [0.4, 1.05, 0.3], [-0.95, 0.95, 0.36]]) for (let j = 0; j < 4; j++) for (let k = 0; k < 6 - j; k++) { const e = hash2(k + j * 9, s, x * 10) * 6.283, q = r * (1 - j * 0.24) * hash2(j, k, s); B.push([x + Math.cos(e) * q - 0.13, 0.1 + j * 0.15, z + Math.sin(e) * q - 0.13, 0.26, 0.19, 0.26, K[(k + j) % 3]]); }
+      B.push([0.62, 0.1, -0.3, 0.5, 0.05, 0.05, C.iron], [0.62, 0.1, 0.0, 0.5, 0.05, 0.05, C.iron], [0.7, 0.16, -0.34, 0.4, 0.3, 0.42, C.plank], [0.74, 0.42, -0.3, 0.32, 0.12, 0.34, K[0]]); if ((b.water || 0) > 0.6) B.push([-0.5, 0.42, -0.6, 0.8, 0.03, 0.7, '#2c5f70']); for (let k = 0; k < Math.min(3, b.lv || 0); k++) B.push([-1.36, 0.1, -1.2 + k * 0.42, 0.34, 0.34, 0.34, K[k]]); break;
+    }
+    case 'engine': { // brick hall, arched windows, a tall stack, and the beam that rocks over the flywheel
+      const o = 0.12, w = 2.7, d = 2.2; B.push([-1.9, 0, -1.25, 3.8, 0.14, 2.5, C.stone2]); { const S = []; courses(w, d, 2.0, o, C.brick, C.brick2, S, 0.225, false); for (const r of S) { r[0] += 0.4; B.push(r); } const G = [], t = gable(w, d, o + 2, hp, '#5d6468', '#4f565a', G, s, 0.24, 0.2); for (const r of G) { r[0] += 0.4; B.push(r); } top0 = t; }
+      for (const x of [-0.55, 0.25, 1.05]) B.push([x, o + 0.62, d / 2 - 0.02, 0.42, 0.95, 0.06, C.glow, { glow: 1 }], [x - 0.06, o + 1.56, d / 2 - 0.02, 0.54, 0.12, 0.1, C.stone], [x + 0.19, o + 0.62, d / 2 + 0.04, 0.04, 0.95, 0.02, C.iron], [x, o + 1.05, d / 2 + 0.04, 0.42, 0.04, 0.02, C.iron], [x - 0.04, o + 0.54, d / 2 - 0.02, 0.5, 0.08, 0.12, C.stone]);
+      for (let k = 0; k < 13; k++) drum(B, -1.45, -0.55, 0.36 - k * 0.011, o + k * 0.34, 0.34, k % 4 === 3 ? C.brick2 : C.brick); drum(B, -1.45, -0.55, 0.32, o + 4.42, 0.16, C.stone2); B.push([-1.18, o + 0.3, -0.75, 0.3, 0.5, 0.4, C.brick2]);
+      for (let k = 0; k < 14; k++) { const e = k / 14 * 6.283; B.push([1.82, o + 0.85 + Math.sin(e) * 0.66 - 0.09, Math.cos(e) * 0.66 - 0.09, 0.12, 0.19, 0.19, C.iron]); } for (let k = 0; k < 3; k++) { const e = k / 3 * 3.1416; for (let j = -4; j <= 4; j++) B.push([1.85, o + 0.85 + Math.sin(e) * j * 0.14 - 0.03, Math.cos(e) * j * 0.14 - 0.03, 0.06, 0.07, 0.07, '#6a7278']); }
+      for (let k = 0; k < 9; k++) B.push([-1.72 + (k % 3) * 0.24, 0.14 + ((k / 6) | 0) * 0.16, 0.45 + (((k / 3) | 0) % 2) * 0.26, 0.23, 0.18, 0.25, k % 2 ? '#26282b' : '#303338']); break;
+    }
+    case 'dynamo': { // small and square, with a ridge vent, and insulators where the lines leave
+      courses(1.5, 1.5, 1.5, 0.12, C.brick, C.brick2, B, 0.25); B.push([-0.85, 0, -0.85, 1.7, 0.14, 1.7, C.stone2]); const t = gable(1.5, 1.5, 1.62, hp, '#5d6468', '#4f565a', B, s, 0.2, 0.16); B.push([-0.3, t - 0.08, -0.22, 0.6, 0.26, 0.44, C.iron], [-0.36, t + 0.18, -0.28, 0.72, 0.07, 0.56, '#5d6468']);
+      for (const x of [-0.6, -0.2, 0.2, 0.6]) B.push([x - 0.03, 1.62, 0.78, 0.06, 0.34, 0.06, C.iron], [x - 0.07, 1.92, 0.74, 0.14, 0.1, 0.14, C.white], [x - 0.05, 2.02, 0.76, 0.1, 0.08, 0.1, '#2f7f7c']); B.push([0.42, 0.7, 0.75, 0.24, 0.3, 0.05, '#e3b341'], [0.5, 0.76, 0.8, 0.07, 0.18, 0.02, C.dark], [0.73, 0.5, -0.4, 0.06, 0.6, 0.7, C.iron]); break;
+    }
+    case 'sluice': { // two posts, a wheel to wind the leaf up, and the leaf itself
+      const h = Math.max(1, (b.top ?? 1.2) - (b.low ?? 0)), H = h + 1.15; for (const x of [-0.5, 0.36]) for (const z of [-0.12]) B.push([x, -0.3, z, 0.14, H + 0.3, 0.24, C.log]); B.push([-0.58, H - 0.12, -0.14, 1.16, 0.14, 0.28, C.log2], [-0.46, -0.05, -0.16, 0.92, 0.12, 0.32, C.stone2]);
+      const y = b.shut ? 0 : h * 0.86; for (let k = 0; k < 4; k++) B.push([-0.36, y + k * h / 4, -0.05, 0.72, h / 4 - 0.02, 0.1, k % 2 ? C.plank : C.plank2]); B.push([-0.3, y + 0.08, 0.05, 0.6, 0.06, 0.03, C.iron], [-0.3, y + h - 0.2, 0.05, 0.6, 0.06, 0.03, C.iron], [-0.03, y + h - 0.05, -0.02, 0.06, Math.max(0.1, H + 0.5 - y - h), 0.05, C.iron]);
+      for (let k = 0; k < 8; k++) { const e = k / 8 * 6.283; B.push([Math.cos(e) * 0.24 - 0.05, H + 0.06, Math.sin(e) * 0.24 - 0.05, 0.1, 0.06, 0.1, '#b8432f']); } B.push([-0.24, H + 0.07, -0.02, 0.48, 0.04, 0.05, '#b8432f']); break;
+    }
+    case 'dome': { // one poured shell, thick at the foot, a deep porch, and round windows
+      const n = 9, R = 1.42, P = ['#c9c5ba', '#c2beb3', '#cecabf']; B.push([-1.42, 0, -1.42, 2.84, 0.1, 2.84, C.stone2]);
+      for (let k = 0; k < n; k++) { const y0 = Math.sin(k / n * 1.5) * 1.95, y1 = Math.sin((k + 1) / n * 1.5) * 1.95, r = Math.cos((k + 0.35) / n * 1.5) * R; if (hash2(k, s, 31) > hp * 1.3 + 0.1) continue; for (let j = 0; j < 4; j++) { const q = r * [0.98, 0.86, 0.66, 0.42][j]; B.push([-q, 0.1 + y0, -Math.sqrt(Math.max(0.01, r * r - q * q)), q * 2, y1 - y0 + 0.012 - j * 0.002, Math.sqrt(Math.max(0.01, r * r - q * q)) * 2, P[(k + j) % 3]]); } }
+      B.push([-0.55, 0.1, 0.95, 0.2, 1.05, 0.5, P[1]], [0.35, 0.1, 0.95, 0.2, 1.05, 0.5, P[1]], [-0.55, 1.12, 0.9, 1.1, 0.2, 0.55, P[2]]); door(B, 0, 0.12, 1.3, 0.64, 0.96); for (const e of [-1, 1]) B.push([e > 0 ? 1.22 : -1.32, 0.62, -0.2, 0.1, 0.4, 0.4, C.glow, { glow: 1 }], [e > 0 ? 1.2 : -1.34, 0.52, -0.28, 0.14, 0.1, 0.56, C.iron], [e > 0 ? 1.2 : -1.34, 1.0, -0.28, 0.14, 0.1, 0.56, C.iron]);
+      B.push([-0.16, 2.0, -0.16, 0.32, 0.2, 0.32, C.iron], [-0.22, 2.2, -0.22, 0.44, 0.07, 0.44, C.iron]); break;
+    }
+    case 'balloon': { // a platform and winch, a shed for the gas, and the next balloon filling
+      B.push([-1.4, 0, -1.4, 2.8, 0.16, 2.8, C.plank], [-1.44, 0, -1.44, 2.88, 0.1, 2.88, C.log]); for (let k = 0; k < 6; k++) B.push([-1.4, 0.16, -1.35 + k * 0.46, 2.8, 0.02, 0.42, k % 2 ? C.plank : C.plank2]);
+      for (const [x, z] of [[-1.3, -1.3], [-0.25, -1.3], [-1.3, -0.4], [-0.25, -0.4]]) B.push([x, 0.16, z, 0.1, 1.2, 0.1, C.log]); B.push([-1.25, 0.16, -1.25, 1.05, 1.1, 0.9, '#8d6240'], [-1.36, 1.3, -1.36, 1.3, 0.1, 0.7, C.red], [-1.36, 1.24, -0.76, 1.3, 0.1, 0.56, C.red]); drum(B, 0.9, -0.9, 0.32, 0.18, 0.9, C.iron); drum(B, 0.9, -0.9, 0.2, 1.08, 0.12, '#6a7278');
+      B.push([-1.0, 0.18, 0.55, 0.1, 0.7, 0.1, C.log], [-0.5, 0.18, 0.55, 0.1, 0.7, 0.1, C.log], [-0.92, 0.56, 0.48, 0.46, 0.24, 0.24, C.rope], [-0.4, 0.62, 0.52, 0.3, 0.06, 0.06, C.iron]); if (hp > 0.4) for (const q of balloonBoxes(0.62, 0.62)) { q[0] += 0.6; q[2] += 0.55; B.push(q); } B.push([0.52, 0.18, 0.47, 0.16, 0.48, 0.16, C.log2], [0.58, 0.5, -0.65, 0.05, 0.05, 1.1, C.iron]); B.push([1.24, 0.16, 1.2, 0.07, 2.3, 0.07, C.log2], [1.28, 2.1, 1.22, 0.5, 0.24, 0.05, '#e8743b']); break;
+    }
+    case 'tavern': { // a broad door between two lit windows, barrels, benches, and a painted sign
+      const o = stilts(q, B), w = reach(3.3), d = 2.1; B.push([-w / 2 - 0.08, o - 0.12, -d / 2 - 0.08, w + 0.16, 0.24, d + 0.16, C.stone2]); frame(w, d, 1.35, o + 0.06, C.white, '#e2d9c4', B); windows(w, d, o + 0.06, B); pane(B, -1.24, o + 0.5, d / 2 - 0.02, 0.5, 0.46); const [y, W, D] = up(b, B, w, d, o + 1.41, 'log', C.white, '#e2d9c4', '#8a5232'), t = gable(W, D, y, hp, '#9a6238', '#83522f', B, s, 0.27, 0.26);
+      for (const x of [-1.62, -0.6, 0.52, 1.52]) B.push([x, o + 0.06, d / 2 - 0.01, 0.1, 1.33, 0.07, C.log]); B.push([-0.58, o + 1.3, d / 2 + 0.02, 1.16, 0.1, 0.5, C.log2]); B.push([0.5, o + 1.5, d / 2 + 0.05, 0.08, 0.08, 0.62, C.log], [0.52, o + 1.02, d / 2 + 0.22, 0.05, 0.44, 0.4, '#2f7f7c'], [0.5, o + 1.14, d / 2 + 0.32, 0.09, 0.2, 0.18, '#e3b341'], [-0.62, o + 1.02, d / 2 + 0.2, 0.14, 0.2, 0.14, C.glow, { glow: 1 }]);
+      for (const [x, z] of [[1.2, 1.32], [1.52, 1.3]]) { drum(B, x, z, 0.16, 0, 0.4, '#8a5a34'); drum(B, x, z, 0.168, 0.1, 0.04, C.iron); drum(B, x, z, 0.168, 0.28, 0.04, C.iron); } B.push([-1.55, 0.24, 1.2, 0.85, 0.06, 0.22, C.plank2], [-1.5, 0, 1.24, 0.08, 0.24, 0.14, C.log], [-0.82, 0, 1.24, 0.08, 0.24, 0.14, C.log], [1.0, y - 0.05, -0.5, 0.36, t - y + 0.6, 0.36, C.stone2]); ropes(q, W, D, t, B); break;
+    }
+    case 'firehall': { // wide red doors, a brass bell in a turret, hoses hung to dry
+      const o = stilts(q, B), w = reach(2.4), d = 2.2; courses(w, d, 1.5, o, C.brick, C.brick2, B, 0.225, false); const t = gable(w, d, o + 1.5, hp, '#5d6468', '#4f565a', B, s, 0.25, 0.22); top0 = o + 1.5;
+      for (const e of [-1, 1]) { B.push([e > 0 ? 0.03 : -0.72, o, d / 2 - 0.01, 0.69, 1.12, 0.08, C.red]); for (const y of [0.2, 0.86]) B.push([e > 0 ? 0.08 : -0.68, o + y, d / 2 + 0.07, 0.6, 0.08, 0.03, '#d9614c']); B.push([e > 0 ? 0.2 : -0.52, o + 0.5, d / 2 + 0.07, 0.32, 0.24, 0.02, C.glow, { glow: 0.8 }]); } B.push([-0.84, o + 1.12, d / 2 - 0.02, 1.68, 0.14, 0.14, C.stone]);
+      for (const x of [-0.3, 0.2]) for (const z of [-0.26, 0.16]) B.push([x, t - 0.15, z, 0.1, 0.85, 0.1, C.white]); B.push([-0.4, t + 0.66, -0.36, 0.8, 0.1, 0.72, C.red], [-0.24, t + 0.76, -0.2, 0.48, 0.14, 0.4, C.red], [-0.13, t + 0.3, -0.13, 0.26, 0.26, 0.26, '#e3b341'], [-0.17, t + 0.26, -0.17, 0.34, 0.07, 0.34, '#e3b341']);
+      B.push([1.0, 0, 1.15, 0.34, 0.24, 0.24, '#b8432f'], [1.06, 0.24, 1.2, 0.05, 0.3, 0.05, C.iron], [-1.22, 0, 1.14, 0.28, 0.32, 0.28, C.log2]); ropes(q, w, d, t, B); break;
+    }
+    case 'boathouse': { // open to the river, a boat drawn up inside on the slip, oars and lifebelts on the wall
+      const o = 0.1, H = 1.3; for (const x of [-1.15, 1.03]) for (const z of [-1.2, -0.05, 1.05]) B.push([x, -0.8, z, 0.14, H + 0.9, 0.14, C.log]); for (const e of [-1, 1]) for (let k = 0; k < 4; k++) B.push([e > 0 ? 1.06 : -1.12, o + 0.1 + k * 0.3, -1.15, 0.07, 0.28, 2.3, k % 2 ? '#7f97a8' : '#7489a0']); for (let k = 0; k < 4; k++) B.push([-1.1, o + 0.1 + k * 0.3, -1.18, 2.2, 0.28, 0.07, k % 2 ? '#7489a0' : '#7f97a8']);
+      B.push([-1.15, 0, -1.2, 2.3, 0.1, 2.4, C.plank2]); const t = gable(2.3, 2.4, o + H, hp, C.red, '#a13a28', B, s, 0.2, 0.2); for (const x of [-0.34, 0.24]) B.push([x, 0.08, -0.9, 0.1, 0.06, 2.35, C.log]);
+      B.push([-0.36, 0.16, -0.75, 0.72, 0.1, 1.5, C.log], [-0.44, 0.22, -0.75, 0.1, 0.24, 1.5, C.plank], [0.34, 0.22, -0.75, 0.1, 0.24, 1.5, C.plank], [-0.26, 0.24, 0.72, 0.52, 0.24, 0.22, C.plank]); for (const x of [0.62, 0.74]) B.push([x, 0.1, 0.9, 0.05, 1.5, 0.05, C.rope]);
+      for (const e of [-1, 1]) B.push([e * 0.86 - 0.17, 0.78, 1.2, 0.34, 0.34, 0.07, C.white], [e * 0.86 - 0.08, 0.87, 1.22, 0.16, 0.16, 0.08, C.red]); break;
     }
     case 'mine': {
       B.push([-1.4, 0, -1.4, 2.8, 0.7, 1.5, C.stone2], [-1.2, 0.7, -1.35, 2.3, 0.55, 1.25, C.stone], [-0.8, 1.25, -1.25, 1.5, 0.4, 0.9, C.stone2], [-0.55, 0, 0.02, 1.1, 1.05, 0.14, '#15110e']);
