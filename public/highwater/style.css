@@ -116,3 +116,4 @@ svg { display: block; width: 24px; height: 24px; fill: currentColor; flex: none;
 .land { display: grid; gap: 8px; }
 #tool .btn[style] { box-shadow: inset 0 -5px 0 var(--mark); }
 .law { display: grid; gap: 8px; } .law p + p { margin-top: -4px; } .law.on { box-shadow: inset 3px 0 0 var(--grain); }
+.tale { border-top: 1px solid #ffffff1a; padding-top: 8px; } .tale:first-of-type { border-top: 0; } .tale small { display: block; color: var(--mute); font-size: 13px; }

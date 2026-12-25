@@ -29,7 +29,7 @@ export function feltBy(g, p, temp) {
   return temp - COOLER * shadeAt(g, p.x, p.z) - (p.at === 'rest' ? 1 : 0) + (p.at === 'work' || p.at === 'build' || p.at === 'dig' ? 2 : 0);
 }
 
-export const hasWater = g => g.buildings.some(b => b.prog >= 1 && ((b.kind === 'well' && g.wells > 0.25) || (b.kind === 'cistern' && b.water > 0.1)));
+export const hasWater = g => g.lakeful > 0.15 || g.buildings.some(b => b.prog >= 1 && ((b.kind === 'well' && g.wells > 0.25) || (b.kind === 'cistern' && b.water > 0.1)));
 /** Harm from heat. The very young and the old feel it first, everyone in the end, and each hot day on end makes it worse. */
 export function swelter(g, dt, hurt) {
   const T = g.weather.now.temp; g.swelt = clamp((g.swelt || 0) + (T > 29 ? 1 : -0.8) * dt, 0, 6);

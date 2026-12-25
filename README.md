@@ -184,6 +184,17 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Speed**: `linked` settles whether a place can be reached before any route is searched for. The shaders look at the shadow map five times
   and only go on to sixteen at an edge, the hearth's light costs nothing by day, and the ground and sky are drawn last. `adapt` in
   `render.js` thins grass and shadow updates before it lowers sharpness, and goes back up when there is room.
+- **Neighbours** (`folk.js`, `crowds.js`): the three nearby villages stand on real ground, with houses, fields and people
+  laid out from the world's seed. They live through their own weather, and what it does to them shows.
+- **Dams** (`dams.js`): a wall across the valley raises the ground, and the flood solver fills the lake behind it. Gates,
+  a keeper, a turbine for the shafts, water for dry fields. Water running over the top eats the wall until it bursts.
+- **The sea** (`coast.js`, drawn in `shore.js`): some valleys lie on a coast. Tides and storm surges set the water level at the
+  valley's lower edge and come up over the land. Harbours, fishing boats, lighthouses and sea walls.
+- **Railways and the telegraph** (`rails.js`, drawn in `tracks.js`): lines cross real ground, so snow, floods and fallen trees
+  block them. The wire brings word of storms that stand over the other end.
+- **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.
+- **The river beyond** (`reaches.js`): outside the valley the river runs through one line of boxes on each side, not a grid.
+  Floods can be seen coming down from the hills, and whatever leaves the valley travels on to the villages below.
 - **Rows** (`rows.js`): houses and roofed workshops set wall to wall along a street join. `b.row` holds who stands at the left and
   right end; `models.js` builds out to the plot edge there and trims eaves, windows and log ends. A shared
   wall saves firewood and steadies both in wind, and fire can cross it.

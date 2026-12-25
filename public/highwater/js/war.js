@@ -1,5 +1,6 @@
 // Raiders, guards and the weather between them. A raid is people on the same ground as yours: they
 // wade, bog down, drown and lose their nerve in hail, and they cannot cross a river in flood.
+import { deckAt } from './dams.js';
 import { clamp } from './util.js';
 import { N, inside, idx } from './terrain.js';
 import { BUILD, FOLK, WALLS } from './defs.js';
@@ -16,7 +17,8 @@ export const strength = (p, armed) => (1 + 0.8 * (p.drill || 0)) * (armed ? 1.5 
 export const force = g => soldiers(g).filter(p => !p.trip).sort((a, b) => a.id - b.id).reduce((s, p, i) => s + strength(p, i < g.arms), 0);
 /** How large a band the wealth of a village draws. */
 export const bandSize = (pop, era) => Math.min(60, 3 + pop * 0.13 + era);
-export const whither = (g, id) => (id === 'camp' ? { id, name: `the ${g.foe.name}`, days: 1.1, side: g.foe.side } : FOLK.find(f => f.id === id));
+export const whither = (g, id) => (id === 'camp' ? { id, name: `the ${g.foe.name}`, days: 1.1, side: g.foe.side } : { ...FOLK.find(f => f.id === id), ...where(g.folk?.find(f => f.id === id)) });
+const where = f => (f?.live ? { days: f.days, side: f.side } : null); // as the land really lies from here
 export const landed = g => !!g.raid?.units;
 
 const newBand = (g, n) => ({ name: g.rng.pick(BANDS.filter(b => b !== g.foe?.name)), side: g.rng.pick(['west', 'south', 'east']), n, seen: false });
@@ -62,7 +64,7 @@ function land(g) {
   R.cap = {}; for (const k of ['food', 'cloth', 'iron', 'wood']) R.cap[k] = g.res[k] * (g.stats.raids > 2 ? 0.32 : 0.2);
   if (!R.seen) { R.seen = g.foe.seen = true; g.say('Raiders! They came on us unseen.', 'bad', { x: R.ex, z: R.ez }); } else g.say('The raiders are here', 'bad', { x: R.ex, z: R.ez });
   for (const f of g.folk) if (f.rel >= 0.55 && f.mood === 'fine' && f.id !== R.by) { // friends come when they can
-    const d = FOLK.find(q => q.id === f.id), a = open(g, d.side), n = 2 + Math.min(6, g.era), h = g.center(g.hearth); if (!g.findPath(a[0], a[1], h.x, h.z, g.hearth.id)) continue;
+    const d = whither(g, f.id), a = open(g, d.side), n = 2 + Math.min(6, g.era), h = g.center(g.hearth); if (!g.findPath(a[0], a[1], h.x, h.z, g.hearth.id)) continue;
     // warned in time they already stand at the hearth; otherwise they come running up the road
     for (let k = 0; k < n; k++) { let x = a[0] + k * 0.5, z = a[1]; if (early) for (let j = 0; j < 30; j++) { const q = k * 0.8 + j * 0.9 + f.id.length, rr = 2.6 + j * 0.15; x = h.x + Math.cos(q) * rr; z = h.z + Math.sin(q) * rr; if (!g.occ[idx(x | 0, z | 0)] && g.depth(x, z) < 0.2) break; } R.units.push(Object.assign(unit(g, 'ally', clamp(x, 1, N - 2), clamp(z, 1, N - 2), d.hue), { delay: early ? 0 : 4 + k * 0.4 })); }
     g.say(early ? `${n} spears from ${d.name} stand with you` : `${d.name} heard late, but sends ${n} spears`, 'good', early ? h : { x: a[0], z: a[1] });
@@ -92,7 +94,7 @@ export function stepRaid(g, dt) {
   }
   for (const u of R.units) {
     if (u.delay > 0) { u.delay -= dt; continue; }
-    const i = idx(clamp(u.x | 0, 0, N - 1), clamp(u.z | 0, 0, N - 1)), o = g.occ[i] && g.bmap.get(g.occ[i]), deck = o && o.kind === 'bridge' && o.prog >= 1, gy = deck ? o.y : g.terrain.bed[i], d = deck ? Math.max(0, g.terrain.bed[i] + w.h[i] - o.y) : w.h[i], sp = d > 0.25 ? w.speed(i) : 0;
+    const i = idx(clamp(u.x | 0, 0, N - 1), clamp(u.z | 0, 0, N - 1)), o = g.occ[i] && g.bmap.get(g.occ[i]), deck = o && deckAt(o, u.x | 0), gy = deck ? o.y : g.terrain.bed[i], d = deck ? Math.max(0, g.terrain.bed[i] + w.h[i] - o.y) : w.h[i], sp = d > 0.25 ? w.speed(i) : 0;
     u.swept = d > 0.72 || (d > 0.42 && sp > 1.5);
     if (u.swept) { w.velocity(i, vel); u.x += vel.x * 1.6 * dt; u.z += vel.z * 1.6 * dt; u.y = gy + d - 0.55; u.hp -= dt * 0.09; u.path = null; u.at = ''; if (u.hp <= 0 || u.x < 1 || u.z < 1 || u.x > N - 2 || u.z > N - 2) { dead.add(u); if (u.side === 'foe') R.drowned++; } continue; }
     u.y += (gy - u.y) * Math.min(1, dt * 12);

@@ -9,13 +9,14 @@ import { Fx } from './fx.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
 import { BUILD, faces, BUILD_ORDER, WALLS, WHEELS } from './defs.js';
+import { lakeOf, sillOf } from './dams.js';
 import { N, SITES, idx, latOf, siteOf } from './terrain.js';
 import { clamp } from './util.js';
 import { icon } from './icons.js';
 import { SYS, runs } from './weather.js';
 import { risk, forecast } from './floodworker.js';
 
-const $ = s => document.querySelector(s), KEY = 'highwater.save.v1', SKIP = 15;
+const $ = s => document.querySelector(s), KEY = 'highwater.save.v1', SKIP = 15, LINES = [...WALLS, 'seawall'];
 
 class App {
   constructor() {
@@ -132,7 +133,7 @@ class App {
     this.ui.close(); r.tyaw = a; r.tpitch = near ? 0.16 : 0.12; r.tdist = 40; r.tlift = near ? 17 : L ? 25 : 42; r.tx = h.x; r.tz = h.z;
   }
   /** Fly to the middle of a land that is known. */
-  flyTo(cx, cz) { const r = this.world.rig, o = this.world.out; if (!o || !this.realm.knows(cx, cz)) return; this.ui.close(); r.tlift = 0; const L = o.globe.land(cx, cz), a = L.mark ? Math.atan2(L.mx - cx * 320 - 64, L.mz - cz * 320 - 64) : 0, d = !L.mark ? 0 : 9, x = (L.mark ? L.mx - Math.sin(a) * d : cx * 320 + 64) - o.off[0], z = (L.mark ? L.mz - Math.cos(a) * d : cz * 320 + 64) - o.off[1], far = Math.hypot(x - r.x, z - r.z) > 500; o.last = [cx, cz]; r.tx = x; r.tz = z; r.tpitch = 0.36; r.tdist = 58; if (L.mark) r.tyaw = r.yaw + ((a + 2.75 - r.yaw + Math.PI * 9) % (Math.PI * 2)) - Math.PI; if (far) { r.x = x + (r.x < x ? -90 : 90); r.z = z; } }
+  flyTo(cx, cz) { const r = this.world.rig, o = this.world.out; if (!o || !this.realm.knows(cx, cz)) return; this.ui.close(); r.tlift = 0; const L = o.globe.land(cx, cz), v = o.heart(cx, cz); if (v) { o.last = [cx, cz]; const far = Math.hypot(v.x - r.x, v.z - r.z) > 500; r.tx = v.x; r.tz = v.z + 2; r.tpitch = 0.5; r.tdist = 38; if (far) { r.x = v.x + (r.x < v.x ? -90 : 90); r.z = v.z; } return; } const a = L.mark ? Math.atan2(L.mx - cx * 320 - 64, L.mz - cz * 320 - 64) : 0, d = !L.mark ? 0 : 9, x = (L.mark ? L.mx - Math.sin(a) * d : cx * 320 + 64) - o.off[0], z = (L.mark ? L.mz - Math.cos(a) * d : cz * 320 + 64) - o.off[1], far = Math.hypot(x - r.x, z - r.z) > 500; o.last = [cx, cz]; r.tx = x; r.tz = z; r.tpitch = 0.36; r.tdist = 58; if (L.mark) r.tyaw = r.yaw + ((a + 2.75 - r.yaw + Math.PI * 9) % (Math.PI * 2)) - Math.PI; if (far) { r.x = x + (r.x < x ? -90 : 90); r.z = z; } }
   /** Building and digging happen at home: come back first if the eye has wandered. */
   nearHome() { const r = this.world.rig, h = this.game.terrain.home; if (!this.world.within(r.tx, r.tz)) { r.tx = r.x = h.x; r.tz = r.z = h.z; r.y = this.game.ground(h.x, h.z); this.world.updateCamera(0.001); } }
   goTo(x, z) { const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.5); r.tx = x; r.tz = z; r.tdist = Math.min(r.tdist, 30); }
@@ -143,7 +144,8 @@ class App {
   // ---------------------------------------------------------------- placing
   startPlace(k, from) {
     this.nearHome(); const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.6); const h = this.world.pick(window.innerWidth / 2, window.innerHeight * 0.45); this.mode = { kind: 'place', what: k, x: from ? from[0] : h ? h.x : r.tx, z: from ? from[1] : h ? h.z : r.tz, rot: faces(k) ? ((Math.round(r.yaw / (Math.PI / 2)) % 4) + 4) % 4 : 0 }; // doors start out facing whoever is looking
-    if (k === 'bridge') { const c = this.game.terrain.crossing; this.mode.x = c.x; this.mode.z = c.z; this.goTo(c.x, c.z); }
+    if (k === 'dam') { const T = this.game.terrain; let best = null; for (let z = 22; z < N - 10; z++) { const f = this.game.canPlace(k, T.riverX(z), z); if (f.bad || f.open) continue; const v = f.w + (z > T.home.z - 6 ? 40 : 0) - z * 0.15 + (f.ok || !/way/.test(f.why) ? 0 : 60); if (!best || v < best[2]) best = [T.riverX(z), z, v]; } const z = best ? best[1] : 30; this.mode.x = T.riverX(z); this.mode.z = z; this.goTo(T.riverX(z), z); r.tdist = 58; }
+    else if (k === 'bridge') { const c = this.game.terrain.crossing; this.mode.x = c.x; this.mode.z = c.z; this.goTo(c.x, c.z); }
     else { // begin somewhere sensible
       let best = null, bd = 1e9; for (let b = -22; b <= 22; b++) for (let a = -22; a <= 22; a++) { const d = a * a + b * b; if (d < bd && this.game.canPlace(k, this.mode.x + a, this.mode.z + b, this.mode.rot).ok) { bd = d; best = [this.mode.x + a, this.mode.z + b]; } } if (best) { [this.mode.x, this.mode.z] = best; r.tx = best[0]; r.tz = best[1]; }
     }
@@ -151,9 +153,11 @@ class App {
   }
   moveGhost() {
     const m = this.mode, g = this.game; if (WHEELS.includes(m.what) && !m.turned) m.rot = g.riverSide(g.canPlace(m.what, m.x, m.z, m.rot), m.rot); const f = g.canPlace(m.what, m.x, m.z, m.rot); m.f = f; this.world.ghost(m.what, f, m.rot, f.ok); const d = BUILD[m.what], risk = f.ok ? g.floodRisk(f) : null; let note = f.why;
-    if (f.ok) { const s = g.shelterAt(f.x + f.w / 2, f.z + f.d / 2); if (m.what === 'field') { let q = 0; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) q += g.terrain.fert[idx(x, z)] / (f.w * f.d); note = `<b>${q > 0.95 ? 'Rich soil.' : q > 0.75 ? 'Fair soil.' : 'Thin soil.'}</b> `; } else { const j = g.rowAt(m.what, f, m.rot); note = (j ? `<b>Joins the building${j[0] && j[1] ? 's on both sides' : ' beside it'}.</b> ` : '') + (s > 0.12 ? `<b>Sheltered by trees.</b> ` : ''); } const slip = g.slideRisk(f); if (slip > 0.45) note += '<b>Under a bare slope that could slip in long rain.</b> '; note += risk === null ? '' : risk > 0.9 ? 'Floods in most wet years.' : risk > 0.6 ? 'A big flood would reach here.' : risk > 0.3 ? 'Only a great flood reaches here.' : 'Above every flood we remember.'; }
-    this.ui.tool(`<p class="${f.ok ? '' : 'no'}"><b>${d.name}.</b> ${note}</p><div class="row"><button class="btn" id="tx" aria-label="Cancel">${icon('x')}</button><button class="btn" id="tr" aria-label="Turn" ${m.what === 'bridge' ? 'disabled' : ''}>${icon('turn')}</button><button class="btn go grow" id="tok" ${f.ok ? '' : 'disabled'}>${icon('ok')}Build here</button>${WALLS.includes(m.what) || m.what === 'bridge' ? '' : `<button class="btn" id="tm" aria-pressed="${!!m.more}" aria-label="Keep building more of these">×2+</button>`}</div>`); const tm = $('#tm'); if (tm) tm.onclick = () => { m.more = !m.more; this.sound.play('tap'); this.moveGhost(); };
-    $('#tx').onclick = () => { this.endMode(); this.sound.play('tap'); }; $('#tr').onclick = () => { m.turned = true; m.rot = (m.rot + 1) % 4; this.moveGhost(); this.sound.play('tap'); }; $('#tok').onclick = () => { const b = g.place(m.what, m.x, m.z, m.rot); if (b && WALLS.includes(m.what) && g.afford(g.costOf(m.what))) { this.sound.play('place'); m.x += m.rot % 2 ? 0 : 4; m.z += m.rot % 2 ? 4 : 0; this.world.rig.tx = m.x; this.world.rig.tz = m.z; this.moveGhost(); } else if (b && m.more && g.afford(g.costOf(m.what))) { this.sound.play('place'); this.startPlace(m.what, [b.x + b.w / 2, b.z + b.d / 2]); this.mode.more = true; this.mode.rot = m.rot; this.moveGhost(); } else if (b) { this.sound.play('place'); this.endMode(); } else this.sound.play('no'); };
+    if (f.ok) { const s = g.shelterAt(f.x + f.w / 2, f.z + f.d / 2); if (m.what === 'field') { let q = 0; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) q += g.terrain.fert[idx(x, z)] / (f.w * f.d); note = `<b>${q > 0.95 ? 'Rich soil.' : q > 0.75 ? 'Fair soil.' : 'Thin soil.'}</b> `; } else { const j = g.rowAt(m.what, f, m.rot); note = (j ? `<b>Joins the building${j[0] && j[1] ? 's on both sides' : ' beside it'}.</b> ` : '') + (s > 0.12 ? `<b>Sheltered by trees.</b> ` : ''); } const slip = g.slideRisk(f); if (slip > 0.45) note += '<b>Under a bare slope that could slip in long rain.</b> '; note += risk === null || m.what === 'seawall' ? '' : risk > 0.9 ? 'Floods in most wet years.' : risk > 0.6 ? 'A big flood would reach here.' : risk > 0.3 ? 'Only a great flood reaches here.' : 'Above every flood we remember.'; }
+    m.lake = null; if (m.what === 'dam' && !f.bad && !f.open) { const L = lakeOf(g.terrain, f), hit = new Set(); m.lake = L.o; for (let i = 0; i < N * N; i++) if (L.o[i] && g.occ[i]) { const b = g.byId(g.occ[i]); if (b && b.kind !== 'bridge' && b.kind !== 'dam') hit.add(b); } if (f.ok) note = `${f.w} paces long${f.more ? `, ${f.more} more stone` : ''}. The blue ground will be lake.`; if (hit.size) note += ` <b>It would drown ${hit.size} of your buildings.</b>`; }
+    if (m.what === 'seawall' && f.ok) note = 'Join pieces in a line, with high ground at both ends.';
+    this.ui.tool(`<p class="${f.ok ? '' : 'no'}"><b>${d.name}.</b> ${note}</p><div class="row"><button class="btn" id="tx" aria-label="Cancel">${icon('x')}</button><button class="btn" id="tr" aria-label="Turn" ${m.what === 'bridge' || m.what === 'dam' ? 'disabled' : ''}>${icon('turn')}</button><button class="btn go grow" id="tok" ${f.ok ? '' : 'disabled'}>${icon('ok')}Build here</button>${LINES.includes(m.what) || m.what === 'bridge' || m.what === 'dam' ? '' : `<button class="btn" id="tm" aria-pressed="${!!m.more}" aria-label="Keep building more of these">×2+</button>`}</div>`); const tm = $('#tm'); if (tm) tm.onclick = () => { m.more = !m.more; this.sound.play('tap'); this.moveGhost(); };
+    $('#tx').onclick = () => { this.endMode(); this.sound.play('tap'); }; $('#tr').onclick = () => { m.turned = true; m.rot = (m.rot + 1) % 4; this.moveGhost(); this.sound.play('tap'); }; $('#tok').onclick = () => { const b = g.place(m.what, m.x, m.z, m.rot); if (b && LINES.includes(m.what) && g.afford(g.costOf(m.what))) { this.sound.play('place'); m.x += m.rot % 2 ? 0 : 4; m.z += m.rot % 2 ? 4 : 0; this.world.rig.tx = m.x; this.world.rig.tz = m.z; this.moveGhost(); } else if (b && m.more && g.afford(g.costOf(m.what))) { this.sound.play('place'); this.startPlace(m.what, [b.x + b.w / 2, b.z + b.d / 2]); this.mode.more = true; this.mode.rot = m.rot; this.moveGhost(); } else if (b) { this.sound.play('place'); this.endMode(); } else this.sound.play('no'); };
   }
   startDig(what = 'levee') { this.ui.close(); this.nearHome(); this.mode = { kind: 'dig', what }; const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.85); this.drawDig(); }
   drawDig() {
@@ -192,13 +196,14 @@ class App {
   // ---------------------------------------------------------------- flood reading
   readFlood() {
     if (this.floodBusy) return; const g = this.game, w = g.water, fc = g.weather.forecast(g.t, g.skill, 2, 6);
-    const d = { secs: 2 * 55 * 8, q: fc.map(s => s.discharge), rain: fc.map(runs), inCells: w.inCells, leveeCells: w.leveeCells.slice() }; for (const k of ['bed', 'h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) d[k] = w[k].slice(); for (const b of g.buildings) if (b.kind === 'sluice' && b.prog >= 1 && !b.mode && !b.shut) d.bed[idx(b.x, b.z)] = b.top; // a gate left to itself will be down before the flood is over
+    const d = { sea: w.sea, secs: 2 * 55 * 8, q: fc.map(s => s.discharge), rain: fc.map(runs), inCells: w.inCells, leveeCells: w.leveeCells.slice() }; for (const k of ['bed', 'h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) d[k] = w[k].slice(); for (const b of g.buildings) if (b.kind === 'sluice' && b.prog >= 1 && !b.mode && !b.shut) d.bed[idx(b.x, b.z)] = b.top; // a gate left to itself will be down before the flood is over
+    for (const b of g.buildings) if (b.kind === 'dam' && b.up && !b.gap && b.mode !== 'shut' && g.assigned(b)) for (let x = b.g0; x <= b.g1; x++) d.bed[idx(x, b.z)] = Math.min(d.bed[idx(x, b.z)], Math.max(sillOf(g.terrain, b), b.crest - 1.4)); // and a keeper will have wound the gates down
     this.floodBusy = true; this.job = { id: Math.random(), data: d }; if (this.worker) this.worker.postMessage({ type: 'forecast', id: this.job.id, data: d }); else this.sliceFlood(this.job); this.ui.toast('The elders study the river', 'info');
   }
   sliceFlood(job) { const it = forecast(job.data); this.slice = () => { const t = performance.now(); let s; do s = it.next(); while (!s.done && performance.now() - t < 7); if (s.done) { this.slice = null; this.fromWorker({ type: 'forecast', id: job.id, ...s.value }); } }; }
   playFlood(frames, breaks) {
     const g = this.game, base = frames[0]; let wet = 0; const hit = new Set();
-    for (const f of frames) for (let i = 0; i < N * N; i++) if (f[i] > 0.15 && g.occ[i]) { const b = g.byId(g.occ[i]); if (b && b.kind !== 'bridge' && !(b.stilts && f[i] < 1.2)) hit.add(b); }
+    for (const f of frames) for (let i = 0; i < N * N; i++) if (f[i] > 0.15 && g.occ[i]) { const b = g.byId(g.occ[i]); if (b && !['bridge', 'dam', 'seawall', 'harbour'].includes(b.kind) && !(b.stilts && f[i] < 1.2)) hit.add(b); }
     this.replay = { frames, t: 0, k: -1 }; this.ui.close(); const r = this.world.rig; r.tlift = 0; r.tdist = 62; r.tpitch = 0.95; r.tx = (g.terrain.home.x + g.terrain.riverX(g.terrain.home.z)) / 2; r.tz = g.terrain.home.z;
     const names = {}; for (const b of hit) names[BUILD[b.kind].name] = (names[BUILD[b.kind].name] || 0) + 1;
     this.ui.card(`<h2>${hit.size ? 'Water will reach us' : 'We should stay dry'}</h2><p>${hit.size ? 'In the next two days the river looks set to reach: ' + Object.entries(names).map(([k, n]) => `${n > 1 ? n + ' ' : ''}${k.toLowerCase()}${n > 1 ? 's' : ''}`).join(', ') + '.' : 'Nothing you have built is in the way of the water over the next two days.'}${breaks ? ' A levee may give way.' : ''}</p><div class="row"><button class="btn go" data-act="hide">I see it</button></div>`);
@@ -206,10 +211,11 @@ class App {
   overlayTick(dt) {
     const w = this.world, U = w.U.uOverlay; let on = 0;
     if (this.replay) { const p = this.replay; p.t += dt; const k = Math.min(p.frames.length - 1, Math.floor(p.t / 0.8)); if (k !== p.k) { p.k = k; const f = p.frames[k], o = w.overlay = new Float32Array(N * N); for (let i = 0; i < o.length; i++) o[i] = f[i] > 0.06 ? clamp(0.25 + f[i] * 0.55) : 0; } on = 1; if (p.t > p.frames.length * 0.8 + 5) this.replay = null; }
+    else if (this.mode?.lake) { w.overlay = this.mode.lake; on = 1; }
     else if (this.mode?.what === 'plant') { w.overlay = this.game.slopes.score; on = 0.8; }
     else if (this.mode?.what === 'save') { if (!this.thirst || this.thirst.t !== Math.floor(this.game.t * 20)) { const o = new Float32Array(N * N); for (const t of this.game.trees) if (t.alive && !t.dead && t.dry > 0.15) o[idx(t.x, t.z)] = clamp(t.dry); this.thirst = { t: Math.floor(this.game.t * 20), o }; } w.overlay = this.thirst.o; on = 0.8; }
     else if (this.mode && this.game.risk) { w.overlay = this.game.risk; on = 0.8; }
-    if (on) w.U.uWater.value = this.replay ? 1 : 0; if (this.mode && !['plant', 'save'].includes(this.mode.what) && this.game.risk && !this.told) { this.told = true; this.ui.toast('Orange stripes mark ground a flood can reach', 'info'); }
+    if (on) w.U.uWater.value = this.replay || this.mode?.lake ? 1 : 0; if (this.mode && !['plant', 'save'].includes(this.mode.what) && this.game.risk && !this.told) { this.told = true; this.ui.toast('Orange stripes mark ground a flood can reach', 'info'); }
     U.value += (on - U.value) * Math.min(1, dt * 5); if (U.value < 0.01 && !on) { U.value = 0; w.overlay = null; }
   }
 

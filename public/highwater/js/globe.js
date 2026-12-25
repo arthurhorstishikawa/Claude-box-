@@ -1,7 +1,7 @@
 // The whole world. It has no edge: every land is worked out from the world's own number when somebody looks at it.
 // Lands are squares LAND cells across; a settlement is the 128 by 128 valley in the middle of one. Walking north or
 // south changes the latitude, over the pole and down the other side, and the climate goes with it.
-import { KIND, N, SITES, Shape, Terrain, codeSeed, latOf, level, siteOf, wildIn } from './terrain.js';
+import { KIND, N, SITES, Shape, Terrain, coastOf, codeSeed, latOf, level, siteOf, wildIn } from './terrain.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { leanOf } from './climate.js';
 import { MARKS, WILDS, wildOf } from './wilds.js';
@@ -23,7 +23,7 @@ const key = (x, z) => x + ',' + z;
  */
 export function firstLand(rnd = Math.random, not = -1) {
   const lat = 6 + Math.floor(rnd() * 48), odds = [2.2, lat > 47 ? 0 : 2, 2.4, lat > 14 && lat < 38 ? 3 : lat < 47 ? 0.8 : 0, lat < 14 || lat > 40 ? 2.4 : 1.4]; if (not >= 0) odds[not] = 0; let q = rnd() * odds.reduce((a, b) => a + b, 0), site = 0;
-  while (q > odds[site]) q -= odds[site++]; return codeSeed(1 + Math.floor(rnd() * 99998), site, lat, false, wildOf({ kind: 'valley', site, lat }, rnd()));
+  while (q > odds[site]) q -= odds[site++]; return codeSeed(1 + Math.floor(rnd() * 99998), site, lat, rnd() < 0.36, wildOf({ kind: 'valley', site, lat }, rnd()));
 }
 export class Globe {
   /** home: the seed of the first valley, which everything else is laid out around. */
@@ -43,6 +43,7 @@ export class Globe {
     if (!cx && !cz) return { kind: 'valley', site: siteOf(this.fixed.get('0,0')), lat };
     if (cx === -1 && !cz) return { kind: 'valley', site: 1, lat, folk: 'hollin' }; if (!cx && cz === 1) return { kind: 'valley', site: 2, lat, folk: 'saltmere', coast: true }; if (cx === 1 && !cz) return { kind: 'valley', site: 2, lat, folk: 'reedwick' };
     if (Math.abs(lat) >= 70) return { kind: 'ice', site: 1, lat };
+    if (Math.abs(cx) === 1 && cz === 1 && coastOf(this.fixed.get('0,0'))) return { kind: 'sea', site: 0, lat }; // the first valley lies on an estuary
     if (!cx && cz === 2) return { kind: 'sea', site: 0, lat }; if (cx === -2 && !cz) return { kind: 'range', site: 1, lat };
     const e = noise2(cx * 0.37 + 0.31, cz * 0.37 + 0.17, s) * 0.72 + noise2(cx * 0.93, cz * 0.93, s + 5) * 0.28, near = Math.max(Math.abs(cx), Math.abs(cz)) < 2;
     if (e < 0.4 && !near) return { kind: 'sea', site: 0, lat };

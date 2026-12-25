@@ -3,6 +3,10 @@
 import { has } from './laws.js';
 import { idx, inside } from './terrain.js';
 import { clamp, lerp, smooth } from './util.js';
+import { dam } from './dams.js';
+import { coast, seawall } from './coast.js';
+import { carve } from './tales.js';
+import { remember } from './people.js';
 
 export const LIGHT = 24, HOSE = 22, ROW = 80, LATE = [0.985, 0.12];
 /** Coal an engine burns in a day, idling and at full load. A load of coal goes as far as three of wood. */
@@ -27,6 +31,10 @@ export function engines(g, b, dt, eff) {
       b.on = !b.down && !wet && (b.drive || 0) > 0.35; return true;
     }
     case 'sluice': gate(g, b); return true;
+    case 'dam': return dam(g, b, dt);
+    case 'harbour': case 'lighthouse': return coast(g, b, dt);
+    case 'seawall': return seawall(g, b, dt);
+    case 'memorial': carve(g, b); return true;
     case 'balloon': {
       const ready = crew > 0 && !wet && g.weather.gust < 42 && now.rain < 0.35 && now.snow < 0.4 && now.bolt < 0.05 && !g.bell; b.idle = !crew ? 'Nobody to fly it.' : ready ? '' : 'Too rough to let one up. The watchers must do without.';
       if (ready && g.dayFrac > 0.22 && g.dayFrac < 0.8 && !(g.t - (b.flown ?? -9) < 0.75)) { b.flown = g.t; g.stats.balloons = (g.stats.balloons || 0) + 1; g.emit('balloon', { b }); if (g.stats.balloons === 1) g.say('The first weather balloon is up. The watchers can read the high winds.', 'good', c); } return true;
@@ -36,7 +44,7 @@ export function engines(g, b, dt, eff) {
       g.res.food -= 0.012 * g.pop * dt; if (g.known.coin) for (const p of g.people) if (p.purse > 4) { const n = Math.min(p.purse * 0.15, 4) * dt; p.purse -= n; g.res.coin += n; } return true;
     }
   }
-  return b.kind === 'firehall' || b.kind === 'boathouse' || b.kind === 'dome';
+  return b.kind === 'station' || b.kind === 'telegraph' || b.kind === 'firehall' || b.kind === 'boathouse' || b.kind === 'dome';
 }
 /** What a tavern does for the spirit, most of all in long rain, snow and cold. */
 export const merry = list => list.reduce((m, b) => (b.kind === 'tavern' && up(b) ? Math.max(m, 0.045 * (b.open || 0)) : m), 0);
@@ -74,7 +82,7 @@ export function rowers(g, dt) {
     const tx = o.out ? p.x : c.x, tz = o.out ? p.z : c.z, dx = tx - o.x, dz = tz - o.z, l = Math.hypot(dx, dz) || 1, m = Math.min(l, 6 * dt); o.x += dx / l * m; o.z += dz / l * m; o.a = Math.atan2(dx, dz); if (o.p && !o.out && p) { p.x = o.x; p.z = o.z; }
     if (l - m > (o.out ? 0.8 : 1.6)) continue;
     if (o.out) { o.out = false; p.aboard = true; p.swept = false; p.path = null; p.at = ''; continue; }
-    if (o.p && p) { const s = landing(g, b); p.x = s[0]; p.z = s[1]; p.goalKey = ''; g.stats.rescued = (g.stats.rescued || 0) + 1; g.say(`The rowers have pulled ${p.name} out of the water`, 'good', p); } done();
+    if (o.p && p) { const s = landing(g, b); p.x = s[0]; p.z = s[1]; p.goalKey = ''; g.stats.rescued = (g.stats.rescued || 0) + 1; g.say(`The rowers have pulled ${p.name} out of the water`, 'good', p); const hand = g.people.find(q => q.job === o.b); if (hand && g.report && !(g.report.heroes ||= []).includes(hand.name)) { g.report.heroes.push(hand.name); remember(hand, g.t, `Pulled ${p.name} out of the flood`); } } done();
   }
 }
 function landing(g, b) { let best = null, bd = 99; for (let z = b.z - 2; z < b.z + b.d + 2; z++) for (let x = b.x - 2; x < b.x + b.w + 2; x++) { if (!inside(x, z)) continue; const i = idx(x, z); if (g.occ[i]) continue; const h = g.water.h[i]; if (h < bd) { bd = h; best = [x + 0.5, z + 0.5]; } } const c = g.center(b); return best && bd < 0.3 ? best : [c.x, c.z]; }

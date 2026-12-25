@@ -24,7 +24,7 @@ const run = (r: any, days: number) => { const end = r.game.t + days; while (r.ga
 describe('Highwater houses and workshops', () => {
   it('every building can stand somewhere in the valley, and is listed once', () => {
     const g = new Game(5); g.era = 9; for (const k in LORE) g.known[k] = true;
-    for (const k of BUILD_ORDER) if (k !== 'bridge') { if (k === 'sluice') { const T = g.terrain, h = T.home; for (let x = 4; x < 38; x++) { const i = h.z * N + h.x + x; if (!g.occ[i] && T.kind[i] === KIND.GRASS) { T.bed[i] = T.base[i] - 1; break; } } } put(g, k); } // a floodgate wants a ditch to stand in
+    for (const k of BUILD_ORDER) if (!['bridge', 'dam'].includes(k) && !BUILD[k].coast) { if (k === 'sluice') { const T = g.terrain, h = T.home; for (let x = 4; x < 38; x++) { const i = h.z * N + h.x + x; if (!g.occ[i] && T.kind[i] === KIND.GRASS) { T.bed[i] = T.base[i] - 1; break; } } } put(g, k); } // a floodgate wants a ditch to stand in
     expect(new Set(BUILD_ORDER).size).toBe(BUILD_ORDER.length);
     expect(Object.keys(BUILD).filter(k => !BUILD[k].hidden).sort()).toEqual([...BUILD_ORDER].sort());
   });

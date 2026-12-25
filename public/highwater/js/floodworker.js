@@ -20,7 +20,7 @@ export function risk(seed) {
 export function* forecast(d) {
   const w = new Water(N, d.bed);
   for (const k of ['h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) w[k].set(d[k]);
-  w.inCells = d.inCells; w.leveeCells = d.leveeCells; w.touch(); w.dtMax = 0.2;
+  w.inCells = d.inCells; w.leveeCells = d.leveeCells; w.touch(); w.dtMax = 0.2; if (d.sea) w.sea = d.sea;
   const span = d.q.length - 1, each = d.secs / span; const frames = []; let breaks = 0;
   for (let k = 0; k < span; k++) {
     const part = 4;

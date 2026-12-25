@@ -4,7 +4,7 @@ import { BUILD, RECIPE } from './defs.js';
 import { grown, worth } from './people.js';
 import { clamp, smooth } from './util.js';
 
-export const FOOD = ['field', 'fold', 'fisher', 'glass', 'orchard'], POSTS = ['guard', 'tower', 'ballista'];
+export const FOOD = ['field', 'fold', 'fisher', 'harbour', 'glass', 'orchard'], POSTS = ['guard', 'tower', 'ballista'];
 const MAKES = { quarry: 'stone', claypit: 'clay', mine: 'ore', weaver: 'cloth', kiln: 'brick', furnace: 'iron', mint: 'coin', colliery: 'coal' };
 /** Below this nobody is sent: there is no use for them there now. */
 export const IDLE = 0.3;
@@ -26,6 +26,10 @@ export function weigh(b, n, s) {
     case 'orchard': v = b.grow >= 1 ? 3.2 + 3 * H : s.cold > 0.6 ? 0.1 : (1.7 + 1.5 * H) * (1 - 0.7 * glut); break;
     case 'fold': v = 2.7 + 2 * H; break;
     case 'fisher': v = (2.3 - 0.7 * n + 4 * H) * (1 - 0.8 * glut); break;
+    case 'harbour': v = (2.5 - 0.45 * n + 4 * H) * (1 - 0.8 * glut); break;
+    case 'dam': v = b.gap ? 0 : 2.6; break;
+    case 'lighthouse': v = 1.9; break;
+    case 'station': case 'telegraph': v = b.dull ? 0.1 : 1.9; break;
     case 'glass': v = (2.2 + 3 * H) * (1 - 0.8 * glut); break;
     case 'lumber': v = (1.8 * more + 5 * s.woodless) * (1 - 0.95 * s.full('wood')); break;
     case 'mill': case 'watermill': v = 1.8 + 2 * H; break;

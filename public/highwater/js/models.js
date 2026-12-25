@@ -197,6 +197,28 @@ function up(b, B, w, d, y, how, c1, c2, roof = C.thatch2) {
 /** A round drum of stone or brick: three crossed blocks read as a circle. */
 function drum(B, x, z, r, y, h, c, f) { B.push([x - r, y, z - r * 0.44, r * 2, h, r * 0.88, c, f], [x - r * 0.44, y, z - r, r * 0.88, h + 0.006, r * 2, c, f], [x - r * 0.78, y, z - r * 0.78, r * 1.56, h + 0.012, r * 1.56, c, f]); }
 export const STOREY = 1.1;
+/** A dam: a faced wall that follows the ground it stands on, buttressed on the dry side, with winched gates between piers and a small power house at its foot. */
+function wallOf(b) {
+  const B = [], s = b.id || 1, P = Math.min(1, b.prog), x0 = b.x ?? 0, land = b.land || Array.from({ length: b.w }, (_, k) => -3.4 * Math.sin((k + 0.5) / b.w * 3.1416)), g0 = b.land ? b.g0 - x0 : (b.w >> 1) - 1, g1 = b.land ? b.g1 - x0 : (b.w >> 1) + 1, top = b.land ? b.crest : 0, gap = b.gap && [b.gap[0] - x0, b.gap[1] - x0], hw = b.w / 2, S = ['#a3a094', '#9a978c', '#adaa9e', '#918e84'];
+  const isG = k => k >= g0 && k <= g1, broke = k => gap && k >= gap[0] && k <= gap[1];
+  for (let k = 0; k < b.w; k++) {
+    const H = Math.max(0.4, top - land[k]) + 0.35, x = -hw + k; if (broke(k)) { const h = hash2(k, s, 5) * 0.5 + 0.15; B.push([x + 0.1, -H, -0.8 + hash2(k, s, 6) * 0.8, 0.75, h, 0.7, S[k % 4]], [x + 0.2, -H, 0.5 + hash2(k, s, 7) * 1.6, 0.5, h * 0.7, 0.5, S[(k + 1) % 4]]); continue; } if (isG(k)) { if (P < 1) B.push([x + 0.05, -H, -1.1, 0.3, H * P + 0.1, 2.3, '#9a978c']); continue; }
+    const up = H * P, y = -H, n = Math.max(1, Math.round(up / 0.62)), jag = gap && (broke(k - 1) || broke(k + 1)) ? 0.55 : 1;
+    for (let j = 0; j < n * jag; j++) { const h = up / n, u = (j + 0.5) * h / H, thick = 1.0 + 1.15 * (1 - u); B.push([x, y + j * h, -0.95, 1, h, thick, S[(j * 2 + ((k + (j % 2)) >> 1)) % 4]]); }
+    if (k % 5 === 2 && H > 1.4 && P >= 1) for (let j = 0; j < 4; j++) B.push([x + 0.2, y, 0.2, 0.6, H * (1 - j * 0.2) - 0.35, 0.95 + j * 0.3, '#86837a']);
+  }
+  if (P < 1) { for (let k = 1; k < b.w; k += 4) if (!isG(k)) { const H = Math.max(0.4, top - land[k]); if (H > 1) B.push([-hw + k, -H, 1.5, 0.1, H + 0.5, 0.1, C.log2], [-hw + k, -H * 0.4, 1.35, 4, 0.06, 0.4, C.plank, { bottom: 1 }]); } return B; }
+  for (const [a, e] of gap ? [[0, gap[0]], [gap[1] + 1, b.w]] : [[0, b.w]]) if (e > a) { B.push([-hw + a, -0.12, -0.95, e - a, 0.14, 1.9, '#b9b6aa', { bottom: 1 }]); for (const z of [-0.95, 0.83]) { B.push([-hw + a, 0.34, z, e - a, 0.09, 0.12, '#8a877d']); for (let k = a; k < e; k += 2) B.push([-hw + k + 0.4, 0, z, 0.16, 0.36, 0.12, '#8a877d']); } }
+  if (!gap) {
+    const low = Math.min(...land.slice(g0, g1 + 1)), D = top - low, sill = b.land && b.sill !== undefined ? b.sill - top : -D * 0.55; for (let k = g0; k <= g1 + 1; k++) B.push([-hw + k - 0.16, -D - 0.3, -1.25, 0.32, D + 0.75, 2.6, '#9a978c']);
+    for (let k = g0; k <= g1; k++) { const h = Math.max(0.3, sill + D); for (let j = 0; j < 4; j++) B.push([-hw + k + 0.16, -D + j * h / 4, -0.5, 0.68, h / 4 - 0.02, 0.14, j % 2 ? '#8f3a2a' : '#a34431']); B.push([-hw + k + 0.47, sill, -0.46, 0.06, 0.9 - sill, 0.06, C.iron], [-hw + k + 0.3, 0.86, -0.62, 0.4, 0.22, 0.36, C.iron]); }
+    B.push([-hw + g0 - 0.2, 1.06, -0.75, g1 - g0 + 1.4, 0.12, 0.62, C.iron]);
+    { const x = -hw + g0 - 2.1; courses0(B, x, 0.02, -0.72, 1.5, 1.15, 1.4); B.push([x - 0.12, 1.17, -0.84, 1.74, 0.12, 1.64, C.tile], [x + 0.05, 1.29, -0.62, 1.4, 0.16, 1.2, C.tile2], [x + 0.25, 1.45, -0.4, 1.0, 0.14, 0.76, C.tile], [x + 0.5, 0.45, 0.66, 0.5, 0.42, 0.06, C.glow, { glow: 1 }]); }
+    { const x = -hw + g1 + 1.4, y = -(top - (land[Math.min(b.w - 1, g1 + 2)])); courses0(B, x, y - 0.2, 0.7, 2.0, 1.7, 1.5); B.push([x - 0.1, y + 1.5, 0.6, 2.2, 0.14, 1.7, '#5d6468'], [x + 0.1, y + 1.64, 0.8, 1.8, 0.16, 1.2, '#4f565a'], [x + 0.35, y + 0.6, 2.18, 0.45, 0.5, 0.06, C.glow, { glow: 1 }], [x + 1.2, y + 0.6, 2.18, 0.45, 0.5, 0.06, C.glow, { glow: 1 }]); }
+  }
+  return B;
+}
+function courses0(B, x, y, z, w, h, d) { const n = Math.round(h / 0.24); for (let k = 0; k < n; k++) B.push([x, y + k * h / n, z, w, h / n, d, k % 2 ? C.brick : C.brick2]); }
 const TIMBER = ['hut', 'pile', 'longhouse', 'store', 'weaver', 'fisher', 'guard', 'school', 'round'];
 function legs(b, B) {
   if (!b.stilts) return 0.12;
@@ -233,7 +255,7 @@ function boxes(b) {
   const B = [], hp = b.kind === 'bridge' ? b.hp : b.roof ?? b.hp, s = b.id || 1, P = b.prog; shabby = b.wall ?? 1; seed0 = s; heavy = (b.lv || 0) > 3 && TIMBER.includes(b.kind);
   const rotated = b.rot % 2 === 1, w0 = rotated ? b.d : b.w, d0 = rotated ? b.w : b.d;
   const q = { ...b, w: w0, d: d0, stilts: b.stilts || BUILD[b.kind].raised };
-  if (P < 1 && b.kind !== 'field' && b.kind !== 'bridge') { // the house itself, as far up as they have got, inside its scaffolding
+  if (b.kind === 'dam') return wallOf(b); if (P < 1 && b.kind !== 'field' && b.kind !== 'bridge') { // the house itself, as far up as they have got, inside its scaffolding
     const w = w0 - 0.3, d = d0 - 0.3, L = boxes({ ...b, prog: 1, sails: false, lit: 0 }); let top = 0; for (const q of L) top = Math.max(top, q[1] + q[4]); const cut = P * (top + 0.15);
     for (const q of L) if (q[1] + q[4] * 0.5 < cut) B.push(q); B.push([-w / 2, 0, -d / 2, w, 0.05, d, C.soil2]);
     if (top > 1.3 && !DEEP.includes(b.kind)) {
@@ -624,6 +646,34 @@ function boxes(b) {
       frame(w, 2.1, 1.3, o + 0.06, '#d9ccb0', '#cdbf9f', B); windows(w, 2.1, o, B); const t = gable(w, 2.1, o + 1.36, hp, '#6f8f5a', '#5f7d4c', B, s, 0.26);
       for (let k = 0; k < 5; k++) B.push([-1.35 + k * 0.28, 0, 1.2, 0.2, 0.24 + (k % 2) * 0.12, 0.2, k % 2 ? C.green : '#a76bb0']);
       ropes(q, w, 2.1, t, B); break;
+    }
+    case 'harbour': { // a plank quay on piles, a net loft, a hand crane, nets drying, and the boats when they are in
+      for (const x of [-1.85, -0.65, 0.55, 1.7]) for (const z of [0.2, 1.35]) B.push([x, -2.2, z, 0.18, 2.55, 0.18, C.log]); for (let k = 0; k < 8; k++) B.push([-1.95 + k * 0.49, 0.18, -0.15, 0.46, 0.12, 1.65, k % 2 ? C.plank : C.plank2, { bottom: 1 }]);
+      const w = 2.1, d = 1.15, S = []; courses(w, d, 1.2, 0.12, '#6d8796', '#7f97a8', S, 0.24, false); gable(w, d, 1.32, hp, C.tile, C.tile2, S, s, 0.22, 0.18); for (const r of S) { r[0] -= 0.8; r[2] -= 0.82; B.push(r); } B.push([-1.1, 0.12, -0.27, 0.6, 0.95, 0.06, C.dark], [-0.35, 0.55, -0.27, 0.42, 0.36, 0.06, C.glow, { glow: 1 }], [-1.95, 0, -1.45, 3.9, 0.12, 1.3, C.stone2]);
+      B.push([1.35, 0.3, 0.15, 0.16, 1.7, 0.16, C.log], [1.38, 1.85, 0.2, 0.1, 0.1, 1.5, C.log2], [1.41, 1.0, 1.55, 0.04, 0.9, 0.04, C.rope], [1.3, 0.8, 1.42, 0.28, 0.24, 0.28, C.plank]); for (const x of [0.75, 1.75]) B.push([x, 0.12, -1.1, 0.08, 1.25, 0.08, C.log]); for (let k = 0; k < 4; k++) B.push([0.8, 0.35 + k * 0.26, -1.09, 1.0, 0.03, 0.04, C.rope]); for (let k = 0; k < 4; k++) B.push([0.9 + k * 0.24, 0.3, -1.08, 0.03, 0.95, 0.03, C.rope]);
+      for (const x of [-1.7, -1.35, -1.52]) B.push([x, x === -1.52 ? 0.52 : 0.3, 0.05, 0.3, 0.24, 0.3, x === -1.35 ? '#9fb3b8' : C.plank]);
+      if (!b.atsea) for (const [x, c] of [[-1.35, C.red], [0.1, C.teal]]) { B.push([x - 0.34, -0.25, 1.62, 0.68, 0.3, 1.5, C.log], [x - 0.42, -0.05, 1.66, 0.1, 0.22, 1.42, c], [x + 0.32, -0.05, 1.66, 0.1, 0.22, 1.42, c], [x - 0.24, -0.12, 3.08, 0.48, 0.3, 0.2, c], [x - 0.04, 0, 2.2, 0.08, 1.6, 0.08, C.log2], [x - 0.12, 0.25, 2.3, 0.24, 0.2, 0.72, C.white]); } break;
+    }
+    case 'lighthouse': { // white and red bands, a gallery, and the lamp room
+      B.push([-0.95, -0.3, -0.95, 1.9, 0.5, 1.9, C.stone2]); const H = 4.5, n = 10; for (let k = 0; k < n; k++) drum(B, 0, 0, 0.8 - k * 0.032, 0.2 + k * H / n, H / n, ((k / 2) | 0) % 2 ? '#b8432f' : '#efe9da'); door(B, 0, 0.2, 0.82, 0.5, 0.9); for (const y of [1.7, 2.9, 3.9]) B.push([-0.1, y, 0.7 - y * 0.04, 0.2, 0.32, 0.06, C.dark]);
+      const y = 0.2 + H; B.push([-0.8, y, -0.8, 1.6, 0.12, 1.6, C.stone, { bottom: 1 }]); for (const e of [-0.78, 0.72]) B.push([-0.78, y + 0.42, e, 1.56, 0.05, 0.06, C.iron], [e, y + 0.42, -0.78, 0.06, 0.05, 1.56, C.iron]); for (const x of [-0.76, 0, 0.7]) for (const z of [-0.76, 0.7]) B.push([x, y + 0.1, z, 0.05, 0.36, 0.05, C.iron]);
+      B.push([-0.34, y + 0.12, -0.34, 0.68, 0.66, 0.68, b.lit ? '#ffe9a8' : '#8fa7a8', { glow: b.lit ? 1.6 : 0.05 }]); for (const x of [-0.42, 0.34]) for (const z of [-0.42, 0.34]) B.push([x, y + 0.12, z, 0.08, 0.7, 0.08, C.iron]); B.push([-0.52, y + 0.8, -0.52, 1.04, 0.14, 1.04, C.red], [-0.34, y + 0.94, -0.34, 0.68, 0.18, 0.68, '#a13a28'], [-0.14, y + 1.12, -0.14, 0.28, 0.2, 0.28, C.red], [-0.03, y + 1.3, -0.03, 0.06, 0.45, 0.06, C.iron]); break;
+    }
+    case 'seawall': { // great blocks, stepped to break the waves, with a walk along the top
+      const H = 2.05 * (0.35 + 0.65 * b.hp), G = ['#8f9190', '#83868a', '#9a9b97', '#777b7e']; for (let j = 0; j < 5; j++) for (let k = 0; k < 5; k++) { const e = (j % 2) * 0.45, a = Math.max(0, k * 0.9 - e), w = Math.min(0.9, w0 - a, k ? 0.9 : 0.9 - e); if (w > 0.05 && hash2(k + j * 7, s, 3) < 0.55 + b.hp * 0.6) B.push([-w0 / 2 + a, j * H / 5, -0.62 + j * 0.05, w - 0.02, H / 5, 1.24 - j * 0.1, G[(k * 3 + j) % 4]]); }
+      B.push([-w0 / 2, -0.4, -0.75, w0, 0.6, 1.5, '#6f7376'], [-w0 / 2, H, -0.42, w0, 0.1, 0.84, '#b3b1a8']); break;
+    }
+    case 'station': { // a long hall, a platform under a canopy, a signal, a clock and a heap of coal
+      B.push([-2.4, 0, -1.35, 4.8, 0.3, 2.7, C.stone2]); const S = []; courses(3.3, 1.3, 1.5, 0.3, C.brick, C.brick2, S, 0.25, false); gable(3.3, 1.3, 1.8, hp, C.tile, C.tile2, S, s, 0.24, 0.2); for (const r of S) { r[0] -= 0.55; r[2] -= 0.55; B.push(r); } for (const x of [-1.75, -0.95, 0.35]) B.push([x, 0.75, 0.08, 0.46, 0.62, 0.05, C.glow, { glow: 1 }], [x - 0.05, 0.66, 0.08, 0.56, 0.08, 0.1, C.white]); door(B, -0.15, 0.3, 0.12, 0.55, 1.05);
+      for (const x of [-2.1, -0.6, 0.9]) B.push([x, 0.3, 1.02, 0.1, 1.25, 0.1, '#2f5f52']); B.push([-2.3, 1.55, 0.1, 3.5, 0.1, 1.15, '#3f7a6a', { bottom: 1 }], [-2.3, 1.42, 1.18, 3.5, 0.16, 0.06, C.white], [-0.4, 1.95, 0.1, 0.5, 0.5, 0.08, C.white, { glow: 0.3 }], [-0.17, 2.17, 0.18, 0.04, 0.18, 0.02, C.dark], [-0.17, 2.17, 0.18, 0.15, 0.04, 0.02, C.dark]);
+      B.push([1.95, 0.3, 0.9, 0.12, 2.5, 0.12, C.white], [1.35, 2.5, 0.94, 0.62, 0.16, 0.05, C.red], [1.9, 2.3, 0.95, 0.2, 0.2, 0.16, '#5fd07a', { glow: 0.8 }]); for (let k = 0; k < 8; k++) B.push([1.4 + (k % 3) * 0.26, 0.3 + ((k / 6) | 0) * 0.16, -1.1 + ((k / 3) | 0) % 2 * 0.3, 0.25, 0.18, 0.28, k % 2 ? '#26282b' : '#303338']); for (const x of [-1.8, 0.6]) B.push([x, 0.3, 0.75, 0.7, 0.24, 0.22, C.plank]); break;
+    }
+    case 'telegraph': { // one room, and a tall pole with its cross-arms
+      courses(1.35, 1.2, 1.15, 0.12, C.plank, C.plank2, B, 0.23); B.push([-0.8, 0, -0.75, 1.6, 0.14, 1.5, C.stone2]); gable(1.35, 1.2, 1.27, hp, '#5b7a72', '#4d6a62', B, s, 0.2, 0.18); B.push([0.2, 0.5, 0.6, 0.36, 0.36, 0.05, C.glow, { glow: 1 }], [0.72, 0, -0.8, 0.13, 3.5, 0.13, C.log]); for (const y of [2.6, 3.0, 3.35]) { B.push([0.35, y, -0.77, 0.88, 0.08, 0.08, C.log2]); for (const x of [0.38, 0.62, 0.9, 1.12]) B.push([x, y + 0.08, -0.76, 0.07, 0.12, 0.07, '#cfe6e2']); } break;
+    }
+    case 'memorial': { // a rough standing stone, its smoothed face cut with letters, and flowers at the foot
+      B.push([-0.48, 0, -0.42, 0.96, 0.14, 0.84, C.stone2], [-0.36, 0.14, -0.2, 0.72, 0.62, 0.36, C.stone], [-0.33, 0.76, -0.18, 0.66, 0.6, 0.33, '#93969a'], [-0.27, 1.36, -0.15, 0.54, 0.32, 0.28, C.stone], [-0.17, 1.68, -0.12, 0.34, 0.16, 0.22, '#93969a'], [-0.25, 0.42, 0.13, 0.5, 0.98, 0.05, '#c3c2b8']);
+      if (b.tale) { for (let k = 0; k < 6; k++) B.push([-0.18, 1.24 - k * 0.13, 0.18, k ? 0.2 + hash2(k, s) * 0.16 : 0.36, k ? 0.035 : 0.06, 0.01, '#4a4d50']); for (let k = 0; k < 7; k++) B.push([-0.42 + k * 0.125, 0.14, 0.24 + hash2(k, s, 2) * 0.1, 0.08, 0.1 + hash2(k, s, 4) * 0.08, 0.08, ['#e06a5a', '#f0c457', '#efe9da', '#9a7fc4'][k % 4]]); } break;
     }
     case 'bridge': {
       const w = b.w, n = Math.max(2, Math.round(w * 2 * Math.min(1, P)));

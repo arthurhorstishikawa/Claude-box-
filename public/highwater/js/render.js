@@ -4,6 +4,8 @@ import { Globe, LAND } from './globe.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
+import { Tracks } from './tracks.js';
+import { Shore } from './shore.js';
 import { Fixtures } from './fixtures.js';
 import { Shafts } from './shafts.js';
 import { MILL_Y, PUMP_Y, wheelAt, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
@@ -45,7 +47,7 @@ function noiseTexture(n = 128) {
 const FALL = 0.8; // how far water drops between two cells before it hangs as a fall
 const EDGE = [[1, 2], [3, 0], [0, 1], [2, 3]], TWIN = [[0, 3], [2, 1], [3, 2], [1, 0]]; // corners on each side of a cell, and the same corners as its neighbour counts them
 /** Buildings with a wheel or sails, buildings that change by themselves, and how those look just now. */
-const TURNS = new Set(['mill', 'sawmill', 'watermill', 'windpump']), MOVES = new Set([...TURNS, 'cistern', 'mine', 'colliery', 'raft', 'orchard', 'icehouse']), lookOf = b => (b.kind === 'orchard' ? b.look || '' : b.kind === 'icehouse' ? '' + Math.round((b.ice || 0) * 5) : '');
+const TURNS = new Set(['mill', 'sawmill', 'watermill', 'windpump']), MOVES = new Set([...TURNS, 'cistern', 'mine', 'colliery', 'raft', 'orchard', 'icehouse', 'lighthouse', 'harbour', 'memorial']), lookOf = b => (b.kind === 'lighthouse' ? (b.lit ? 'on' : '') : b.kind === 'harbour' ? (b.atsea ? 'out' : '') : b.kind === 'memorial' ? '' + (b.tale || 0) : b.kind === 'orchard' ? b.look || '' : b.kind === 'icehouse' ? '' + Math.round((b.ice || 0) * 5) : '');
 // Most squares of ground are wholly in the sun or wholly in the shade, so five looks at the shadow map settle them and only the
 // edges pay for all sixteen. A face turned away from the sun is dark already and needs none.
 {
@@ -240,7 +242,7 @@ export class World {
   // ---------------------------------------------------------------- load a game
   attach(game, realm) {
     if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-    this.g = game; this.globe = realm ? realm.globe : new Globe(game.seed); this.cell = realm ? realm.home.cell : [0, 0]; this.soils = null; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root); this.shafts = this.fixtures = null;
+    this.g = game; this.globe = realm ? realm.globe : new Globe(game.seed); this.cell = realm ? realm.home.cell : [0, 0]; this.soils = null; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root); this.shafts = this.fixtures = this.tracks = this.shore = null;
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
       const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; m.renderOrder = 2; this.root.add(m); this.chunks.push(m); // ground last: what stands on it hides much of it
@@ -274,7 +276,7 @@ export class World {
   }
 
   chunkGeo(cx, cz) {
-    const T = this.g.terrain, pos = [], nor = [], colr = [], mask = [], ind = []; let H = T.bed; for (const b of this.g.buildings) if (b.shut) { if (H === T.bed) H = H.slice(); H[b.z * N + b.x] = b.low; } // under a shut gate the ditch is still a ditch: the leaf is what stops the water
+    const T = this.g.terrain, pos = [], nor = [], colr = [], mask = [], ind = []; let H = T.bed; for (const b of this.g.buildings) if (b.up && (b.kind === 'dam' || b.kind === 'seawall')) { if (H === T.bed) H = H.slice(); for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) H[z * N + x] = T.base[z * N + x]; } else if (b.shut) { if (H === T.bed) H = H.slice(); H[b.z * N + b.x] = b.low; } // under a shut gate the ditch is still a ditch: the leaf is what stops the water
     const at = (x, z) => (x < 0 || z < 0 || x >= N || z >= N ? -99 : H[z * N + x]);
     const quad = (p, n, c, m, ao) => {
       const o = pos.length / 3;
@@ -377,7 +379,7 @@ export class World {
       const k = i * 4;
       d[k] = W.soil[i] * 255; d[k + 1] = W.silt[i] * 255; d[k + 2] = W.h[i] > 0.02 ? Math.min(255, W.h[i] * 255) : 0; d[k + 3] = ov ? clamp(ov[i]) * 255 : 0;
       const o = g.occ[i]; let top = T.bed[i];
-      if (o) { const b = g.bmap && g.bmap.get(o); if (b && b.prog >= 1 && b.kind !== 'field') top = b.kind === 'bridge' ? b.y : b.y + (b.stilts ? 1.1 : 0) + 2 + Math.min(14, b.lv || 0) * 1.1; }
+      if (o) { const b = g.bmap && g.bmap.get(o); if (b && b.prog >= 1 && b.kind !== 'field') top = b.kind === 'bridge' || b.kind === 'dam' ? b.y : b.kind === 'seawall' ? T.bed[i] : b.y + (b.stilts ? 1.1 : 0) + 2 + Math.min(14, b.lv || 0) * 1.1; }
       h[k] = top; h[k + 1] = W.h[i] > 0.05 ? T.bed[i] + W.h[i] : -99;
     }
     this.dataTex.needsUpdate = true; this.hgtTex.needsUpdate = true;
@@ -390,9 +392,9 @@ export class World {
     let m = this.bmesh.get(b.id);
     if (!this.g.buildings.includes(b)) return;
     if (!m) { m = new THREE.Mesh(undefined, this.matModel); m.castShadow = m.receiveShadow = true; this.root.add(m); this.bmesh.set(b.id, m); } else m.geometry.dispose();
-    m.geometry = building(b); m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2); m.rotation.y = b.kind === 'bridge' ? 0 : b.rot * Math.PI / 2;
+    m.geometry = building(b); m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2); m.rotation.y = b.kind === 'bridge' || b.kind === 'dam' ? 0 : b.rot * Math.PI / 2;
     // undermined footings: the whole frame leans and sinks at one corner
-    const lean = b.kind === 'field' || b.kind === 'bridge' ? 0 : (1 - (b.base ?? 1)) * 0.2; m.rotation.z = lean * (b.id % 2 ? 1 : -1); m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1); m.position.y = b.y - lean * 1.6;
+    const lean = b.kind === 'field' || b.kind === 'bridge' || b.kind === 'dam' ? 0 : (1 - (b.base ?? 1)) * 0.2; m.rotation.z = lean * (b.id % 2 ? 1 : -1); m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1); m.position.y = b.y - lean * 1.6;
     if (TURNS.has(b.kind) && b.prog >= 1) {
       let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; if (b.kind === 'mill') q.position.set(0, MILL_Y, 1.36); else if (b.kind === 'windpump') { q.position.set(0, PUMP_Y, 0.68); q.scale.setScalar(0.5); } m.add(q); } else q.geometry.dispose(); if (WHEELS.includes(b.kind)) q.position.set(...wheelAt(b));
       q.geometry = rotor(b); m.userData.furl = !!b.furl;
@@ -671,14 +673,14 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
   ghost(kind, f, rot, ok) {
     if (this.gh) { this.root.remove(this.gh); this.gh.children[0].geometry.dispose(); this.gh = null; }
     if (!kind) return;
-    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, race: WHEELS.includes(kind) ? this.g.race(f, rot) : undefined, big: 1.5, w: f.w, d: f.d, rot, row: ok ? this.g.rowAt(kind, f, rot) : null, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
-    m.rotation.y = kind === 'bridge' ? 0 : rot * Math.PI / 2; G.add(m);
+    const G = new THREE.Group(), m = new THREE.Mesh(building({ ...(kind === 'dam' && f.land ? { x: f.x, land: f.land, g0: f.g0, g1: f.g1, crest: f.crest } : {}), kind, race: WHEELS.includes(kind) ? this.g.race(f, rot) : undefined, big: 1.5, w: f.w, d: f.d, rot, row: ok ? this.g.rowAt(kind, f, rot) : null, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
+    m.rotation.y = kind === 'bridge' || kind === 'dam' ? 0 : rot * Math.PI / 2; G.add(m);
     if (faces(kind)) { // an arrow on the ground shows which side the door is on
       const a = this.arrow ||= new THREE.ShapeGeometry(new THREE.Shape([[-0.26, 0], [-0.26, 0.6], [-0.7, 0.6], [0, 1.4], [0.7, 0.6], [0.26, 0.6], [0.26, 0]].map(p => new THREE.Vector2(...p)))).rotateX(Math.PI / 2), q = new THREE.Mesh(a, new THREE.MeshBasicMaterial({ color: '#ffd45e', side: THREE.DoubleSide, depthTest: false, transparent: true })); q.position.set(0, 0.3, (rot % 2 ? f.w : f.d) / 2 + 0.15); q.renderOrder = 9; m.add(q);
     }
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(f.w, f.d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: ok ? '#bff7dc' : '#ff5a3c', transparent: true, opacity: 0.4, depthWrite: false })); pad.position.y = 0.06; G.add(pad);
     let y = f.y; if (y === undefined) { y = -99; for (let z = f.z; z < f.z + f.d; z++) for (let x = f.x; x < f.x + f.w; x++) y = Math.max(y, this.g.ground(x, z)); }
-    if (kind === 'bridge') y = Math.max(this.g.ground(f.x, f.z), this.g.ground(f.x + f.w - 1, f.z)) + 0.25;
+    if (kind === 'dam') y = f.crest ?? this.g.ground(f.x + (f.w >> 1), f.z) + 4; if (kind === 'bridge') y = Math.max(this.g.ground(f.x, f.z), this.g.ground(f.x + f.w - 1, f.z)) + 0.25;
     G.position.set(f.x + f.w / 2, y + 0.02, f.z + f.d / 2); this.gh = G; this.root.add(G);
   }
 
@@ -689,8 +691,8 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     r.setPixelRatio(1); r.setSize(S, S, false); r.setClearColor(0, 0);
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     for (const k of kinds) {
-      const d = BUILD[k], g = building({ kind: k, w: k === 'bridge' ? 9 : d.w, d: d.d, rot: 0, prog: 1, hp: 1, id: 3, health: 1, sails: true }), m = new THREE.Mesh(g, mat); s.add(m);
-      g.computeBoundingSphere(); const b = g.boundingSphere, q = b.radius * (k === 'bridge' ? 2.7 : 3.7); c.position.set(b.center.x + q * 0.58, b.center.y + q * 0.52, b.center.z + q * 0.72); c.lookAt(b.center);
+      const d = BUILD[k], g = building({ kind: k, w: k === 'bridge' ? 9 : k === 'dam' ? 13 : d.w, d: d.d, rot: 0, prog: 1, hp: 1, id: 3, health: 1, sails: true }), m = new THREE.Mesh(g, mat); s.add(m);
+      g.computeBoundingSphere(); const b = g.boundingSphere, q = b.radius * (k === 'bridge' || k === 'dam' ? 2.7 : 3.7); c.position.set(b.center.x + q * 0.58, b.center.y + q * 0.52, b.center.z + q * 0.72); c.lookAt(b.center);
       r.toneMappingExposure = 1; r.render(s, c); out[k] = r.domElement.toDataURL('image/png'); s.remove(m); g.dispose();
     }
     r.toneMappingExposure = 1.05; r.setClearColor(0x9fb4bd, 1); if (this.w) this.resize(this.w, this.h);
@@ -718,7 +720,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     for (const b of g.buildings) {
       if (!MOVES.has(b.kind)) continue; const m = this.bmesh.get(b.id); if (!m || b.prog < 1) continue;
       if (b.kind === 'raft') { const v = b.lift || 0, k = Math.min(1, v * 3); m.position.y = b.y - (1 - (b.base ?? 1)) * 0.32 + v + Math.sin(g.real * 1.3 + b.id) * 0.05 * k; m.rotation.z = Math.sin(g.real * 0.9 + b.id) * 0.018 * k; this.moor(b, m, v); continue; }
-      if (b.kind === 'orchard' || b.kind === 'icehouse') { if (m.userData.look !== lookOf(b)) this.syncBuilding(b); continue; }
+      if (['orchard', 'icehouse', 'lighthouse', 'harbour', 'memorial'].includes(b.kind)) { if (m.userData.look !== lookOf(b)) this.syncBuilding(b); continue; }
       if (b.kind === 'sawmill' || b.kind === 'watermill') { if (m.children[0]) m.children[0].rotation.x += (b.kind === 'sawmill' && b.drive ? 0.4 : 1) * (b.power || 0) * gdt * 1.7 / (b.big || 1); continue; }
       if (b.kind !== 'mill' && b.kind !== 'windpump') { if (m.userData.water !== Math.round((b.water || 0) * 6)) this.syncBuilding(b); continue; }
       if (m.userData.furl !== !!b.furl) this.syncBuilding(b); const q = m.children[0]; if (!q) continue;
@@ -726,8 +728,9 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     }
     if ((this.shafts ||= new Shafts(this.root, this.matModel)).update(g, gdt)) this.shadowDirty = true;
     if ((this.fixtures ||= new Fixtures(this.root, this.matModel)).update(g, this.night || 0, gdt)) this.shadowDirty = true;
+    if ((this.tracks ||= new Tracks(this.root, this.matModel)).update(g, this.out, gdt)) this.shadowDirty = true; (this.shore ||= new Shore(this.root, this.matModel)).update(g, this.out, this.night || 0);
     this.updatePeople(g.real); this.updateHerds(g.real);
-    this.updateLight(dt); this.updateCamera(dt); this.out?.update();
+    this.updateLight(dt); this.updateCamera(dt); this.out?.update(gdt);
     this.U.uTime.value = time;
     if (this.shadowDirty || this.frame % (this.lite > 0 ? 8 : 4) === 0) { this.r.shadowMap.needsUpdate = true; this.shadowDirty = false; }
   }

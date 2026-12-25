@@ -119,6 +119,9 @@ export class Water {
       this.volIn += this.inflow * dt;
     }
 
+    // --- and the sea, when the tide stands higher at the mouth than the river does
+    if (this.sea) for (let x = 0, z = n - 1; x < n; x++) { const i = z * n + x, up = this.sea - bed[i] - h[i]; if (up > 0) { h[i] += up; this.volIn += up; if (x < this.lo[z]) this.lo[z] = x; if (x > this.hi[z]) this.hi[z] = x; } }
+
     this.spans();
     const A = this.a, B = this.b;
 
@@ -193,12 +196,12 @@ export class Water {
     }
 
     // --- river leaves at normal depth
-    const row = (n - 1) * n;
+    const row = (n - 1) * n, sea = this.sea || 0; // by the coast it leaves no lower than the tide stands
     for (let x = 0; x < n; x++) {
       const i = row + x, d = h[i];
       if (d > EPS) {
         const v = Math.min(Math.cbrt(d * d) * Math.sqrt(this.outSlope) / rough[i], Math.sqrt(G * d));
-        const out = Math.min(d, d * v * dt);
+        const out = Math.min(d, d * v * dt, sea ? Math.max(0, bed[i] + d - sea) : d);
         h[i] -= out; sed[i] *= 1 - out / d; this.volOut += out;
       }
     }
@@ -315,7 +318,7 @@ export class Water {
   fork() {
     const w = new Water(this.n, this.bed.slice());
     for (const k of ['h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) w[k].set(this[k]);
-    w.inCells = this.inCells; w.inflow = this.inflow; w.hmax = this.hmax;
+    w.inCells = this.inCells; w.inflow = this.inflow; w.sea = this.sea; w.hmax = this.hmax;
     w.outSlope = this.outSlope;
     w.leveeCells = this.leveeCells ? this.leveeCells.slice() : [];
     return w;

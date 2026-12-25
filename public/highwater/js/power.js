@@ -3,7 +3,7 @@ import { N } from './terrain.js';
 import { clamp, lerp } from './util.js';
 
 /** What a mill gives at full turn: with its own stones grinding, and with them out of gear. */
-export const GIVES = { mill: [3, 6], watermill: [5, 9], engine: [12, 12] };
+export const GIVES = { mill: [3, 6], watermill: [5, 9], engine: [12, 12], dam: [14, 14] };
 /** What each machine takes to run at full speed. */
 export const DRAW = { weaver: 1, quarry: 1, smithy: 1, armoury: 1, well: 1, sawmill: 2, kiln: 2, mine: 2, windpump: 2, thresher: 2, furnace: 3, colliery: 2, dynamo: 4 };
 /** What the power does there. */

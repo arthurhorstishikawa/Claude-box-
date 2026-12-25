@@ -24,9 +24,9 @@ export const TRAITS = {
   hardy:   { name: 'Hardy', text: 'Weather hurts them a third less', trades: [] },
 };
 const TKEYS = Object.keys(TRAITS);
-export const TRADE = { orchard: 'food', watermill: 'craft', school: 'sky', field: 'food', fold: 'food', fisher: 'food', glass: 'food', lumber: 'wood', sawmill: 'wood', quarry: 'stone', claypit: 'stone', mine: 'stone', kiln: 'fire', furnace: 'fire', smithy: 'fire', armoury: 'fire', weaver: 'craft', mill: 'craft', market: 'craft', healer: 'care', sky: 'sky', guard: 'guard', tower: 'guard', ballista: 'guard' };
+export const TRADE = { harbour: 'food', lighthouse: 'sky', telegraph: 'sky', dam: 'craft', station: 'craft', orchard: 'food', watermill: 'craft', school: 'sky', field: 'food', fold: 'food', fisher: 'food', glass: 'food', lumber: 'wood', sawmill: 'wood', quarry: 'stone', claypit: 'stone', mine: 'stone', kiln: 'fire', furnace: 'fire', smithy: 'fire', armoury: 'fire', weaver: 'craft', mill: 'craft', market: 'craft', healer: 'care', sky: 'sky', guard: 'guard', tower: 'guard', ballista: 'guard' };
 export const TRADES = { food: 'Growing and fishing', wood: 'Timber', stone: 'Digging and stone', fire: 'Fire and metal', craft: 'Craft and trade', care: 'Healing', sky: 'Weather lore', guard: 'Guarding' };
-export const CARRY = ['name', 'tint', 'skin', 'face', 'hp', 'born', 'trait', 'skill', 'par', 'mate', 'log', 'drill', 'up']; // what a person takes along to another valley
+export const CARRY = ['name', 'tint', 'skin', 'face', 'hp', 'born', 'trait', 'skill', 'par', 'mate', 'log', 'drill', 'up', 'nick']; // what a person takes along to another valley
 export const pack = p => Object.fromEntries(CARRY.filter(k => p[k] !== undefined).map(k => [k, p[k]]));
 
 /** How much one person is worth at a trade: 1 for a plain beginner, up to about 1.55 for a gifted master. */
