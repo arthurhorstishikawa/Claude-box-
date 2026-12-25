@@ -9,7 +9,7 @@ import { SEATS, bearings, layOut, live, newVillage } from './folk.js';
 import { warmOf, BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
 import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
-import { DAY, Game, WATER_RATE } from './village.js';
+import { DAY, Game } from './village.js';
 import { mendAway } from './forest.js';
 import { EASE } from './market.js';
 import { effort, has, mood, mouthful, spread } from './laws.js';
@@ -220,7 +220,7 @@ export class Realm {
     for (const l of this.loads.filter(l => t >= l.at)) { this.loads.splice(this.loads.indexOf(l), 1); this.deliver(l); }
     for (const T of [...this.towns]) if (T.snap) for (let k = 0; k < 600 && T.t + STEP <= t && T.snap; k++) this.step(T, STEP);
     for (const id in SEATS) { const V = this.village(id); if (V) for (let k = 0; k < 200 && V.t + STEP <= t; k++) live(V, this.homestead(id), STEP, DAY); } this.neighbours();
-    { const L = below(g, dt * WATER_RATE), f = g.folk.find(q => q.id === 'saltmere'), V = this.villages.saltmere, gap = g.buildings.find(b => b.kind === 'dam' && b.gap && !b.told); if (gap && V && f && !f.gone && !H0(this) && L.last > 28 && g.t - (gap.burstT ?? -9) < 0.8) { gap.told = true; V.wet = Math.max(V.wet, 7); f.rel = clamp(f.rel - 0.2); g.say('The lake from your dam has gone through Saltmere. They will not soon forget it.', 'bad'); } }
+    { const L = below(g), f = g.folk.find(q => q.id === 'saltmere'), V = this.villages.saltmere, gap = g.buildings.find(b => b.kind === 'dam' && b.gap && !b.told); if (gap && V && f && !f.gone && !H0(this) && L.last > 28 && g.t - (gap.burstT ?? -9) < 0.8) { gap.told = true; V.wet = Math.max(V.wet, 7); f.rel = clamp(f.rel - 0.2); g.say('The lake from your dam has gone through Saltmere. They will not soon forget it.', 'bad'); } }
     this.signals(t); this.railT ??= t; if (t - this.railT > 0.01 || t < this.railT) { const e = clamp(t - this.railT, 0, 0.1); this.railT = t; tendLines(g, e, this); wireNews(g, this); freight(g, this); }
   }
   tell(T, text, tone) { T.news.unshift({ t: T.t, text, tone }); T.news.length = Math.min(T.news.length, 8); this.game.say(`${T.name}: ${text}`, tone); }

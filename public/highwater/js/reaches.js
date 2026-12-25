@@ -15,9 +15,11 @@ export const flowAt = d => WIDE * d * pace(d) + (d > DEEP ? PLAIN * (d - DEEP) *
 const holds = d => WIDE * d + PLAIN * Math.max(0, d - DEEP), depthOf = a => (a < WIDE * DEEP ? a / WIDE : DEEP + (a - WIDE * DEEP) / (WIDE + PLAIN));
 export function depthFor(q) { let a = 0, b = 6; for (let k = 0; k < 18; k++) { const m = (a + b) / 2; if (flowAt(m) < q) a = m; else b = m; } return (a + b) / 2; }
 
-/** One step of the river below the valley. `s` is hydraulic seconds. */
-export function below(g, s) {
-  const W = g.water, L = g.low ||= { a: new Float32Array(BOXES).fill(holds(depthFor(g.weather.discharge))), out: W.volOut, q: g.weather.discharge, peak: 0 }; if (!(s > 0)) return L;
+/** Hydraulic seconds in a day, the same as the valley's own water runs at. */
+export const RATE = 440;
+/** Bring the river below the valley up to the present. It keeps its own clock, so it does not matter how often it is asked. */
+export function below(g) {
+  const W = g.water, L = g.low ||= { a: new Float32Array(BOXES).fill(holds(depthFor(g.weather.discharge))), out: W.volOut, q: g.weather.discharge, t: g.t }; const s = clamp((g.t - (L.t ?? g.t)) * RATE, 0, 60); L.t = g.t; if (!(s > 0)) return L;
   L.wait = (L.wait || 0) + s; if (W.volOut !== L.out || L.wait > 4) { L.q += (Math.max(0, W.volOut - L.out) / L.wait - L.q) * Math.min(1, L.wait / 3); L.out = W.volOut; L.wait = 0; } // the valley's water is worked out elsewhere, and its news comes in lumps
   const n = Math.min(60, Math.ceil(s / 0.6)), e = s / n / LONG, A = L.a;
   for (let k = 0; k < n; k++) { let q = L.q; for (let i = 0; i < BOXES; i++) { const o = Math.min(A[i] / e * 0.9, flowAt(depthOf(A[i]))); A[i] = Math.max(0, A[i] + (q - o) * e); q = o; } } L.last = flowAt(depthOf(A[BOXES - 1])); return L;
@@ -29,6 +31,6 @@ export function above(g) {
 }
 /** Height of the river over the plain at box `i`, above the valley (side -1) or below it (side 1). The tide holds it up near the sea. */
 export function height(g, side, i) {
-  if (side > 0) { const L = g.low || below(g, 0), h = depthOf(L.a[Math.min(BOXES - 1, i)]) - DEEP; return g.water.sea ? Math.max(h, g.water.sea - 6) : h; }
+  if (side > 0) { const L = g.low || below(g), h = depthOf(L.a[Math.min(BOXES - 1, i)]) - DEEP; return g.water.sea ? Math.max(h, g.water.sea - 6) : h; }
   const H = above(g), u = clamp(i * LONG / CREST / H.each, 0, H.q.length - 1.001), k = u | 0; return depthFor(H.q[k] + (H.q[k + 1] - H.q[k]) * (u - k)) - DEEP;
 }

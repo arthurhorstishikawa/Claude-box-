@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // The game is plain JavaScript served straight from public/, so it carries no type declarations.
 // @ts-expect-error untyped module
-import { DAY, Game, WATER_RATE } from '../public/highwater/js/village.js';
+import { DAY, Game } from '../public/highwater/js/village.js';
 // @ts-expect-error untyped module
 import { Realm } from '../public/highwater/js/region.js';
 // @ts-expect-error untyped module
@@ -19,7 +19,7 @@ import { ends, layLine, mirror, railTo, tendLines } from '../public/highwater/js
 // @ts-expect-error untyped module
 import { book, called, chronicle, festival, nicknames } from '../public/highwater/js/tales.js';
 // @ts-expect-error untyped module
-import { BOXES, below, depthFor, flowAt, height } from '../public/highwater/js/reaches.js';
+import { BOXES, RATE, below, depthFor, flowAt, height } from '../public/highwater/js/reaches.js';
 
 const CALM = { wind: 12, rain: 0, cloud: 0.2, temp: 18, hail: 0, bolt: 0, snow: 0, dust: 0, glaze: 0, jam: 0, up: 0, fog: 0 };
 const LORE = ['dam', 'rail', 'wire', 'steam', 'gears', 'gate'];
@@ -28,7 +28,7 @@ const settle = (g: any, b: any) => { b.prog = 1; g.bmap = new Map(g.buildings.ma
 const put = (g: any, kind: string, x0 = g.terrain.home.x, z0 = g.terrain.home.z) => {
   rich(g); for (let r = 0; r < 60; r++) for (let a = 0; a < 32; a++) { const x = x0 + Math.cos(a / 32 * 6.283) * r, z = z0 + Math.sin(a / 32 * 6.283) * r; if (g.canPlace(kind, x, z).ok) return settle(g, g.place(kind, x, z)); } throw new Error('no room for ' + kind);
 };
-const run = (r: any, days: number, each?: (g: any) => void) => { for (let k = 0; k < days * DAY * 10; k++) { r.game.update(0.1); r.tick(0.1); each?.(r.game); } };
+const run = (r: any, days: number, each?: (g: any) => void) => { for (let k = 0; k < days * DAY * 10; k++) { r.game.update(0.1); r.tick(0.1 / DAY); each?.(r.game); } };
 const SHORE = codeSeed(77, 2, 45, true, 'meadow');
 
 describe('Highwater: the villages next door', () => {
@@ -88,10 +88,13 @@ describe('Highwater: stories and festivals', () => {
 
 describe('Highwater: the river outside the valley', () => {
   it('depth and flow agree, and a flood travels down it, flattening as it goes', () => {
-    for (const q of [3, 12, 40, 80]) expect(flowAt(depthFor(q))).toBeCloseTo(q, 1); const g: any = { water: { volOut: 0 }, weather: { discharge: 8 } }; below(g, 0); const s = WATER_RATE * 0.1; let near = 0, far = 0, tn = 0, tf = 0;
-    for (let k = 0; k < 4000; k++) { g.water.volOut += (k < 200 ? 70 : 8) * s; below(g, s); const a = height(g, 1, 2), b = height(g, 1, BOXES - 2); if (a > near) { near = a; tn = k; } if (b > far) { far = b; tf = k; } } expect(near).toBeGreaterThan(0.3); expect(far).toBeLessThan(near); expect(tf).toBeGreaterThan(tn + 40); expect(height(g, 1, 40)).toBeCloseTo(depthFor(8) - 1.6, 1);
+    for (const q of [3, 12, 40, 80]) expect(flowAt(depthFor(q))).toBeCloseTo(q, 1); const g: any = { water: { volOut: 0 }, weather: { discharge: 8 }, t: 0 }; below(g); const s = WATER_RATE * 0.1; let near = 0, far = 0, tn = 0, tf = 0;
+    for (let k = 0; k < 4000; k++) { g.water.volOut += (k < 200 ? 70 : 8) * s; g.t += s / RATE; below(g); const a = height(g, 1, 2), b = height(g, 1, BOXES - 2); if (a > near) { near = a; tn = k; } if (b > far) { far = b; tf = k; } } expect(near).toBeGreaterThan(0.3); expect(far).toBeLessThan(near); expect(tf).toBeGreaterThan(tn + 40); expect(height(g, 1, 40)).toBeCloseTo(depthFor(8) - 1.6, 1);
   });
   it('neither makes nor loses water', () => {
-    const g: any = { water: { volOut: 0 }, weather: { discharge: 10 } }, L = below(g, 0), hold = () => L.a.reduce((s: number, v: number) => s + v * 4, 0); const was = hold(); let left = 0; for (let k = 0; k < 600; k++) { g.water.volOut += 30 * 0.5; const q0 = L.q; below(g, 0.5); void q0; left += L.last * 0.5; } expect(was + 30 * 300 - left).toBeGreaterThan(hold() * 0.93); expect(was + 30 * 300 - left).toBeLessThan(hold() * 1.07);
+    const g: any = { water: { volOut: 0 }, weather: { discharge: 10 }, t: 0 }, L = below(g), hold = () => L.a.reduce((s: number, v: number) => s + v * 4, 0); const was = hold(); let left = 0; for (let k = 0; k < 600; k++) { g.water.volOut += 30 * 0.5; g.t += 0.5 / RATE; below(g); left += L.last * 0.5; } expect(was + 30 * 300 - left).toBeGreaterThan(hold() * 0.93); expect(was + 30 * 300 - left).toBeLessThan(hold() * 1.07);
+  });
+  it('run by the game itself, it carries what the valley lets go, and stays in its bed in fair weather', () => {
+    const r = new Realm(11), g = r.game; let hi = -9, q = 0; run(r, 0.6, () => { hi = Math.max(hi, height(g, 1, 0), height(g, 1, 20)); q = Math.max(q, g.low?.q ?? 0); }); expect(g.weather.discharge).toBeLessThan(25); expect(hi).toBeLessThan(0.2); expect(q).toBeLessThan(40);
   });
 });
