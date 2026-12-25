@@ -6,6 +6,7 @@ import { GROWN, OLD, PACE, ageOf } from './people.js';
 import { MILL_Y, beast, rotor, building, farTrees, remains, trees as treeGeo, part, mesh } from './models.js';
 import { thinned } from './forest.js';
 import { Outland } from './outland.js';
+import { Marks, laidAt } from './marks.js';
 import { halfDay } from './climate.js';
 import { BUILD, faces } from './defs.js';
 const THREE = window.THREE;
@@ -221,7 +222,7 @@ export class World {
   // ---------------------------------------------------------------- load a game
   attach(game, realm) {
     if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-    this.g = game; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root);
+    this.g = game; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root);
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
       const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; this.root.add(m); this.chunks.push(m);
@@ -243,8 +244,8 @@ export class World {
   tint(kind, i, x, z) {
     const g = this.g, s = (0.94 + hash2(x, z, 77) * 0.12) * (kind === KIND.SAND && g.terrain.lip[i] === 1 ? 0.78 : 1); // the edge stays wet
     if (g.water.levee[i] > 0 && !g.road[i]) return g.known.stone ? [[0.46, 0.45, 0.43], 0] : [[0.44, 0.31, 0.19], 0];
-    if (g.road[i] === 2) { const q = 0.36 + hash2(x, z, 31) * 0.13; return [[q, q * 0.985, q * 0.95], 0]; } if (g.road[i] === 3) { const q = 0.9 + hash2(x, z, 5) * 0.2; return [[0.43 * q, 0.37 * q, 0.2 * q], 0]; } if (g.road[i]) return [[0.45 * s, 0.335 * s, 0.215 * s], 0];
-    if (g.terrain.bed[i] < g.terrain.base[i] - 0.1) return [[0.3, 0.215, 0.14], 0];
+    if (g.road[i] === 2) { const q = 0.36 + hash2(x, z, 31) * 0.13; return [[q, q * 0.985, q * 0.95], 0]; } if (g.road[i] === 3) { const q = 0.9 + hash2(x, z, 5) * 0.2; return [[0.43 * q, 0.37 * q, 0.2 * q], 0]; } if (g.road[i]) return [[0.56 * s, 0.44 * s, 0.29 * s], 0]; // trodden hard and pale, unlike bare ground
+    if (g.terrain.bed[i] < g.terrain.base[i] - 0.1) return [[0.22, 0.155, 0.1], 0];
     switch (kind) {
       case KIND.SAND: return [[0.66 * s, 0.56 * s, 0.38 * s], 0];
       case KIND.ROCK: return [[0.42 * s, 0.42 * s, 0.42 * s], 0];
@@ -269,6 +270,12 @@ export class World {
       const l = at(x - 1, z), r = at(x + 1, z), u = at(x, z - 1), d = at(x, z + 1);
       const a00 = occ(l, u, at(x - 1, z - 1)), a10 = occ(r, u, at(x + 1, z - 1)), a11 = occ(r, d, at(x + 1, z + 1)), a01 = occ(l, d, at(x - 1, z + 1));
       quad([x, h, z + 1, x + 1, h, z + 1, x + 1, h, z, x, h, z], [0, 1, 0], [c, c, c, c], m, [a01, a11, a10, a00]);
+      const mine = laidAt(this.g, i), rim = (k, a, b, e, f) => quad([a, h + 0.03, f, e, h + 0.03, f, e, h + 0.03, b, a, h + 0.03, b], [0, 1, 0], [k, k, k, k], 0, [1, 1, 1, 1]);
+      [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([dx, dz], s) => { // edges: verges, kerbs, and the earth thrown up beside a ditch
+        if (x + dx < 0 || z + dz < 0 || x + dx >= N || z + dz >= N) return; const o = laidAt(this.g, i + dx + dz * N); if (o === mine || this.g.occ[i + dx + dz * N]) return;
+        const k = mine === 'pave' ? [0.62, 0.61, 0.58] : mine === 'path' ? [0.3, 0.215, 0.13] : mine === 'levee' ? [0.27, 0.185, 0.11] : !mine && o === 'ditch' ? [0.36, 0.25, 0.15] : null; if (!k) return;
+        const t = mine ? 0.13 : 0.24; rim(k, s === 1 ? x + 1 - t : x, s === 3 ? z + 1 - t : z, s === 0 ? x + t : x + 1, s === 2 ? z + t : z + 1);
+      });
       const side = T.kind[i] === KIND.ROCK ? rock : m ? dirt : [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8];
       const wall = (nh, p, n, sh) => {
         if (nh >= h - 0.01) return;

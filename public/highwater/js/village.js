@@ -343,11 +343,11 @@ export class Game {
     if (!inside(x, z) || x < 1 || z < 1 || x > N - 2 || z > N - 2) return 'edge';
     const i = idx(x, z);
     if (this.occ[i]) return 'blocked';
-    if (this.works.some(w => w.i === i)) return 'queued';
+    const had = this.works.find(w => w.i === i); if (had) { if (mode !== 'clear' || had.mode === 'clear') return 'queued'; this.unplan(had); return 'dropped'; }
     const T = this.terrain, W = this.water, delta = T.bed[i] - T.base[i];
     if (mode === 'plant') { if ((x + z) % 2 || !this.canPlant(x, z)) return 'full'; this.works.push({ i, x, z, mode, steps: 1, left: 0.014 }); return 'ok'; }
     if (mode === 'path' || mode === 'pave') {
-      const k = mode === 'pave' ? 2 : 1; if (T.kind[i] === KIND.BED || W.h[i] > 0.05) return 'deep'; if (this.road[i] === k || (k === 1 && this.road[i] === 2) || (k === 1 && T.kind[i] === KIND.DIRT && delta > -0.1)) return 'full';
+      const k = mode === 'pave' ? 2 : 1; if (T.kind[i] === KIND.BED || W.h[i] > 0.05) return 'deep'; if (this.road[i] === k || (k === 1 && this.road[i] === 2)) return 'full';
       if (k === 2) { if (this.res.stone < 1) return 'stone'; this.res.stone -= 1; }
       this.works.push({ i, x, z, mode, steps: 1, left: k === 2 ? 0.022 : 0.009 });
     } else if (mode === 'levee') {
@@ -369,6 +369,9 @@ export class Game {
     if (t) { t.alive = false; this.treeAt.delete(i); this.gain('wood', 1); this.treesDirty = true; this.refreshGround(); }
     return 'ok';
   }
+
+  /** Call off work nobody has finished, and hand back what was set aside for it. */
+  unplan(w) { const k = this.works.indexOf(w); if (k < 0) return; this.works.splice(k, 1); if (w.mode === 'levee') this.earth += w.steps; if (w.mode === 'pave') this.res.stone += 1; }
 
   canPlant(x, z) { const i = idx(x, z), T = this.terrain; return !this.occ[i] && !this.treeAt.has(i) && !this.road[i] && T.lip[i] >= 3 && (T.kind[i] === KIND.GRASS || T.kind[i] === KIND.DIRT) && this.water.h[i] < 0.05 && !(this.water.levee[i] > 0); }
   /** Saplings are cut from whatever grows nearest. */
