@@ -77,7 +77,7 @@ describe('Highwater: what the new buildings do', () => {
   });
   it('a teacher gathers lore, a warehouse holds more, a hall takes in the crowd', () => {
     const g = wise(), b = put(g, 'school'); under(g, {}); const was = g.lore; step(g, b, 1); expect(g.lore).toBeGreaterThan(was + 0.2);
-    const cap = g.capacity; put(g, 'warehouse'); expect(g.capacity).toBe(cap + 460); const h = put(g, 'hall'); let n = 0; for (const p of g.people) { p.x = h.x; p.z = h.z; if (g.refugeFor(p) === h) n++; } expect(n).toBe(Math.min(40, g.people.length));
+    const cap = g.capacity; put(g, 'warehouse'); expect(g.capacity).toBe(cap + 460); const h = put(g, 'hall'); let n = 0; for (const p of g.people) { p.x = h.x; p.z = h.z; if (g.hide(p, true).target === h.id) n++; } expect(n).toBe(Math.min(40, g.people.length));
   });
   it('a moored house rides up on the flood and stays dry where a hut would not', () => {
     const g = wise(), b = put(g, 'raft'); under(g, {}); for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) g.water.h[idx(x, z)] = 1.4; step(g, b, 0.3); expect(b.lift).toBeGreaterThan(1); expect(g.floodIn(b)).toBe(0); expect(g.floodIn({ ...b, kind: 'hut' })).toBeGreaterThan(0.8);

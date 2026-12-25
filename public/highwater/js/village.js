@@ -17,6 +17,7 @@ import { COAL, darkSoon, gate, gateSpot, hoses, lateShift, litAt, rowers, setGat
 import { EASE, FAIR, FIRST_COINS, fair, inherit, standAt } from './market.js';
 import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, shutters, unlearned, PARTS, retire } from './defs.js';
 import { joins, rowOf, tieRows } from './rows.js';
+import { above, coverFor, perch, shun } from './shelter.js';
 import { SPADE, crowd, delve, layer, order, plenty, ready, short } from './level.js';
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
 import { clear, damFault, damSpan, damStone, deckAt, shape, sluiceway, stored } from './dams.js';
@@ -543,6 +544,7 @@ export class Game {
       else if (b && (b.kind === 'field' || b.kind === 'dam')) d += 0;
       else if (b && b.kind === 'seawall') { y = this.terrain.base[i]; d += 0.05; } // over it by the steps
       else if (b && WALLS.includes(b.kind)) d += this._foe ? 0 : 0.02;
+      else if (b && (o === target || o === this.startOcc) && above(b)) d = 0;
       else if (b && b.kind !== 'bridge' && o !== target && o !== this.startOcc) { if (!this._squeeze) return -1; tight = 7; }
     }
     this._y = y;
@@ -656,29 +658,17 @@ export class Game {
     return null;
   }
 
-  /** A place in a storm cellar, if one is near, dry and has room. */
-  refugeFor(p) {
-    const cs = this.buildings.filter(b => BUILD[b.kind].refuge && b.prog >= 1).sort((a, b) => (a.kind === 'hall') - (b.kind === 'hall')); if (!cs.length) return null; // under the ground first
-    let k = this.people.indexOf(p);
-    for (const b of cs) { const n = BUILD[b.kind].refuge; if (k < n) { const c = this.center(b); return !this.cellarWet(b) && Math.hypot(p.x - c.x, p.z - c.z) < 40 ? b : null; } k -= n; }
-    return null;
-  }
   /** Water standing anywhere on the hatch runs down the steps. */
   cellarWet(b) { if (b.water > 0.6 && (b.kind === 'mine' || b.kind === 'colliery')) return true; for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) if (this.water.h[idx(x, z)] > 0.06) return true; return false; }
   /** Wind that reaches a mill's sails, and how much of a full day's grinding it gives. */
   millWind(b) { const c = this.center(b); return this.weather.now.wind * (1 - this.shelterAt(c.x, c.z)); }
   milling(b) { if (b.prog < 1 || b.furl || b.roof < 0.3) return 0; return smooth(5, 24, this.millWind(b)) * Math.min(1, this.workersAt(b)) * (0.4 + 0.6 * b.hp); }
 
-  dryRefuge() {
-    // Highest dry roof or, failing that, the hearth.
-    let best = this.hearth, by = -99;
-    for (const b of this.buildings) {
-      if (b.prog < 1 || LOW.includes(b.kind) || ['bridge', 'mill', 'rod', 'kiln', 'glass', 'hive', 'windpump', 'thresher', 'wall', 'rampart', 'ballista', 'tower'].includes(b.kind)) continue;
-      if (this.floodIn(b) > 0.05) continue;
-      const y = this.floor(b) + (BUILD[b.kind].house ? 0.4 : 0);
-      if (y > by) { by = y; best = b; }
-    }
-    return best;
+  /** Under a roof, or on the highest ground there is when no roof can be reached. */
+  hide(p, alarm) {
+    if (!this.bmap) this.bmap = new Map(this.buildings.map(b => [b.id, b]));
+    const b = coverFor(this, p, alarm); if (b) { const c = this.center(b); return { key: 'home' + b.id, x: c.x, z: c.z, target: b.id, act: 'home' }; }
+    const i = perch(this, p); return { key: 'perch' + i, x: (i % N) + 0.5, z: ((i / N) | 0) + 0.5, act: 'perch', near: 0.8 };
   }
 
   /** What should this person be doing right now? */
@@ -693,16 +683,13 @@ export class Game {
     }
     if (post && isPost(post.kind)) { const o = orders(this, p, post); if (o) return o; } else if (!p.trip && militia(this, p)) { const o = orders(this, p, null); if (o) return o; }
     if (shelter || p.hp < 0.35 || p.sick > (has(this, 'apart') ? 0 : 0.25)) {
-      const safe = (this.bell || storm) && this.refugeFor(p); if (safe) { const c = this.center(safe); return { key: 'home' + safe.id, x: c.x, z: c.z, target: safe.id, act: 'home' }; }
-      let b = p.home && this.byId(p.home);
-      if (!b || this.floodIn(b) > 0.08 || leave(this, b)) b = this.dryRefuge();
-      const c = this.center(b);
-      return { key: 'home' + b.id, x: c.x, z: c.z, target: b.id, act: 'home' };
+      return this.hide(p, !!(this.bell || storm));
     }
+    p.cover = null; p.perch = -1;
     const fire = this.fires.find(f => f.b);
     if (fire && !p.job && fire.b) { const c = this.center(fire.b); return { key: 'fire' + fire.b.id, x: c.x, z: c.z, target: fire.b.id, act: 'douse', near: 2.6 }; }
     if (!grown(p, this.t)) { // the small stay in, the rest play near the fire until the weather turns
-      const b = (p.home && this.byId(p.home)) || this.hearth, c = this.center(b), age = ageOf(p, this.t); if (age < 3 || now.rain > 0.35 || now.wind > 42 || now.temp < -6 || now.temp > 34) return { key: 'home' + b.id, x: c.x, z: c.z, target: b.id, act: 'home' };
+      const b = (p.home && this.byId(p.home)) || this.hearth, c = this.center(b), age = ageOf(p, this.t); if (age < 3 || now.rain > 0.35 || now.wind > 42 || now.temp < -6 || now.temp > 34) return this.hide(p, false);
       const k = Math.floor(this.t * 34 + p.id * 0.61), h = this.center(this.hearth), pal = Math.floor(p.id / 3), a = (pal * 2.1 + k * 1.9 + (p.id % 3) * 0.35) % 6.28, q = 3.2 + ((pal * 5 + k * 3) % 5), x = clamp(h.x + Math.cos(a) * q, 1, N - 2), z = clamp(h.z + Math.sin(a) * q, 1, N - 2);
       if (!this.occ[idx(x | 0, z | 0)] && this.depth(x, z) < 0.1) return { key: 'play' + k, x, z, act: 'play', near: 0.8 };
       return { key: 'play' + p.id, x: h.x + Math.cos(p.id) * 2.6, z: h.z + Math.sin(p.id) * 2.6, act: 'play', near: 1 };
@@ -775,7 +762,8 @@ export class Game {
       const d = onDeck ? Math.max(0, this.terrain.bed[i] + this.water.h[i] - b.y) : this.water.h[i];
       // swept away
       const sp = d > 0.25 ? this.water.speed(i) : 0;
-      if (!p.inside && (d > 0.72 || (d > 0.42 && sp > 1.5))) {
+      const upon = o && o === p.goal?.target && above(b); // on the ladder or the plank of a house that stands clear of the water
+      if (!p.inside && !upon && (d > 0.72 || (d > 0.42 && sp > 1.5))) {
         if (!p.swept) { p.swept = true; p.path = null; this.emit('swept', { p }); if (!(this.t - p.dunk < 0.3)) this.say(`${p.name} is swept off by the current!`, 'bad', p); p.dunk = this.t; }
       } else if (p.swept && (d < 0.32 || (d < 0.6 && sp < 1))) { p.swept = false; p.goalKey = ''; p.wait = 0.4; }
       if (p.swept) {
@@ -783,8 +771,8 @@ export class Game {
         p.x = clamp(p.x + (vel.x * 1.6 + Math.sin(this.real * 1.3 + p.id) * 0.8) * dt, 0.6, N - 0.6);
         p.z = clamp(p.z + (vel.z * 1.6 + Math.cos(this.real * 1.1 + p.id) * 0.8) * dt, 0.6, N - 0.6);
         // people swim for the nearest shallows
-        let bx = 0, bz = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, q = this.depth(p.x + Math.cos(a) * 3, p.z + Math.sin(a) * 3); if (q < 0.45) { bx += Math.cos(a); bz += Math.sin(a); } }
-        p.x += bx * 0.45 * dt; p.z += bz * 0.45 * dt;
+        let bx = 0, bz = 0; for (let r = 3; r < 13 && !bx && !bz; r += 3) for (let k = 0; k < 8; k++) { const a = k * 0.785, q = this.depth(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r); if (q < 0.45) { bx += Math.cos(a); bz += Math.sin(a); } }
+        const bl = Math.max(1, Math.hypot(bx, bz) / 2.4); p.x += bx / bl * 0.6 * dt; p.z += bz / bl * 0.6 * dt;
         p.y = this.terrain.bed[i] + d - 0.55; p.moving = true; p.at = '';
         this.hurt(p, dt * 1.54 / DAY, 'flood');
         continue;
@@ -795,8 +783,8 @@ export class Game {
         const g = this.think(p);
         if (g.key !== p.goalKey) {
           p.goal = g; p.goalKey = g.key; p.path = null; p.at = ''; p.wait = 0;
-          if (p.inside) { p.inside = false; }
         }
+        if (p.inside && g.target !== o && (!b || this.floodIn(b) > 0.08)) p.inside = false; // else they stay in until there is a way out
       }
       const g = p.goal; if (!g) continue;
       p.wait -= dt;
@@ -804,7 +792,7 @@ export class Game {
       const arrived = near < (g.near || 0.7) || (g.target && o === g.target && !g.stand);
       if (arrived) {
         p.moving = false; p.path = null;
-        if (g.act === 'home') p.inside = true; if (g.stand) { const k = Math.min(1, dt * 5); p.x += (g.x - p.x) * k; p.z += (g.z - p.z) * k; p.face = g.face; } else if (p.load) p.load = false;
+        p.inside = g.act === 'home'; if (g.stand) { const k = Math.min(1, dt * 5); p.x += (g.x - p.x) * k; p.z += (g.z - p.z) * k; p.face = g.face; } else if (p.load) p.load = false;
         p.at = g.act; p.tool = g.tool || '';
         if (g.act === 'work' && g.near) p.face = Math.atan2(g.x - p.x, g.z - p.z);
         if (g.act === 'trip') this.caravanStep(p);
@@ -813,13 +801,14 @@ export class Game {
         if (!p.path && p.wait <= 0 && this.pathBudget > 0) {
           this.pathBudget--;
           p.path = this.findPath(p.x, p.z, g.x, g.z, g.target || 0); p.pi = 0; p.squeeze = false;
-          if (!p.path && (p.stuck = (p.stuck || 0) + 1) > 1) { this._squeeze = p.squeeze = true; p.path = this.findPath(p.x, p.z, g.x, g.z, g.target || 0, 4000); this._squeeze = false; } if (p.path) p.stuck = 0; // walled in: edge through between the houses
-          if (!p.path) { p.wait = (1.6 + (p.id % 5) * 0.3) * Math.min(6, p.stuck || 1); if (g.act === 'work') p.spot = null; }
+          if (!p.path && (p.stuck = (p.stuck || 0) + 1) > (g.act === 'home' ? 0 : 1)) { this._squeeze = p.squeeze = true; p.path = this.findPath(p.x, p.z, g.x, g.z, g.target || 0, 4000); this._squeeze = false; } if (p.path) p.stuck = 0; // walled in: edge through between the houses
+          if (!p.path) { p.wait = (1.6 + (p.id % 5) * 0.3) * Math.min(6, p.stuck || 1); if (g.act === 'work') p.spot = null; if (g.act === 'home') { shun(this, p, g.target); p.wait = 0.2; } }
+          else { p.out = this.startOcc; p.inside = false; }
         }
         if (p.path && p.pi < p.path.length) {
           const c = p.path[p.pi], tx = (c % N) + 0.5, tz = ((c / N) | 0) + 0.5;
           // the road may have flooded since we set out
-          this._squeeze = p.squeeze; const shut = this.passCost(c, null, g.target || 0) < 0; this._squeeze = false;
+          this._squeeze = p.squeeze; this.startOcc = p.out; const shut = this.passCost(c, null, g.target || 0) < 0; this._squeeze = false;
           if (shut) { p.path = null; p.wait = 0.5; p.moving = false; }
           else {
             const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz) || 1;

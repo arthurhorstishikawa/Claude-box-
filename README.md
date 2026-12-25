@@ -195,6 +195,8 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.
 - **The river beyond** (`reaches.js`): outside the valley the river runs through one line of boxes on each side, not a grid.
   Floods can be seen coming down from the hills, and whatever leaves the valley travels on to the villages below.
+- **Taking cover** (`shelter.js`): when the bell rings each person picks the best roof they can reach (cellar, home, then any solid roof with room)
+  and keeps to it. A way that proves shut is shunned for a while and another roof tried; with none in reach they climb to high ground.
 - **Earth pits** (`level.js`): a digger adds 1 to 3 a day to the same store of earth that ditches fill, and the land does not change. It stops at 60
   for each pit, plus whatever levelling still lacks. Hard frost and standing water stop them.
 - **Electricity** (`grid.js`, lines in `fixtures.js`, shapes in `works.js`): power houses, river turbines and coal-fired stations feed lines that join
