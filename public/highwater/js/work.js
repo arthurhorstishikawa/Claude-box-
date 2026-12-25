@@ -44,7 +44,7 @@ export function weigh(b, n, s) {
     case 'school': case 'tavern': v = 1.5; break;
     case 'balloon': case 'boathouse': v = 1.7 * more; break;
     case 'firehall': v = 1.6 * more; break;
-    case 'earthpit': v = b.full || b.stuck ? 0.1 : (s.lacks > 0 ? 2.5 : 1.8 * (1 - 0.6 * smooth(60, 150, s.earth ?? 0))) * more; break;
+    case 'earthpit': v = b.full || b.stuck ? 0.1 : (s.lacks > 0 ? 2.5 : 1.8 * (1 - 0.6 * smooth(30, 60, s.earth ?? 0))) * more; break;
     case 'plant': v = s.res.coal >= 1 || s.res.wood > 60 ? 2.5 - 0.6 * n : 0.1; break;
     case 'engine': v = s.res.coal >= 1 || s.res.wood > 40 ? 2.4 : 0.1; break;
     default: { // whatever is dug, fired or woven

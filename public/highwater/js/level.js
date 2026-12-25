@@ -35,7 +35,9 @@ export function order(g, box, to) {
 }
 const toll = (g, i, to) => LABOUR * (g.terrain.kind[i] === KIND.ROCK && to < g.terrain.bed[i] ? 3 : 1);
 /** Earth a pair of hands digs in a day at an earth pit, and the heap that is enough for each pit besides what levelling still lacks. */
-export const SPADE = 26, HEAP = 150;
+export const SPADE = 1.9, HEAP = 60;
+/** Diggers in one small pit get in each other's way: each one after the first adds far less. */
+export const crowd = n => (n > 1 ? (1 + 0.4 * (n - 1)) / n : 1);
 export const plenty = (earth, pits, lacks = 0) => earth >= HEAP * Math.max(1, pits) + lacks;
 /** Dig for a while. Earth is counted in whole loads, so what is left over waits for next time. */
 export function delve(b, n) { b.dug = (b.dug || 0) + n; const k = Math.floor(b.dug); b.dug -= k; return k; }

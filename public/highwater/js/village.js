@@ -17,7 +17,7 @@ import { COAL, darkSoon, gate, gateSpot, hoses, lateShift, litAt, rowers, setGat
 import { EASE, FAIR, FIRST_COINS, fair, inherit, standAt } from './market.js';
 import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, shutters, unlearned, PARTS, retire } from './defs.js';
 import { joins, rowOf, tieRows } from './rows.js';
-import { SPADE, delve, layer, order, plenty, ready, short } from './level.js';
+import { SPADE, crowd, delve, layer, order, plenty, ready, short } from './level.js';
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
 import { clear, damFault, damSpan, damStone, deckAt, shape, sluiceway, stored } from './dams.js';
 import { fleet, salt, sea, seaside, skipper, wallUp } from './coast.js';
@@ -357,7 +357,7 @@ export class Game {
     const tired = this.tiredFields(); if (tired.length) add(tired.length > 1 ? `${tired.length} fields are worn out. Rest some` : 'A field is worn out. Rest it', false, tired[0]);
     for (const b of this.buildings) if (b.kind === 'fold' && b.how === 'hunger' && b.herd) add(`The ${BEASTS[b.beast].many} are starving`, true, b);
     if (this.soak > 0.42) { const b = this.buildings.filter(q => q.prog >= 1 && q.kind !== 'bridge' && q.kind !== 'field').map(q => [slideRisk(this, q), q]).sort((a, c) => c[0] - a[0])[0]; if (b && b[0] > 0.45) add(`The wet hill above the ${name(b[1])} may slip`, true, b[1]); }
-    if (this.works.some(w => w.mode === 'level') && this.works.every(w => !ready(this, w))) add(`Levelling waits for ${this.earthShort} more earth. Build an earth pit, or dig a ditch`);
+    if (this.works.some(w => w.mode === 'level') && this.works.every(w => !ready(this, w))) add(`Levelling waits for ${this.earthShort} more earth. Dig a ditch, or level higher ground`);
     const S = this.standing(), empty = this.buildings.filter(b => b.prog >= 1 && BUILD[b.kind].slots && b.want > 0 && !this.assigned(b) && weigh(b, 0, S) >= IDLE); if (empty.length) add(empty.length > 1 ? `Too few hands: ${empty.length} workplaces stand empty` : `Nobody works the ${name(empty[0])}`, false, empty[0]);
     const ropes = this.unroped().length; if (ropes && this.res.wood >= 8 && this.res.stone >= 2 && (this.season === 1 || W.warnings(this.t, this.skill).some(u => ['gale', 'squall', 'blizzard'].includes(u.as)))) add(`${ropes} roofs are not roped`, false, null, 'ropes');
     const full = RES.filter(k => this.res[k] >= this.capacity - 1); if (full.length) add(`Stores are full of ${full.join(' and ')}`, false, null, 'store');
@@ -1241,7 +1241,7 @@ export class Game {
     }
     if (b.kind === 'earthpit') {
       const wet = this.water.h[i] > 0.12; b.stuck = wet ? 'flood' : now.temp < -4 ? 'frost' : ''; b.full = plenty(this.earth, this.buildings.reduce((s, q) => s + (q.kind === 'earthpit' && q.prog >= 1 ? 1 : 0), 0), this.earthShort);
-      if (!b.stuck && !b.full && k > 0) { const e = delve(b, k * SPADE * bad * eff); this.earth += e; if (e) this.stats.delved = (this.stats.delved || 0) + e; } b.pile = Math.min(4, Math.ceil(this.earth / 40)); return true;
+      if (!b.stuck && !b.full && k > 0) { const e = delve(b, k * SPADE * bad * eff * crowd(this.assigned(b))); this.earth += e; if (e) this.stats.delved = (this.stats.delved || 0) + e; } b.pile = Math.min(4, Math.ceil(this.earth / 15)); return true;
     }
     if (b.kind === 'claypit') {
       const wet = this.water.h[i] > 0.12; b.mud = clamp((b.mud || 0) + (wet ? 1.6 : -0.12) * dt); b.stuck = wet ? 'flood' : now.temp < -2 ? 'frost' : '';
@@ -1413,7 +1413,7 @@ export class Game {
       { text: 'Sow a field near the river', hint: 'Dark soil grows more, but it floods first.', done: () => g.count('field') > 0 },
       { text: 'Send out woodcutters', hint: 'Everything is made of wood. Build beside the trees.', done: () => g.count('lumber') > 0 },
       { text: 'Ring the bell when the storm breaks', hint: 'Folk caught in hail and lightning get hurt. Ring it again when it passes.', done: () => g.stats.rang },
-      { text: 'Raise a levee, 8 paces long', hint: 'Open Ground and drag along the river. An earth pit or a ditch gives you earth.', done: () => g.stats.levee >= 8 },
+      { text: 'Raise a levee, 8 paces long', hint: 'Open Ground and drag along the river. Ditches give you earth.', done: () => g.stats.levee >= 8 },
       { text: 'Build a sky watch', hint: 'It turns guesses into forecasts.', done: () => g.count('sky') > 0 },
       { text: 'Give 14 people a home', hint: 'Huts beat tents when the wind gets up.', done: () => g.pop >= 14 && g.housing >= 14 },
       { text: 'Learn two pieces of lore', hint: 'Every storm you live through teaches something.', done: () => Object.keys(g.known).length >= 2 },
