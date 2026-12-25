@@ -3,7 +3,7 @@
 import { note } from './almanac.js';
 import { Rng, clamp, hash2, lerp, smooth } from './util.js';
 import { N, SITES, siteOf } from './terrain.js';
-import { Weather, YEAR } from './weather.js';
+import { BIG, SYS, Weather, YEAR } from './weather.js';
 import { Globe } from './globe.js';
 import { BUILD, LOW, RECIPE, crew, hailproof, resist, rooms } from './defs.js';
 import { bandSize, isPost, landed, ledgerRaid } from './war.js';
@@ -45,6 +45,21 @@ export class Realm {
   reset(clim) { this.clim = clim; this.here = 1; this.nextId = 2; this.tries = 0; this.parties = []; this.loads = []; this.scouts = []; this.charted = new Set(); this.origin = undefined; this.found = null; this.listeners = []; this.dirty = new Set(); }
   on(fn) { this.listeners.push(fn); }
   emit(t, d) { for (const f of this.listeners) f(t, d); }
+  /** The sky over a settlement, played or not. */
+  sky(T) { return T.id === this.here ? this.game.weather : T.W; }
+  /** One sky over them all: the oldest settlement has the weather, and the rest get what reaches them of it. */
+  tie(fresh) {
+    const A = this.towns.reduce((a, b) => (b.id < a.id ? b : a), this.towns[0]); if (!A) return;
+    for (const T of this.towns) { const W = this.sky(T); if (!W) continue; if (T === A) W.untie(); else W.tie(() => this.sky(this.towns.find(q => q.id === A.id)), A.id, T.cell[0] - A.cell[0], T.cell[1] - A.cell[1], fresh === T ? T.t : 0); }
+  }
+  /** Fires on the hills: a settlement in a storm warns the one it will reach next. */
+  signals(t) {
+    const W = this.game.weather, H = this.home, id = (w, s) => (w.met ? s.kin : s.id); if (!H || this.towns.length < 2) return;
+    for (const s of W.systems) {
+      if (s.told || s.ghost || !BIG.includes(s.type) || s.t0 - t < 0.03 || s.t0 - t > 0.9) continue; const kin = id(W, s); if (kin === undefined) continue;
+      for (const T of this.towns) { if (T === H || !T.W) continue; const o = T.W.systems.find(q => !q.ghost && id(T.W, q) === kin && q.t0 <= t && q.t0 + q.dur > t - 0.1); if (!o) continue; W.assure(s); const h = Math.max(1, Math.round((s.t0 - t) * 24)); this.game.say(`Signal fires from ${T.name}: ${SYS[o.type].name.toLowerCase()} there now. ${s.type === o.type ? 'It' : `Expect ${SYS[s.type].name.toLowerCase()} here. It`} should reach us in about ${h} hour${h > 1 ? 's' : ''}.`, 'warn'); break; }
+    }
+  }
   get home() { return this.towns.find(T => T.id === this.here); }
   town(id) { return this.towns.find(T => T.id === +id); }
   get pop() { let n = [...this.parties, ...this.scouts].reduce((s, p) => s + p.people.length, 0) + this.loads.reduce((s, l) => s + (l.people?.length || 0), 0); for (const T of this.towns) n += T.id === this.here ? this.game.pop : T.snap.people.length; return n; }
@@ -122,7 +137,7 @@ export class Realm {
       if (best) { const b = g.place(k, best[0] - Math.floor(BUILD[k].w / 2), best[1] - Math.floor(BUILD[k].d / 2), 0, true); b.prog = b.hp = 1; }
     }
     g.bmap = new Map(g.buildings.map(b => [b.id, b])); g.assignJobs();
-    const T = { id: this.nextId++, name: p.name, seed: p.seed, days: p.days, cell: p.cell }; this.store(T, g); this.towns.push(T);
+    const T = { id: this.nextId++, name: p.name, seed: p.seed, days: p.days, cell: p.cell }; this.store(T, g); this.towns.push(T); this.tie(T);
     this.emit('settled', { T, n: p.people.length });
   }
 
@@ -165,7 +180,7 @@ export class Realm {
     d.folk.forEach((f, i) => { f.rel = old.folk[i].rel; f.met = old.folk[i].met; });
     const g = Game.load(JSON.parse(JSON.stringify(d))); if (T.t - (T.away ?? 0) > 0.25) this.resettle(g, T);
     g.stats.founded = Math.max(1, g.stats.founded || 0); g.requestT = Math.max(g.requestT || 0, g.t + 2);
-    delete T.snap; delete T.W; delete T.gone; this.here = T.id; this.dirty.add(T.id); this.game = g; g.assignJobs(); return g;
+    delete T.snap; delete T.W; delete T.gone; this.here = T.id; this.dirty.add(T.id); this.game = g; this.tie(); g.assignJobs(); return g;
   }
   /** Days have passed: the old flood is long gone and the river stands where the weather has put it. */
   resettle(g, T) {
@@ -173,7 +188,7 @@ export class Realm {
     const s = clamp(0.62 - 0.55 * g.weather.dryness, 0.06, 0.9); for (let i = 0; i < w.soil.length; i++) if (w.h[i] < 0.05) w.soil[i] = s;
   }
   /** The settlement being played has died out. True if there is another to carry on from. */
-  fall() { const T = this.home; this.towns = this.towns.filter(q => q !== T); this.gone = T; return this.towns.length > 0; }
+  fall() { const T = this.home; this.towns = this.towns.filter(q => q !== T); this.gone = T; this.tie(); return this.towns.length > 0; }
 
   // ---------------------------------------------------------------- time
   tick(dt) {
@@ -183,6 +198,7 @@ export class Realm {
     for (const s of this.scouts.filter(s => t >= s.at)) { this.scouts.splice(this.scouts.indexOf(s), 1); this.chart(s); }
     for (const l of this.loads.filter(l => t >= l.at)) { this.loads.splice(this.loads.indexOf(l), 1); this.deliver(l); }
     for (const T of [...this.towns]) if (T.snap) for (let k = 0; k < 600 && T.t + STEP <= t && T.snap; k++) this.step(T, STEP);
+    this.signals(t);
   }
   tell(T, text, tone) { T.news.unshift({ t: T.t, text, tone }); T.news.length = Math.min(T.news.length, 8); this.game.say(`${T.name}: ${text}`, tone); }
 
@@ -297,7 +313,7 @@ export class Realm {
   }
   lose(T, d, r, how) {
     const p = d.people.splice(r.int(0, d.people.length - 1), 1)[0]; if (p) mourn(d.people, p, T.t, how ? 'who left' : 'to a storm'); if (how && p) this.tell(T, `${p.name} has ${how}`, 'bad');
-    if (!d.people.length) { this.towns = this.towns.filter(q => q !== T); delete T.snap; this.game.say(`${T.name} stands empty. The last of them are gone.`, 'bad'); this.emit('lost', { T }); }
+    if (!d.people.length) { this.towns = this.towns.filter(q => q !== T); delete T.snap; this.tie(); this.game.say(`${T.name} stands empty. The last of them are gone.`, 'bad'); this.emit('lost', { T }); }
   }
 
   // ---------------------------------------------------------------- save and load
@@ -309,7 +325,7 @@ export class Realm {
     R.reset(d.clim); Object.assign(R, { here: d.here, nextId: d.nextId, tries: d.tries, parties: d.parties, loads: d.loads, towns: d.towns, scouts: d.scouts || [], charted: new Set(d.charted || []), origin: d.origin }); R.lay();
     const T = R.home || R.towns[0]; R.here = T.id; R.game = Game.load(T.snap); delete T.snap;
     for (const q of R.towns) if (q.snap) { q.W = Weather.load(q.snap.weather); q.W.update(q.t, 1e-6, q.t * DAY); q.news = q.news || []; }
-    return R;
+    R.tie(); return R;
   }
 }
 export { SITES };

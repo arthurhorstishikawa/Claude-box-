@@ -59,7 +59,7 @@ export class Game {
   }
 
   setup() {
-    this.terrain = new Terrain(this.seed);
+    this.terrain = new Terrain(this.seed); this.untouched = this.terrain.base.slice(); // kept so a save need not carve the valley again
     this.trees = this.terrain.trees;
     this.water = new Water(N, this.terrain.bed);
     this.water.inCells = this.terrain.inflowCells();
@@ -1446,8 +1446,8 @@ export class Game {
   save() {
     const T = this.terrain, W = this.water, n = N * N;
     const q = (src, k, off = 0) => { const a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = clamp(Math.round((src[i] + off) * k), 0, 255); return packBytes(a); };
-    const db = new Float32Array(n), orig = new Terrain(this.seed);
-    for (let i = 0; i < n; i++) db[i] = T.base[i] - orig.base[i];
+    const db = new Float32Array(n), orig = this.untouched;
+    for (let i = 0; i < n; i++) db[i] = T.base[i] - orig[i];
     const cut = new Float32Array(n); for (let i = 0; i < n; i++) cut[i] = T.bed[i] - T.base[i];
     const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
     return {

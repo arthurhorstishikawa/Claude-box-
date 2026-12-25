@@ -222,7 +222,7 @@ export class World {
   // ---------------------------------------------------------------- load a game
   attach(game, realm) {
     if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-    this.g = game; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root);
+    this.g = game; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root);
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
       const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; this.root.add(m); this.chunks.push(m);
@@ -576,6 +576,7 @@ export class World {
     this.sunDir = V(sx, sy, sz).normalize();
     this.sun.color.copy(S.sun); this.sun.intensity = S.i; this.hemi.intensity = S.amb; this.hemi.color.copy(S.zen).lerp(C('#ffffff'), 0.62 - night * 0.34); if (night > 0) this.hemi.color.lerp(C('#6f8fd0'), night * 0.6); this.hemi.groundColor.set('#7a6a52').lerp(C('#2a3550'), night);
     const flash = this.flash || 0;
+    if (this.damp !== undefined) { S.wet = this.damp; this.damp = undefined; } // the ground is as wet as it was left
     S.wet = clamp(S.wet + (now.rain > 0.03 ? dt * 0.2 * (0.4 + now.rain) : -dt * 0.035));
     const fogT = 0.0046 + now.rain * 0.0062 + now.snow * 0.013 + now.fog * 0.021 + now.dust * 0.03 + now.glaze * 0.004 + now.hail * 0.0006 + night * 0.001; S.fog = lerp(S.fog, fogT, dt * 0.8);
     S.dust = lerp(S.dust || 0, now.dust, Math.min(1, dt)); if (S.dust > 0.01) { const dc = C('#b9854c').multiplyScalar(1 - night * 0.8); S.hor.lerp(dc, S.dust * 0.8 * k); S.zen.lerp(dc, S.dust * 0.6 * k); }
