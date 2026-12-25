@@ -2,7 +2,7 @@
 import { MARK, tally } from './marks.js';
 import { REACH, survey } from './level.js';
 import { RENT, TIER, free, hint, priceAll, priceAt, tierOf } from './rents.js';
-import { DAY, Game } from './village.js';
+import { DAY } from './village.js';
 import { Realm, VALLEYS } from './region.js';
 import { firstLand, latText } from './globe.js';
 import { World } from './render.js';
@@ -1082,9 +1082,7 @@ class App {
     };
   }
   playFlood(frames, breaks) {
-    const g = this.game,
-      base = frames[0];
-    let wet = 0;
+    const g = this.game;
     const hit = new Set();
     for (const f of frames)
       for (let i = 0; i < N * N; i++)
@@ -1428,7 +1426,7 @@ class App {
         g.t = 1.62;
         g.water.inflow = 12;
         g.real += dt;
-        const now = g.weather.update(1.62, 0, g.real);
+        g.weather.update(1.62, 0, g.real);
         g.weather.discharge = 12;
         g.bmap = new Map(g.buildings.map(b => [b.id, b]));
         g.water.advance(dt * 8, 6);

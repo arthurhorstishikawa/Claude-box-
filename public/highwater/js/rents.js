@@ -23,7 +23,7 @@ const FOUL = ['kiln', 'furnace', 'claypit', 'mine', 'colliery', 'engine', 'plant
     healer: 'the healer',
   };
 
-export const tierAt = (g, x, z) => READ[g.price?.[idx(clamp(x | 0, 0, N - 1), clamp(z | 0, 0, N - 1))] || 0];
+const tierAt = (g, x, z) => READ[g.price?.[idx(clamp(x | 0, 0, N - 1), clamp(z | 0, 0, N - 1))] || 0];
 export const tierOf = (g, b) => tierAt(g, b.x + b.w / 2, b.z + b.d / 2);
 export const rentOf = (g, b) => (g.rents ? RENT[tierOf(g, b)] : 0);
 

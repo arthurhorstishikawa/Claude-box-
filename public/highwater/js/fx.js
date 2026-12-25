@@ -112,7 +112,7 @@ export class Fx {
       uBoltAt: { value: V() },
       uTime: this.U.uTime,
     };
-    const mat = grow =>
+    const mat = () =>
       new THREE.ShaderMaterial({
         uniforms: {
           ...this.cu,
@@ -794,8 +794,7 @@ export class Fx {
 
   /** A branching bolt from cloud to ground, then thunder at the speed of sound. */
   bolt(at) {
-    const pts = [],
-      top = V(at.x + (Math.random() - 0.5) * 24, BASE + 8, at.z + (Math.random() - 0.5) * 24),
+    const top = V(at.x + (Math.random() - 0.5) * 24, BASE + 8, at.z + (Math.random() - 0.5) * 24),
       end = V(at.x, at.y + 0.2, at.z),
       P = [],
       I = [];

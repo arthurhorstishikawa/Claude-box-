@@ -51,7 +51,7 @@ export const FIRST_COINS = 200,
 export const EASE = 0.1,
   PAY = 0.1;
 
-export const wareOf = (p, kind) => WARE[kind] || ['food', 'cloth', 'wood'][p.id % 3];
+const wareOf = (p, kind) => WARE[kind] || ['food', 'cloth', 'wood'][p.id % 3];
 /** Why nobody is trading at a market now, or ''. */
 export function shut(g, b) {
   const n = g.weather.now,
@@ -172,7 +172,7 @@ export function fair(g, dt) {
       b.shut = shut(g, b);
       if (!b.shut) M.open.push(b.id);
     }
-  payday(g, dt, adults);
+  payday(g, dt);
   if (!M.open.length) {
     for (const p of g.people) p.visit &&= null;
     return;
@@ -312,7 +312,7 @@ function haggle(g, b, p, S) {
   p.load = false; // nobody had it, or nobody wanted what they brought
 }
 /** Pay for a day's work out of the village store, as far as the coins go. */
-function payday(g, dt, adults) {
+function payday(g, dt) {
   g.level = level(g);
   if (!g.known.coin) {
     g.paid = 0;

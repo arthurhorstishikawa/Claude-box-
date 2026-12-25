@@ -1,7 +1,7 @@
 // Every settlement of the tribe. One is played in full; the rest live on under a steward, by the
 // same rules in daily sums: their own weather breaks their roofs, fills their stores and sends word.
 import { note } from './almanac.js';
-import { Rng, clamp, hash2, lerp, smooth } from './util.js';
+import { Rng, clamp, lerp, smooth } from './util.js';
 import { N, SITES, siteOf } from './terrain.js';
 import { BIG, SYS, Weather, YEAR } from './weather.js';
 import { Globe } from './globe.js';
@@ -654,7 +654,7 @@ export class Realm {
       f.met = old.folk[i].met;
     });
     const g = Game.load(JSON.parse(JSON.stringify(d)));
-    if (T.t - (T.away ?? 0) > 0.25) this.resettle(g, T);
+    if (T.t - (T.away ?? 0) > 0.25) this.resettle(g);
     g.stats.founded = Math.max(1, g.stats.founded || 0);
     g.requestT = Math.max(g.requestT || 0, g.t + 2);
     delete T.snap;
@@ -669,7 +669,7 @@ export class Realm {
     return g;
   }
   /** Days have passed: the old flood is long gone and the river stands where the weather has put it. */
-  resettle(g, T) {
+  resettle(g) {
     const w = g.water;
     w.h.fill(0);
     w.qx?.fill(0);
@@ -847,7 +847,7 @@ export class Realm {
         beds += m;
         warm += m * b.wall * warmOf(b);
       }
-      if (b.kind === 'field') this.crop(b, d, now, W, C, q, n, wet, dt, gain, r);
+      if (b.kind === 'field') this.crop(b, d, now, W, C, q, n, wet, dt, gain);
       else if (b.kind === 'fold') this.flock(T, b, d, now, W, C, q, n * DUTY * 1.6, dt, gain);
       else if (b.kind === 'lumber') {
         const cut = k * 17 * bad;
@@ -1096,7 +1096,7 @@ export class Realm {
         if (b.open) d.res.food -= 0.012 * d.people.length * dt;
         return true;
       case 'harbour':
-        if (gust < 46 && !(now.fog > 0.4) && now.temp > -9) gain('food', k * 8.5);
+        if (W.gust < 46 && !(now.fog > 0.4) && now.temp > -9) gain('food', k * 8.5);
         return true;
       case 'dam': {
         // the steward opens the gates in good time, but there are floods no gate can pass
@@ -1313,7 +1313,7 @@ export class Realm {
     );
     if (!won) d.spirit = clamp(d.spirit - 0.08);
   }
-  crop(b, d, now, W, C, q, n, wet, dt, gain, r) {
+  crop(b, d, now, W, C, q, n, wet, dt, gain) {
     const hardy = d.known.seed,
       damp = Math.max(1 - 0.85 * Math.min(1, W.dryness), wet ? 0.6 : 0),
       fT = now.temp < 4 ? 0 : smooth(4, 14, now.temp) * (1 - 0.6 * smooth(30, 38, now.temp));

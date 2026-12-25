@@ -1,6 +1,6 @@
 // The rest of the world, drawn around whatever valley is being played: ground in coarser blocks the farther off it is,
 // rivers running on to the sea, other settlements where they really stand, and cloud over every land nobody has seen.
-import { KIND, N, cousin, level, sizeOf } from './terrain.js';
+import { KIND, N, level, sizeOf } from './terrain.js';
 import { LAND, SEA, WILDS } from './globe.js';
 import { SEATS, walks } from './folk.js';
 import { Crowds } from './crowds.js';
@@ -627,8 +627,7 @@ export class Outland {
         I = [];
       let last = false;
       for (let z = 0; z <= W; z += 4) {
-        let c = lx,
-          x = G.riverX(lx, Z0 + z);
+        const x = G.riverX(lx, Z0 + z);
         G.at(x, Z0 + z, o);
         const F = o.plain,
           ok = x >= X0 - 6 && x < X0 + W + 6 && o.flow > 0.42 && this.knows(o.cx, o.cz) && F > SEA + 0.6;
@@ -881,7 +880,7 @@ export class Outland {
         if (V)
           want.set('f' + id, {
             cell: SEATS[id],
-            key: (V.hp || []).map((v, k) => state(null, v)).join(),
+            key: (V.hp || []).map(v => state(null, v)).join(),
             pop: () => V.pop,
             W: V.W,
             list: () =>

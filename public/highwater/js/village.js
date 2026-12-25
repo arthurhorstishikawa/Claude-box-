@@ -69,7 +69,6 @@ import {
   feast,
   has,
   holiday,
-  leave,
   mending,
   militia,
   mood as temper,
@@ -89,7 +88,6 @@ import {
   FOLK,
   GOODS,
   LORE,
-  NAMES,
   RATE,
   RECIPE,
   RES,
@@ -114,19 +112,19 @@ import { above, coverFor, perch, shun } from './shelter.js';
 import { SPADE, crowd, delve, layer, order, plenty, ready, short } from './level.js';
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
 import { clear, damFault, damSpan, damStone, deckAt, shape, sluiceway, stored } from './dams.js';
-import { fleet, salt, sea, seaside, skipper, wallUp } from './coast.js';
+import { fleet, salt, sea, seaside, wallUp } from './coast.js';
 import { railTo, fire as stokeTrain, depart, office, HASTE, HAUL } from './rails.js';
-import { carve, chronicle, comfort, fest, festival, nicknames, party } from './tales.js';
+import { chronicle, comfort, fest, festival, nicknames, party } from './tales.js';
 import { DRAW, GIVES, drive, nets, threshed } from './power.js';
-import { airing, onAir, piped, share } from './grid.js';
+import { onAir, piped, share } from './grid.js';
 import { bathed, bees, breadOf, cheer, crafts, spoil, wheelRun, wheelStuck } from './crafts.js';
 
 export const DAY = 80; // real seconds in a day at normal speed
 /** How much faster things dry in a wind: 1 in an ordinary breeze of 16, half that in still air, twice it in a gale. */
 export const drying = wind => clamp(0.5 + wind / 32, 0.5, 2.2);
-export const WATER_RATE = 440 / DAY; // hydraulic seconds per real second: the same water moves in a day however long the day is
+const WATER_RATE = 440 / DAY; // hydraulic seconds per real second: the same water moves in a day however long the day is
 const STEP = 1.05; // tallest ledge people climb
-export const WADE = 0.5; // deepest water people wade
+const WADE = 0.5; // deepest water people wade
 
 const none = () => Object.fromEntries(GOODS.map(k => [k, 0]));
 const DX = [1, -1, 0, 0, 1, 1, -1, -1],
@@ -447,13 +445,11 @@ export class Game {
   /** Water above the floor of a building. */
   floodIn(b) {
     if (BUILD[b.kind].floats || b.kind === 'dam' || b.kind === 'seawall') return 0;
-    let s = 0,
-      n = 0;
+    let s = 0;
     for (let z = b.z; z < b.z + b.d; z++)
       for (let x = b.x; x < b.x + b.w; x++) {
         const i = idx(x, z);
         s = Math.max(s, this.terrain.bed[i] + this.water.h[i] - (this.water.h[i] > 0.03 ? 0 : 99));
-        n++;
       }
     return Math.max(0, s - this.floor(b));
   }
@@ -1478,7 +1474,6 @@ export class Game {
   /** Families, birthdays and practice. */
   live(dt) {
     const t = this.t,
-      now = this.weather.now,
       L = lives(this.people, dt, this.rng, {
         t,
         room: this.housing - this.pop,
@@ -2120,9 +2115,7 @@ export class Game {
     }
     if (!grown(p, this.t)) {
       // the small stay in, the rest play near the fire until the weather turns
-      const b = (p.home && this.byId(p.home)) || this.hearth,
-        c = this.center(b),
-        age = ageOf(p, this.t);
+      const age = ageOf(p, this.t);
       if (age < 3 || now.rain > 0.35 || now.wind > 42 || now.temp < -6 || now.temp > 34) return this.hide(p, false);
       const k = Math.floor(this.t * 34 + p.id * 0.61),
         h = this.center(this.hearth),
@@ -3007,7 +3000,6 @@ export class Game {
 
   strike(at = null) {
     const r = this.rng,
-      now = this.weather.now,
       cells = this.weather.cells || [];
     let best = null,
       bh = -1;
@@ -3128,7 +3120,6 @@ export class Game {
   // ---------------------------------------------------------------- economy
   economy(dt) {
     const now = this.weather.now,
-      W = this.water,
       tools = this.tools,
       r = this.rng;
     const cells = this.weather.cells || [];

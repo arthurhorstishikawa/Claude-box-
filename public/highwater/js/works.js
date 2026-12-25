@@ -21,8 +21,7 @@ const C = {
   slate: '#5d6468',
   slate2: '#4f565a',
 };
-export const POLE_Y = 4.3,
-  MAST = 8.6;
+export const MAST = 8.6;
 const round = (B, x, z, r, y, h, c, f) => {
   B.push(
     [x - r, y, z - r * 0.44, r * 2, h, r * 0.88, c, f],

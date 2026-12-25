@@ -4,7 +4,7 @@ import { BUILD, DEEP } from './defs.js';
 import { grown, old } from './people.js';
 import { YEAR } from './weather.js';
 import { landed } from './war.js';
-import { KIND, N, idx, inside } from './terrain.js';
+import { KIND, idx, inside } from './terrain.js';
 import { clamp, hash2 } from './util.js';
 
 const job = (g, p) => (p.job && g.bmap?.get(p.job)?.kind) || '',
@@ -192,7 +192,7 @@ export const curfew = g => {
   return g.weather.gust > 58 || s.hail > 0.8 || s.bolt > 0.25 || s.snow > 0.65 || s.dust > 0.55 || !!g.weather.twister;
 };
 /** Whether a home stands low enough to be left when the river is up. */
-export function lowHome(g, b) {
+function lowHome(g, b) {
   if (!b || b.stilts || BUILD[b.kind].floats) return false;
   const r = g.floodRisk(b);
   return r === null ? g.terrain.base[idx(b.x, b.z)] - g.terrain.plain(b.z) < 0.6 : r > 0.6;

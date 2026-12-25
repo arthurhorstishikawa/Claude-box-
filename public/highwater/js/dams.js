@@ -11,7 +11,7 @@ export const CREST = 1.9,
 export const TRICKLE = 3,
   SAFE = 17;
 /** What the turbine drinks at full load, by the same gauge. */
-export const DRINK = 2.4;
+const DRINK = 2.4;
 const GATES = 4,
   STEPUP = 0.5; // gates, and how far their stone sill stands over the old river bed
 const reach = 40;
@@ -54,12 +54,12 @@ export const damFault = f =>
 /** Longer walls take more stone. */
 export const damStone = w => Math.max(0, w - 30) * 2;
 
-export const lowOf = (T, b) => {
+const lowOf = (T, b) => {
   let s = 0;
   for (let x = b.g0; x <= b.g1; x++) s += T.base[idx(x, b.z)];
   return s / (b.g1 - b.g0 + 1);
 };
-export const fullOf = b => b.crest - SPARE;
+const fullOf = b => b.crest - SPARE;
 const isGate = (b, x, z) => z === b.z && x >= b.g0 && x <= b.g1;
 const gone = (b, x) => b.gap && x >= b.gap[0] && x <= b.gap[1];
 

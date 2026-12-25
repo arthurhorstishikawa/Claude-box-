@@ -10,12 +10,11 @@ import { remember } from './people.js';
 import { PIPES, REACH, stoke, works } from './grid.js';
 export { COAL, stoke } from './grid.js';
 
-export const LIGHT = 24,
-  HOSE = 22,
+export const HOSE = 22,
   ROW = 80,
   LATE = [0.985, 0.12];
 /** Coal an engine burns in a day, idling and at full load. A load of coal goes as far as three of wood. */
-export const FUEL = [0.4, 2.2];
+const FUEL = [0.4, 2.2];
 export const burns = load => FUEL[0] + (FUEL[1] - FUEL[0]) * clamp(load);
 const up = b => b.prog >= 1,
   near = (b, x, z, r) => Math.hypot(b.x + b.w / 2 - x, b.z + b.d / 2 - z) < r;

@@ -443,7 +443,7 @@ export function stepRaid(g, dt) {
     if (u.mode === 'out') {
       if (Math.hypot(u.x - R.ex, u.z - R.ez) < 3 || u.lost > 5) {
         u.done = true;
-        if (u.load) for (const k in u.load) R.got = true;
+        if (u.load && Object.keys(u.load).length) R.got = true;
         return;
       }
       move(u, R.ex, R.ez, 0);

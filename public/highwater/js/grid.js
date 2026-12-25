@@ -140,8 +140,7 @@ export function share(g, dt) {
   for (const b of g.buildings)
     if (isNode(b)) b.on = false;
     else if (TAKES[b.kind]) b.volt = 0;
-  let homes = 0,
-    cooled = 0;
+  let cooled = 0;
   for (const nodes of groups(g.buildings)) {
     const G = { ids: nodes.map(b => b.id), have: 0, need: 0, store: 0, room: 0, lamps: 0, lamp: 0, homes: 0, fan: 0, short: '' },
       use = new Map(),
@@ -197,7 +196,6 @@ export function share(g, dt) {
     const live = G.have > 0.05 || G.store > 0.01;
     G.live = live;
     if (hot) {
-      homes += G.homes;
       cooled += G.homes * G.fan;
     }
     for (const b of nodes) {
@@ -274,7 +272,7 @@ export const airing = now =>
       (1 - 0.6 * now.cloud) *
       (now.temp < 1 ? 0.7 : smooth(0, 18, now.temp) * 0.6 + 0.4);
 export const RACK = 90;
-export function rack(b, now, food, snug, dt) {
+function rack(b, now, food, snug, dt) {
   const v = airing(now);
   b.hung ||= 0;
   b.dried = Math.min(b.dried || 0, RACK);
@@ -338,7 +336,7 @@ export function works(g, b, dt, eff) {
 }
 
 /** The same trades in a settlement under a steward, where distances are left to its people. */
-export function away(d, now, W, t, dt, warmth = 0) {
+export function away(d, now, W, t, dt) {
   const L = d.buildings.filter(up);
   if (!L.some(isNode) && !L.some(b => TAKES[b.kind] || b.kind === 'dryer')) return;
   let have = 0,

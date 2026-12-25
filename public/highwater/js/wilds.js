@@ -73,7 +73,7 @@ export const WILDS = {
       o.lake = F + 2;
       return hollow(F + 3 + fbm(X * 0.022, Z * 0.022, s, 3) * 13, m + 0.35, F + 2.6, F + 2, 3.6);
     },
-    paint: (X, Z, h) => [0.86, 1.02, 0.86, 1],
+    paint: () => [0.86, 1.02, 0.86, 1],
     tree: [0.48, 1, 2, 3],
     props: [
       ['reed', 0.05],
@@ -144,7 +144,7 @@ export const WILDS = {
       o.lake = F + 0.4;
       return F - 0.9 + n * 3.4 + smooth(0.62, 0.72, noise2(X * 0.02, Z * 0.02, s + 9)) * 4;
     },
-    paint: (X, Z, h) => [0.72, 0.8, 0.5, 1],
+    paint: () => [0.72, 0.8, 0.5, 1],
     tree: [0.66, 0, 2],
     props: [
       ['reed', 0.3],
@@ -431,7 +431,7 @@ export const WILDS = {
       const c = cells(X, Z, 88, s);
       return 15 + fbm(X * 0.014, Z * 0.014, s, 3) * 13 + (c.id > 0.3 ? Math.pow(clamp(1 - c.d / 27), 1.3) * (26 + c.id * 34) : 0);
     },
-    paint: (X, Z, h, s, o) => (cells(X, Z, 88, s).d < 22 && C.id > 0.3 && mottle(X, Z, 0.13, s) > 0.42 ? [0.2, 0.2, 0.23] : null),
+    paint: (X, Z, h, s) => (cells(X, Z, 88, s).d < 22 && C.id > 0.3 && mottle(X, Z, 0.13, s) > 0.42 ? [0.2, 0.2, 0.23] : null),
     tree: [1, 3],
     props: [['shard', 0.01]],
     herd: 'penguin',

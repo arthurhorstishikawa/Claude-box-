@@ -635,7 +635,7 @@ function drum(B, x, z, r, y, h, c, f) {
     [x - r * 0.78, y, z - r * 0.78, r * 1.56, h + 0.012, r * 1.56, c, f],
   );
 }
-export const STOREY = 1.1;
+const STOREY = 1.1;
 /** A dam: a faced wall that follows the ground it stands on, buttressed on the dry side, with winched gates between piers and a small power house at its foot. */
 function wallOf(b) {
   const B = [],
@@ -1949,7 +1949,7 @@ function boxes(b) {
           B.push([e > 0 ? 1.06 : -1.12, o + 0.1 + k * 0.3, -1.15, 0.07, 0.28, 2.3, k % 2 ? '#7f97a8' : '#7489a0']);
       for (let k = 0; k < 4; k++) B.push([-1.1, o + 0.1 + k * 0.3, -1.18, 2.2, 0.28, 0.07, k % 2 ? '#7489a0' : '#7f97a8']);
       B.push([-1.15, 0, -1.2, 2.3, 0.1, 2.4, C.plank2]);
-      const t = gable(2.3, 2.4, o + H, hp, C.red, '#a13a28', B, s, 0.2, 0.2);
+      gable(2.3, 2.4, o + H, hp, C.red, '#a13a28', B, s, 0.2, 0.2);
       for (const x of [-0.34, 0.24]) B.push([x, 0.08, -0.9, 0.1, 0.06, 2.35, C.log]);
       B.push(
         [-0.36, 0.16, -0.75, 0.72, 0.1, 1.5, C.log],
@@ -2984,7 +2984,7 @@ export function remains() {
   ]);
 }
 /** Trees of other latitudes: a palm for the tropics and a tall cactus for hot deserts. */
-export function farTrees(low = false) {
+function farTrees(low = false) {
   if (low)
     return leafy([
       mesh(
@@ -3137,7 +3137,7 @@ export function props() {
       [-0.05, 1.9, -0.05, 0.1, 0.5, 0.1, '#8a8276'],
     ],
     fern: ring(7, 1, (x, z, k) => [x * 0.28 - 0.16, 0.2 + (k % 2) * 0.1, z * 0.28 - 0.16, 0.32, 0.08, 0.32, '#4f8a3c']).concat(
-      ring(7, 1, (x, z, k) => [x * 0.56 - 0.13, 0.12, z * 0.56 - 0.13, 0.26, 0.08, 0.26, '#5f9a44']),
+      ring(7, 1, (x, z) => [x * 0.56 - 0.13, 0.12, z * 0.56 - 0.13, 0.26, 0.08, 0.26, '#5f9a44']),
     ),
     giant,
     bone: [[-0.05, 0, -1.2, 0.1, 0.12, 2.4, '#e8e0cc']]

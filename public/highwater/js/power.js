@@ -39,7 +39,7 @@ export const DOES = {
   thresher: 'Beats up to 25% more grain out of every harvest.',
 };
 /** Turning lost to every square of shaft. */
-export const LOSS = 0.01;
+const LOSS = 0.01;
 
 /** Groups of mills and machines joined by shafts. Shafts run on through any building that is part of the line. */
 export function nets(shaft, occ, buildings) {

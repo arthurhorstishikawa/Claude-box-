@@ -1,7 +1,7 @@
 // The anatomy of a storm: which kind it is, and what stands where inside it.
 // Distances are in storm radii, `f` ahead in the direction it moves and `g` to its right (to its left
 // south of the equator, where everything turns the other way).
-import { smooth, clamp } from './util.js';
+import { smooth } from './util.js';
 
 /** Where each part of a supercell stands. Rain falls ahead of the updraft, hail beside it, and the twister forms under its rear. */
 export const PART = { rain: [0.36, -0.18], hail: [0.04, -0.1], base: [-0.34, 0.34] };
@@ -48,7 +48,7 @@ export const squallWind = u => smooth(0.02, 0.14, u) * (1 - smooth(0.55, 1, u));
 export const squallRain = u => smooth(0.05, 0.2, u) * (1 - 0.5 * smooth(0.45, 0.7, u)) * (1 - smooth(0.78, 1, u));
 
 const SIDE = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
-export const bearing = (dx, dz) => SIDE[((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
+const bearing = (dx, dz) => SIDE[((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
 
 /** What part of a storm stands over a spot, in words a watcher would use. Null when there is none about. */
 export function overhead(cells, line, now, x, z) {

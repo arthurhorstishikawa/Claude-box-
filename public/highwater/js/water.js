@@ -454,17 +454,4 @@ export class Water {
         }
       }
   }
-
-  /** Independent copy for "what if" runs: same ground, own water. */
-  fork() {
-    const w = new Water(this.n, this.bed.slice());
-    for (const k of ['h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) w[k].set(this[k]);
-    w.inCells = this.inCells;
-    w.inflow = this.inflow;
-    w.sea = this.sea;
-    w.hmax = this.hmax;
-    w.outSlope = this.outSlope;
-    w.leveeCells = this.leveeCells ? this.leveeCells.slice() : [];
-    return w;
-  }
 }

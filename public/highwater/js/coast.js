@@ -7,7 +7,7 @@ import { clamp, smooth } from './util.js';
 import { remember, worth } from './people.js';
 
 /** Half the sea's height at the river mouth between high and low water, in paces above the bottom of the map. */
-export const MEAN = 4.7;
+const MEAN = 4.7;
 const TIDE = 0.5175,
   MOON = 14.77,
   OUT = 0.42; // days between high waters, between spring tides, and that a boat stays out
@@ -83,7 +83,7 @@ export function ahead(g, days = 1.2) {
 }
 
 /** Is a lamp burning over the harbour? It matters in the dark, in fog and in a storm. */
-export const beacon = g => g.buildings.some(b => b.kind === 'lighthouse' && b.lit > 0.5);
+const beacon = g => g.buildings.some(b => b.kind === 'lighthouse' && b.lit > 0.5);
 const DREAD = ['gale', 'squall', 'thunder', 'hail', 'blizzard', 'twister', 'deluge', 'icestorm', 'dust', 'fog'];
 /** What the skipper makes of the sky: a reason to stay in, or ''. */
 export function skipper(g, b) {
@@ -252,7 +252,7 @@ export function recall(g) {
 }
 
 /** A sea wall stands two paces over the ground, and the water sees it. */
-export const SEAWALL = 2;
+const SEAWALL = 2;
 export function wallUp(g, b, up = true) {
   const T = g.terrain;
   for (let z = b.z; z < b.z + b.d; z++)

@@ -15,7 +15,6 @@ const crown = t => t.crown ?? 1;
 export const canopy = t => (t.dead ? 0 : t.size * crown(t) * (1 - 0.6 * clamp(t.dry || 0)));
 /** How thin it looks: 0 in full leaf, 1 bare. */
 export const thinned = t => clamp(1 - crown(t) * (1 - 0.45 * clamp(((t.dry || 0) - 0.5) * 2)));
-export const ailing = t => !t.dead && ((t.dry || 0) > THIRSTY || (t.char || 0) > 0.1 || t.hp < 0.9 || crown(t) < 0.75);
 /** Broadleaves sprout again from the stump. Pines and palms do not. */
 const sprouts = t => t.type === 0;
 /** A cactus hardly drinks, and what grows in dry country is used to waiting. */

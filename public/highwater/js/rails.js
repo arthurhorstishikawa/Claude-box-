@@ -60,7 +60,7 @@ export const lineCost = (kind, far) =>
 export const lineTo = (g, kind, to) => (g.lines || []).find(l => l.kind === kind && l.to === to);
 
 /** The way across this valley, from the building to where the road leaves it. */
-export function route(g, kind, side) {
+function route(g, kind, side) {
   const b = anyOffice(g, kind),
     e = g.terrain.exits[side];
   if (!b) return null;
@@ -185,7 +185,7 @@ export const railTo = (g, to) => {
   const l = lineTo(g, 'rail', to);
   return l && l.prog >= 1 && !l.why && office(g, 'rail') ? l : null;
 };
-export const wireTo = (g, to) => {
+const wireTo = (g, to) => {
   const l = lineTo(g, 'wire', to);
   return l && l.prog >= 1 && !l.why && office(g, 'wire') ? l : null;
 };

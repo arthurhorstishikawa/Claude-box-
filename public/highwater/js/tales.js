@@ -22,7 +22,6 @@ const WHAT = {
   dust: ['Dust Dark', 'Red Wind'],
   dry: ['Dry Wind'],
 };
-const over = (g, crest) => crest > 34;
 /** How hard a storm bit, for deciding what is told of it. */
 export const weight = r =>
   (r.names?.length || r.dead || 0) * 3 +

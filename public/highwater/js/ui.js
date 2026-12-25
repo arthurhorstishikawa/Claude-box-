@@ -40,14 +40,13 @@ import { EASE, FAIR, KEEP, WAGES, WARES, WARE_NAME, priceOf } from './market.js'
 import { DOES, DRAW, GIVES } from './power.js';
 import { aim, chance, defence, force, landed, marchOut, marchers, payOff, soldiers, whither } from './war.js';
 import { SETTLE, SITES, VALLEYS, settleCost } from './region.js';
-import { KIND, latOf, siteOf } from './terrain.js';
+import { KIND, N, idx, latOf, siteOf } from './terrain.js';
 import { SEATS } from './folk.js';
 import { MARKS, WILDS, latText } from './globe.js';
-import { BELL, BIG, HORIZON, SEASON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf } from './weather.js';
-import { N, idx } from './terrain.js';
+import { BELL, BIG, HORIZON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf } from './weather.js';
 import { RECORDS, dateOf, mean, outlook, tags, versus, whole } from './almanac.js';
 import { clamp, lerp, noise2 } from './util.js';
-import { GROWN, OLD, TRADES, TRAITS, TRADE, ageOf, best, childrenOf, grown, old, skillWord, stage, worth } from './people.js';
+import { GROWN, OLD, TRADES, TRAITS, ageOf, best, childrenOf, grown, old, skillWord, stage, worth } from './people.js';
 import { icon, iconImage } from './icons.js';
 
 /** Things with no roof to raise, rope or strap. */
@@ -256,8 +255,7 @@ export class UI {
   // ---------------------------------------------------------------- always-on
   tick(force) {
     const g = this.g,
-      now = g.weather.now,
-      cap = g.capacity;
+      now = g.weather.now;
     const chip = (k, v, sub, low, label) =>
       `<button aria-label="${label}" class="${low ? 'low' : ''}">${icon(k)}<span>${v}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
     const html =
@@ -549,10 +547,8 @@ export class UI {
       cls = g.weather.discharge > 34 ? '' : 'watch';
     }
     const R = g.raid;
-    let raid = null;
     if (R?.units) {
       const f = R.units.filter(q => q.side === 'foe');
-      raid = f[0];
       html = `<div><b>${R.rout ? 'The raiders are running' : 'Raiders in the valley'}</b><span>${f.length} of ${R.n} left${g.bell ? '' : R.rout ? '' : '. Ring the bell to get folk inside.'}</span></div>`;
       cls = R.rout ? 'watch' : '';
     } else if (R?.seen && !html) {
@@ -1323,7 +1319,7 @@ export class UI {
       }
     });
     const d = D[at];
-    read.innerHTML = `Day ${d.n}, ${dateOf(d.n, g.weather.flip)}: <b>${Math.round(d.lo)}° to ${Math.round(d.hi)}°</b>${d.rain >= 1 ? `, ${Math.round(d.rain)} mm rain` : ''}${d.snow >= 1 ? `, ${Math.round(d.snow)} cm snow` : ''}, gusts to ${Math.round(d.gust)} km/h${d.kind && SYS[d.kind] ? `. ${SYS[d.kind].name}` : ''}`;
+    read.innerHTML = `Day ${d.n}, ${dateOf(d.n, b.flip)}: <b>${Math.round(d.lo)}° to ${Math.round(d.hi)}°</b>${d.rain >= 1 ? `, ${Math.round(d.rain)} mm rain` : ''}${d.snow >= 1 ? `, ${Math.round(d.snow)} cm snow` : ''}, gusts to ${Math.round(d.gust)} km/h${d.kind && SYS[d.kind] ? `. ${SYS[d.kind].name}` : ''}`;
     c.onpointerdown = c.onpointermove = e => {
       if (e.type === 'pointermove' && e.pointerType === 'mouse' ? false : e.type === 'pointermove' && !e.buttons) return;
       const r = c.getBoundingClientRect(),
@@ -1349,7 +1345,6 @@ export class UI {
             }),
           ),
       n1 = v => (Math.round(v * 10) / 10).toString(),
-      now = g.weather.now,
       out = [];
     if (b.kind === 'hydro')
       out.push(

@@ -1,6 +1,6 @@
 // The newer trades: orchards, hives, water mills, wind pumps, ice houses, bathhouses, schools and moored homes.
 // The rules stand apart from the village, so that settlements under a steward keep to the same ones.
-import { KIND, N, idx, inside } from './terrain.js';
+import { KIND, idx, inside } from './terrain.js';
 import { clamp, lerp, smooth } from './util.js';
 import { grown } from './people.js';
 import { engines, merry } from './engines.js';
@@ -189,7 +189,7 @@ export function crafts(g, b, dt, n, k, eff, cells) {
   return engines(g, b, dt, eff) || b.kind === 'hall' || b.kind === 'warehouse' || b.kind === 'cob' || b.kind === 'thresher';
 }
 
-export const PUMP = 14;
+const PUMP = 14;
 /** Lift standing water off the land round a pump. A river in flood pours back faster than any pump can turn. */
 function drain(g, cx, cz, work) {
   const W = g.water,

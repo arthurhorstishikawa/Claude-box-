@@ -1,6 +1,6 @@
 // Who lives here: ages, natures, trades, families and the story each one leaves.
 // Works on plain person records, so the played village and the ones under stewards live by the same rules.
-import { clamp, Rng } from './util.js';
+import { Rng } from './util.js';
 import { NAMES } from './defs.js';
 import { YEAR } from './weather.js';
 
@@ -73,22 +73,7 @@ export const TRADES = {
   sky: 'Weather lore',
   guard: 'Guarding',
 };
-export const CARRY = [
-  'name',
-  'tint',
-  'skin',
-  'face',
-  'hp',
-  'born',
-  'trait',
-  'skill',
-  'par',
-  'mate',
-  'log',
-  'drill',
-  'up',
-  'nick',
-]; // what a person takes along to another valley
+const CARRY = ['name', 'tint', 'skin', 'face', 'hp', 'born', 'trait', 'skill', 'par', 'mate', 'log', 'drill', 'up', 'nick']; // what a person takes along to another valley
 export const pack = p => Object.fromEntries(CARRY.filter(k => p[k] !== undefined).map(k => [k, p[k]]));
 
 /** How much one person is worth at a trade: 1 for a plain beginner, up to about 1.55 for a gifted master. */

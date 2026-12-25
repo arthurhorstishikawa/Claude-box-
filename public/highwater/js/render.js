@@ -1,8 +1,8 @@
 // The world you see: blocky ground, living water, trees that bend, people, light and fog.
 import { N, KIND, cousin, idx } from './terrain.js';
 import { Globe, LAND } from './globe.js';
-import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
-import { seasonOf, YEAR } from './weather.js';
+import { clamp, hash2, lerp, noise2, smooth } from './util.js';
+import { YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
 import { Tracks } from './tracks.js';
 import { Shore } from './shore.js';
@@ -478,11 +478,11 @@ export class World {
     this.shadowDirty = true;
     const h = game.terrain.home;
     Object.assign(this.rig, { x: h.x + 3, z: h.z, tx: h.x + 3, tz: h.z, y: game.ground(h.x, h.z) });
-    this.updateData(true);
+    this.updateData();
     game.treesDirty = true;
     this.out = realm ? new Outland(this, realm) : null;
     game.on((t, d) => {
-      if (t === 'balloon') this.fixtures?.launch(d.b, this.g);
+      if (t === 'balloon') this.fixtures?.launch(d.b);
       if (t === 'built' || t === 'changed' || t === 'damaged') this.syncBuilding(d.b);
       if (t === 'removed') {
         const m = this.bmesh.get(d.b.id);
@@ -498,7 +498,7 @@ export class World {
       if (t === 'built') {
         this.grassDirty = true;
       }
-      if (t === 'learned') for (const c of this.chunks) this.shadowDirty = true;
+      if (t === 'learned') this.shadowDirty = true;
     });
     for (const b of game.buildings) this.syncBuilding(b);
   }
@@ -862,7 +862,7 @@ export class World {
   }
 
   /** Per-cell soil, mud and overlay for the ground shader; heights for rain and hail. */
-  updateData(full) {
+  updateData() {
     const g = this.g,
       W = g.water,
       T = g.terrain,
@@ -1540,8 +1540,7 @@ export class World {
           C = Math.cos(a),
           S = Math.sin(a),
           cx = b.x + b.w / 2,
-          cz = b.z + b.d / 2,
-          B = this.g.t;
+          cz = b.z + b.d / 2;
         b._pen = (b._pen ?? 0) + ((b.penned ? 1 : 0) - (b._pen ?? 0)) * 0.03;
         for (let i = 0; i < b.herd; i++) {
           const h = hash2(i, b.id, 9),

@@ -352,7 +352,6 @@ export class Globe {
       h = o.h,
       x = X - L.cx * LAND,
       z = Z - L.cz * LAND,
-      A = Math.abs(o.lat),
       r = hash2(X | 0, Z | 0, 5),
       T = 11 + leanOf(o.lat) - Math.max(0, h - 10) * 0.3,
       n = noise2(X * 0.035, Z * 0.035, 4),

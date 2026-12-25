@@ -1,7 +1,7 @@
 // Things drawn beside the buildings: light lines with their lamps, rowing boats and weather balloons.
 import { idx } from './terrain.js';
 import { REACH, groups, isNode, joinAt } from './grid.js';
-import { BUILD, LOW, WALLS } from './defs.js';
+import { LOW, WALLS } from './defs.js';
 import { mesh } from './models.js';
 import { balloonBoxes } from './balloon.js';
 import { lerp } from './util.js';
@@ -241,7 +241,7 @@ export class Fixtures {
     this.bulb.instanceMatrix.needsUpdate = this.pool.instanceMatrix.needsUpdate = true;
     return true;
   }
-  launch(b, g) {
+  launch(b) {
     if (this.up.length > 2) return;
     const m = new THREE.Mesh((this.gBall ||= flying()), this.mat);
     m.position.set(b.x + b.w / 2, b.y + 1.2, b.z + b.d / 2);
