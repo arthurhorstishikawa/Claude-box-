@@ -9,7 +9,7 @@ import { Shore } from './shore.js';
 import { Fixtures } from './fixtures.js';
 import { Shafts } from './shafts.js';
 import { MILL_Y, PUMP_Y, wheelAt, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
-import { DISH, HUB, blades, dish, nacelle } from './works.js';
+import { DISH, dish } from './works.js';
 import { thinned } from './forest.js';
 import { Outland, TALL } from './outland.js';
 import { Marks, laidAt } from './marks.js';
@@ -48,7 +48,7 @@ function noiseTexture(n = 128) {
 const FALL = 0.8; // how far water drops between two cells before it hangs as a fall
 const EDGE = [[1, 2], [3, 0], [0, 1], [2, 3]], TWIN = [[0, 3], [2, 1], [3, 2], [1, 0]]; // corners on each side of a cell, and the same corners as its neighbour counts them
 /** Buildings with a wheel or sails, buildings that change by themselves, and how those look just now. */
-const TOPS = { turbine: HUB, radar: DISH }, TURNS = new Set(['mill', 'sawmill', 'watermill', 'windpump']), MOVES = new Set([...TURNS, 'cistern', 'mine', 'colliery', 'raft', 'orchard', 'icehouse', 'lighthouse', 'harbour', 'memorial', 'turbine', 'radar', 'dryer', 'cell', 'coldstore', 'watertower', 'radio']), lookOf = b => (b.kind === 'dryer' ? Math.ceil((b.dried || 0) / 24) + (b.hung > 0.03 ? 'h' : '') : b.kind === 'cell' ? '' + Math.round((b.charge || 0) * 4) : b.kind === 'coldstore' ? (b.cool > 0.35 ? 'c' : '') : b.kind === 'watertower' ? (b.iced ? 'i' : '') : b.kind === 'radio' ? (b.on ? 'on' : '') : b.kind === 'lighthouse' ? (b.lit ? 'on' : '') : b.kind === 'harbour' ? (b.atsea ? 'out' : '') : b.kind === 'memorial' ? '' + (b.tale || 0) : b.kind === 'orchard' ? b.look || '' : b.kind === 'icehouse' ? '' + Math.round((b.ice || 0) * 5) : '');
+const TOPS = { radar: DISH }, TURNS = new Set(['mill', 'sawmill', 'watermill', 'hydro', 'windpump']), MOVES = new Set([...TURNS, 'cistern', 'mine', 'colliery', 'raft', 'orchard', 'icehouse', 'lighthouse', 'harbour', 'memorial', 'radar', 'dryer', 'cell', 'coldstore', 'watertower', 'radio']), lookOf = b => (b.kind === 'dryer' ? Math.ceil((b.dried || 0) / 24) + (b.hung > 0.03 ? 'h' : '') : b.kind === 'cell' ? '' + Math.round((b.charge || 0) * 4) : b.kind === 'coldstore' ? (b.cool > 0.35 ? 'c' : '') : b.kind === 'watertower' ? (b.iced ? 'i' : '') : b.kind === 'radio' ? (b.on ? 'on' : '') : b.kind === 'lighthouse' ? (b.lit ? 'on' : '') : b.kind === 'harbour' ? (b.atsea ? 'out' : '') : b.kind === 'memorial' ? '' + (b.tale || 0) : b.kind === 'orchard' ? b.look || '' : b.kind === 'icehouse' ? '' + Math.round((b.ice || 0) * 5) : '');
 // Most squares of ground are wholly in the sun or wholly in the shade, so five looks at the shadow map settle them and only the
 // edges pay for all sixteen. A face turned away from the sun is dark already and needs none.
 {
@@ -396,7 +396,7 @@ export class World {
     m.geometry = building(b); m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2); m.rotation.y = b.kind === 'bridge' || b.kind === 'dam' ? 0 : b.rot * Math.PI / 2;
     // undermined footings: the whole frame leans and sinks at one corner
     const lean = b.kind === 'field' || b.kind === 'bridge' || b.kind === 'dam' ? 0 : (1 - (b.base ?? 1)) * 0.2; m.rotation.z = lean * (b.id % 2 ? 1 : -1); m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1); m.position.y = b.y - lean * 1.6;
-    if (TOPS[b.kind] && b.prog >= 1 && !m.children[0]) { const T = b.kind === 'turbine', q = new THREE.Mesh(mesh(T ? nacelle() : dish(), b.id), this.matModel); q.castShadow = true; q.position.y = TOPS[b.kind]; if (T) { const r = new THREE.Mesh(mesh(blades(false)), this.matModel); r.castShadow = true; r.position.z = 0.45; q.add(r); } m.add(q); }
+    if (TOPS[b.kind] && b.prog >= 1 && !m.children[0]) { const q = new THREE.Mesh(mesh(dish(), b.id), this.matModel); q.castShadow = true; q.position.y = TOPS[b.kind]; m.add(q); }
     if (TURNS.has(b.kind) && b.prog >= 1) {
       let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; if (b.kind === 'mill') q.position.set(0, MILL_Y, 1.36); else if (b.kind === 'windpump') { q.position.set(0, PUMP_Y, 0.68); q.scale.setScalar(0.5); } m.add(q); } else q.geometry.dispose(); if (WHEELS.includes(b.kind)) q.position.set(...wheelAt(b));
       q.geometry = rotor(b); m.userData.furl = !!b.furl;
@@ -723,12 +723,8 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
       if (!MOVES.has(b.kind)) continue; const m = this.bmesh.get(b.id); if (!m || b.prog < 1) continue;
       if (b.kind === 'raft') { const v = b.lift || 0, k = Math.min(1, v * 3); m.position.y = b.y - (1 - (b.base ?? 1)) * 0.32 + v + Math.sin(g.real * 1.3 + b.id) * 0.05 * k; m.rotation.z = Math.sin(g.real * 0.9 + b.id) * 0.018 * k; this.moor(b, m, v); continue; }
       if (b.kind === 'radar') { if (m.children[0] && b.volt > 0.6) m.children[0].rotation.y += gdt * 1.3; continue; }
-      if (b.kind === 'turbine') { // the head swings slowly into the wind, and the blades feather when it brakes
-        const q = m.children[0]; if (!q) continue; const r = q.children[0], to = Math.PI * 1.5 - g.weather.now.dir - m.rotation.y; q.rotation.y += Math.sin(to - q.rotation.y) * Math.min(1, gdt * 0.5); if (!!b.furl !== !!m.userData.furl) { m.userData.furl = !!b.furl; r.geometry.dispose(); r.geometry = mesh(blades(b.furl)); }
-        m.userData.spin = lerp(m.userData.spin || 0, b.furl || g.ice > 0.4 || b.roof < 0.12 ? 0 : clamp((g.millWind(b) - 6) / 20, 0, 1.6), Math.min(1, gdt * 0.5)); r.rotation.z -= m.userData.spin * gdt * 2.4; continue;
-      }
       if (['orchard', 'icehouse', 'lighthouse', 'harbour', 'memorial', 'dryer', 'cell', 'coldstore', 'watertower', 'radio'].includes(b.kind)) { if (m.userData.look !== lookOf(b)) this.syncBuilding(b); continue; }
-      if (b.kind === 'sawmill' || b.kind === 'watermill') { if (m.children[0]) m.children[0].rotation.x += (b.kind === 'sawmill' && b.drive ? 0.4 : 1) * (b.power || 0) * gdt * 1.7 / (b.big || 1); continue; }
+      if (WHEELS.includes(b.kind)) { if (m.children[0]) m.children[0].rotation.x += (b.kind === 'sawmill' && b.drive ? 0.4 : 1) * (b.power || 0) * gdt * 1.7 / (b.big || 1); continue; }
       if (b.kind !== 'mill' && b.kind !== 'windpump') { if (m.userData.water !== Math.round((b.water || 0) * 6)) this.syncBuilding(b); continue; }
       if (m.userData.furl !== !!b.furl) this.syncBuilding(b); const q = m.children[0]; if (!q) continue;
       m.userData.spin = lerp(m.userData.spin || 0, b.furl || b.roof < 0.12 ? 0 : clamp(g.millWind(b) / 26, 0, 4), Math.min(1, gdt * 0.8)); q.rotation.z -= m.userData.spin * gdt * 1.6;

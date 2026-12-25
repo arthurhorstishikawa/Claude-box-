@@ -195,8 +195,8 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.
 - **The river beyond** (`reaches.js`): outside the valley the river runs through one line of boxes on each side, not a grid.
   Floods can be seen coming down from the hills, and whatever leaves the valley travels on to the villages below.
-- **Electricity** (`grid.js`, lines in `fixtures.js`, shapes in `works.js`): power houses, turbines and sun panels feed lines that join
-  themselves up wherever they reach, and batteries carry the surplus into the dark. It follows the real wind, sun and snow. In a shortage
+- **Electricity** (`grid.js`, lines in `fixtures.js`, shapes in `works.js`): power houses, river turbines and coal-fired stations feed lines that join
+  themselves up wherever they reach, and batteries carry the surplus into the dark. The turbines follow the real river, and the stations need it for cooling. In a shortage
   the water pumps are served first and the lamps last. It runs the water tower, the cold store, the radio, fans in a heat wave and the radar.
 - **The radar** (`radar.js`): draws the storms the weather model really holds, where they are now, and never one that is only feared.
 - **Rows** (`rows.js`): houses and roofed workshops set wall to wall along a street join. `b.row` holds who stands at the left and

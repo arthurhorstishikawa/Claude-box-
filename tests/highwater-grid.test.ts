@@ -4,9 +4,9 @@ import { DAY, Game } from '../public/highwater/js/village.js';
 // @ts-ignore
 import { Realm } from '../public/highwater/js/region.js';
 // @ts-ignore
-import { BUILD, LORE, unlearned } from '../public/highwater/js/defs.js';
+import { BUILD, LORE, retire, unlearned } from '../public/highwater/js/defs.js';
 // @ts-ignore
-import { airing, bladeRun, CELL, chill, groups, joinNote, share, sunOn, tank, volted } from '../public/highwater/js/grid.js';
+import { airing, CELL, chill, cooling, groups, joinNote, riverRun, riverStuck, share, tank, volted } from '../public/highwater/js/grid.js';
 // @ts-ignore
 import { echoAt, echoes, readout } from '../public/highwater/js/radar.js';
 
@@ -15,25 +15,24 @@ const B = (id: string, kind: string, x: number, z = 0, more = {}) => ({ id, kind
 const town = (buildings: any[], frac = 0.5, temp = 15) => ({ buildings, grids: [], dayFrac: frac, t: 3 + frac, known: { cool: true }, stats: {}, warned: {}, weather: { now: { ...fair, temp } }, isNight: frac > 0.75, byId: (i: string) => buildings.find(b => b.id === i), center: (b: any) => b, say: () => {} }) as any;
 
 describe('Highwater: electricity', () => {
-  it('the sun gives nothing at night, less under cloud and next to nothing under snow; a turbine wants wind and brakes in a gale', () => {
-    expect(sunOn(3.02, 45, fair)).toBe(0); const noon = sunOn(12.53, 45, fair); expect(noon).toBeGreaterThan(0.6);
-    expect(sunOn(12.53, 45, { ...fair, cloud: 1 })).toBeLessThan(noon * 0.25); expect(sunOn(12.53, 45, fair, 0.5)).toBeLessThan(noon * 0.1);
-    expect(bladeRun(8, false, 0)).toBe(0); expect(bladeRun(50, false, 0)).toBeCloseTo(1); expect(bladeRun(28, false, 0)).toBeLessThan(0.6); expect(bladeRun(95, true, 0)).toBe(0); expect(bladeRun(50, false, 0.8)).toBe(0);
+  it('a river turbine wants a good stream, and stands still in drought, hard frost and a great flood', () => {
+    expect(riverRun(20, 12, false)).toBeGreaterThan(0.95); expect(riverRun(6, 12, false)).toBeLessThan(0.3); expect(riverRun(3, 12, false)).toBe(0); expect(riverRun(20, -15, false)).toBe(0); expect(riverRun(75, 12, false)).toBe(0); expect(riverRun(20, 12, true)).toBe(0);
+    expect(riverStuck(3, 12, false)).toBe('low'); expect(riverStuck(80, 12, false)).toBe('flood'); expect(riverStuck(20, -15, false)).toBe('frost'); expect(riverStuck(20, 12, false)).toBe(''); expect(cooling(12, 15)).toBe(1); expect(cooling(3, 15)).toBeLessThan(0.3); expect(cooling(12, 41)).toBeLessThan(0.75);
   });
   it('poles join what stands near enough, and a fallen line cuts it in two', () => {
-    const L = [B('a', 'turbine', 0), B('b', 'pylon', 20), B('c', 'pylon', 52), B('d', 'cell', 74), B('e', 'solar', 200)]; expect(groups(L).map((g: any) => g.length).sort()).toEqual([1, 4]);
+    const L = [B('a', 'hydro', 0), B('b', 'pylon', 20), B('c', 'pylon', 52), B('d', 'cell', 74), B('e', 'hydro', 200)]; expect(groups(L).map((g: any) => g.length).sort()).toEqual([1, 4]);
     expect(groups(L.map(b => (b.id === 'c' ? { ...b, down: 1 } : b))).map((g: any) => g.length).sort()).toEqual([1, 1, 2]);
   });
   it('in a shortage the water comes first and the lamps last', () => {
-    const w = B('w', 'watertower', 4, 4, { water: 0.2 }), c = B('c', 'coldstore', 8), r = B('r', 'radar', 4, -4), g = town([B('t', 'turbine', 0, 0, { make: 1.6 }), w, c, r, B('h', 'hut', 8, 4)], 0.9); share(g, 0.01);
+    const w = B('w', 'watertower', 4, 4, { water: 0.2 }), c = B('c', 'coldstore', 8), r = B('r', 'radar', 4, -4), g = town([B('t', 'hydro', 0, 0, { make: 1.6 }), w, c, r, B('h', 'hut', 8, 4)], 0.9); share(g, 0.01);
     expect(volted(w)).toBe(true); expect(volted(c)).toBe(false); expect(volted(r)).toBe(false); expect(g.grids[0].lamp).toBeLessThan(0.1); expect(g.grids[0].short).toBe('cold store');
   });
   it('batteries never give back more than went in', () => {
-    const c = B('c', 'cell', 4), s = B('s', 'solar', 0, 0, { make: 4 }), k = B('k', 'coldstore', 8), g = town([s, c, k]); let made = 0, used = 0; const step = (n: number) => { for (let q = 0; q < n; q++) { share(g, 0.005); made += (s as any).make * 0.005; used += (k as any).volt * 2 * 0.005; } };
+    const c = B('c', 'cell', 4), s = B('s', 'hydro', 0, 0, { make: 4 }), k = B('k', 'coldstore', 8), g = town([s, c, k]); let made = 0, used = 0; const step = (n: number) => { for (let q = 0; q < n; q++) { share(g, 0.005); made += (s as any).make * 0.005; used += (k as any).volt * 2 * 0.005; } };
     step(120); expect((c as any).charge).toBeGreaterThan(0.3); (s as any).make = 0; step(400); expect((c as any).charge).toBeLessThan(0.01); expect(volted(k)).toBe(false); expect(used).toBeLessThanOrEqual(made + 0.05); expect(used).toBeGreaterThan(made * 0.8 - CELL * 0.02);
   });
   it('fans run only in the heat', () => {
-    const L = () => [B('s', 'solar', 0, 0, { make: 4 }), B('h', 'hut', 8)]; const a = town(L(), 0.5, 20), b = town(L(), 0.5, 36); share(a, 0.01); share(b, 0.01); expect(a.fans).toBe(0); expect(b.fans).toBeCloseTo(1);
+    const L = () => [B('s', 'hydro', 0, 0, { make: 4 }), B('h', 'hut', 8)]; const a = town(L(), 0.5, 20), b = town(L(), 0.5, 36); share(a, 0.01); share(b, 0.01); expect(a.fans).toBe(0); expect(b.fans).toBeCloseTo(1);
   });
 });
 
@@ -55,12 +54,21 @@ describe('Highwater: electricity in the village', () => {
     const put = (k: string) => { const h = g.terrain.home; for (let q = 2; q < 50; q++) for (let a = 0; a < 40; a++) { fill(); const x = h.x + Math.cos(a / 40 * 6.283) * q, z = h.z + Math.sin(a / 40 * 6.283) * q; if (!g.canPlace(k, x, z).ok) continue; const b = g.place(k, x, z); b.prog = 1; return b; } throw new Error(k); };
     return { r, g, put };
   };
-  it('new buildings stay locked until their lore is known', () => { for (const k of ['dryer', 'watertower', 'pylon', 'turbine', 'solar', 'cell', 'coldstore', 'radio', 'radar']) { expect(LORE[BUILD[k].lore], k).toBeTruthy(); expect(unlearned(new Game(3).known, k), k).toBeTruthy(); } });
-  it('runs for days on wind and sun, and comes back the same from a save', () => {
-    const { r, g, put } = build(), t = put('turbine'), s = put('solar'), c = put('cell'), k = put('coldstore'), w = put('watertower'), d = put('dryer'); put('pylon'); let wind = 0, sun = 0, cold = 0;
-    for (let q = 0; q < DAY * 10 * 1.5; q++) { g.update(0.1); r.tick(0.1 / DAY); wind = Math.max(wind, t.make || 0); sun = Math.max(sun, s.make || 0); cold = Math.max(cold, k.cool || 0); }
-    expect(sun).toBeGreaterThan(0.5); expect(cold).toBeGreaterThan(0.35); expect(w.water).toBeGreaterThan(0.05); expect(d.dried || d.hung).toBeGreaterThanOrEqual(0); expect(wind).toBeLessThanOrEqual(5); for (const n in g.res) expect(Number.isFinite(g.res[n]), n).toBe(true);
-    const back = Realm.load(JSON.parse(JSON.stringify(r.save()))).game, B2 = back.byId(k.id); expect(B2.cool).toBeCloseTo(k.cool, 1); expect(back.byId(c.id).charge ?? 0).toBeCloseTo(c.charge ?? 0, 1); expect(back.byId(w.id).water).toBeCloseTo(w.water, 1);
+  it('new buildings stay locked until their lore is known', () => { for (const k of ['dryer', 'watertower', 'pylon', 'hydro', 'plant', 'cell', 'coldstore', 'radio', 'radar']) { expect(LORE[BUILD[k].lore], k).toBeTruthy(); expect(unlearned(new Game(3).known, k), k).toBeTruthy(); } });
+  it('runs for days on the river, and comes back the same from a save', () => {
+    const { r, g, put } = build(), s = put('hydro'), c = put('cell'), k = put('coldstore'), w = put('watertower'), d = put('dryer'); put('pylon'); let made = 0, cold = 0;
+    for (let q = 0; q < DAY * 10 * 1.5; q++) { g.update(0.1); r.tick(0.1 / DAY); made = Math.max(made, s.make || 0); cold = Math.max(cold, k.cool || 0); }
+    expect(s.race).toBeGreaterThan(0); expect(made).toBeGreaterThan(0.5); expect(made).toBeLessThanOrEqual(5); for (const n in g.res) expect(Number.isFinite(g.res[n]), n).toBe(true); expect(d.dried || d.hung).toBeGreaterThanOrEqual(0);
+    const back = Realm.load(JSON.parse(JSON.stringify(r.save()))).game, B2 = back.byId(k.id); expect(B2.cool).toBeCloseTo(k.cool, 1); expect(back.byId(c.id).charge ?? 0).toBeCloseTo(c.charge ?? 0, 1); expect(back.byId(w.id).water ?? 0).toBeCloseTo(w.water ?? 0, 1); expect(back.byId(s.id).race).toBe(s.race);
     expect(joinNote(g, 'coldstore', { x: s.x + 3, z: s.z, w: 3, d: 3 })).toContain('Joins'); expect(joinNote(g, 'hut', { x: 1, z: 1, w: 2, d: 2 })).toBe('');
+  });
+  it('a power station burns coal as the lines ask, and goes out without any', () => {
+    const { r, g, put } = build(), p = put('plant'); const L = ['coldstore', 'radar', 'hut', 'hut'].map(k => put(k)); put('pylon'); put('pylon'); g.assignJobs(); const run = (n: number) => { for (let q = 0; q < n * DAY * 10; q++) { g.res.food = 300; g.update(0.1); r.tick(0.1 / DAY); } };
+    for (const k in g.res) g.res[k] = 300; const had = g.res.coal; run(0.6); const burnt = had - g.res.coal; expect(g.assigned(p)).toBeGreaterThan(0); expect(p.make).toBeGreaterThan(0.5); expect(burnt).toBeGreaterThan(0.1); expect(L.length).toBe(4);
+    g.res.coal = 0; g.res.wood = 0; for (let q = 0; q < DAY * 3; q++) { g.res.coal = 0; g.res.wood = 0; g.update(0.1); } expect(p.make).toBeLessThan(0.3);
+  });
+  it('a village saved with wind turbines or sun panels loads, and gets what they cost back', () => {
+    const { r, g, put } = build(), h = put('hut'), w = put('coldstore'); const d = JSON.parse(JSON.stringify(r.save())); const snap = d.towns.find((T: any) => T.id === d.here).snap, iron = snap.res.iron; snap.buildings.find((b: any) => b.id === h.id).kind = 'turbine'; snap.buildings.find((b: any) => b.id === w.id).kind = 'solar'; snap.known = { ...snap.known, vane: true, solar: true }; delete snap.known.hydro; delete snap.known.plant;
+    const back = Realm.load(d); expect(back.game.byId(h.id)).toBeFalsy(); expect(back.game.res.iron).toBeCloseTo(iron + 40, 0); expect(back.game.known.hydro).toBeTruthy(); expect(back.game.known.plant).toBeTruthy(); for (let q = 0; q < 50; q++) { back.game.update(0.1); back.tick(0.1 / DAY); } expect(retire({ buildings: [], known: {} }).buildings).toEqual([]);
   });
 });

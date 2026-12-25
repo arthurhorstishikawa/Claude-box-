@@ -6,7 +6,7 @@ import { N, SITES, siteOf } from './terrain.js';
 import { BIG, SYS, Weather, YEAR } from './weather.js';
 import { Globe } from './globe.js';
 import { SEATS, bearings, layOut, live, newVillage } from './folk.js';
-import { warmOf, BUILD, LOW, RECIPE, crew, hailproof, resist, rooms, shutters } from './defs.js';
+import { warmOf, BUILD, LOW, RECIPE, crew, hailproof, resist, rooms, shutters, retire } from './defs.js';
 import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
@@ -22,7 +22,7 @@ import { REBUILD, refill } from './dams.js';
 import { HASTE, LOAD, depart, fire, freight, mirror, railTo, tendLines, wireNews } from './rails.js';
 import { recall } from './coast.js';
 import { below } from './reaches.js';
-import { away, piped } from './grid.js';
+import { COALS, away, cooling, piped } from './grid.js';
 import { BEASTS, TIRED, lieFallow, mendSoil, muck, reaped, sicken, tend } from './land.js';
 import { appetite, frail, grown, learn, lives, mourn, pack, remember, settle, worth } from './people.js';
 
@@ -285,12 +285,13 @@ export class Realm {
       case 'watermill': b.power = (b.race === 0 ? 0 : wheelRun(q, now.temp, wet)) * Math.min(1, n) * eff; return true; case 'icehouse': b.ice = freeze(b.ice, now.temp, dt, wet); return true;
       case 'bath': { const ok = !wet && d.res.wood > 10; if (ok) d.res.wood -= (0.5 + 0.02 * d.people.length) * dt; b.lit = ok ? 1 : 0; return true; } case 'school': this.game.lore += k * lessons(d.people.filter(p => !grown(p, d.t)).length); return true;
       case 'engine': { const net = d.nets?.find(q => q.src.includes(b.id)), go = n > 0 && !wet && stoke(d.res, burns(net?.have ? net.need / net.have : 0) * dt); b.power = go ? eff : 0; b.lit = go ? 0.7 : 0; return true; }
+      case 'plant': { const go = n > 0 && !wet && stoke(d.res, (COALS[0] + (COALS[1] - COALS[0]) * 0.4) * dt); b.power = go ? cooling(q, now.temp) : 0; b.lit = go ? 0.6 : 0; return true; }
       case 'tavern': b.open = n && !wet && d.res.food > d.people.length * 2 ? 1 + clamp(Math.max(now.rain, now.snow) * 1.5) : 0; if (b.open) d.res.food -= 0.012 * d.people.length * dt; return true;
       case 'harbour': if (gust < 46 && !(now.fog > 0.4) && now.temp > -9) gain('food', k * 8.5); return true;
       case 'dam': { // the steward opens the gates in good time, but there are floods no gate can pass
         if (b.gap) { b.power = b.lake = 0; if (n && q < 30 && Object.keys(REBUILD).every(m => d.res[m] >= REBUILD[m] + 10)) { for (const m in REBUILD) d.res[m] -= REBUILD[m]; b.gap = null; b.up = false; b.base = b.hp = 1; } return true; }
         b.lake = clamp((b.lake || 0) + (q > 5 ? 0.9 : -0.04) * dt); b.power = n ? eff * smooth(0.12, 0.35, b.lake) : 0; b.load ??= 1; b.sill ??= b.crest - 1; if (q > 78) { b.base -= (q - 78) * (n ? 0.06 : 0.2) * dt; if (b.base <= 0) { b.gap = [Math.max(b.x, b.g0 - 4), Math.min(b.x + b.w - 1, b.g1 + 4)]; b.base = 0.05; (d.hitDam = true); } } return true; }
-    } return ['pylon', 'turbine', 'solar', 'cell', 'watertower', 'coldstore', 'radio', 'radar', 'lighthouse', 'seawall', 'station', 'telegraph', 'memorial', 'dynamo', 'sluice', 'balloon', 'firehall', 'boathouse', 'dome', 'windpump', 'hall', 'warehouse', 'raft', 'cob', 'thresher'].includes(b.kind);
+    } return ['pylon', 'hydro', 'cell', 'watertower', 'coldstore', 'radio', 'radar', 'lighthouse', 'seawall', 'station', 'telegraph', 'memorial', 'dynamo', 'sluice', 'balloon', 'firehall', 'boathouse', 'dome', 'windpump', 'hall', 'warehouse', 'raft', 'cob', 'thresher'].includes(b.kind);
   }
 
   /** Pairs, births, birthdays and old age, away from your eyes. */
@@ -363,7 +364,7 @@ export class Realm {
   pack(T) { const { W, rng, ...o } = T; if (T.id === this.here) { o.snap = this.game.save(); o.t = this.game.t; } else { T.snap.weather = W.save(); o.snap = T.snap; } return o; }
   save() { return { v: 2, clim: this.clim, here: this.here, nextId: this.nextId, tries: this.tries, parties: this.parties, loads: this.loads, scouts: this.scouts, charted: [...this.charted], origin: this.origin, seed: this.game.seed, villages: Object.values(this.villages).map(({ W, ...v }) => ({ ...v, W: W.save() })), towns: this.towns.map(T => this.pack(T)) }; }
   static load(d) {
-    const R = Object.create(Realm.prototype);
+    const R = Object.create(Realm.prototype); for (const q of d.towns || []) retire(q.snap);
     if (!d.towns) { R.reset(d.weather?.clim ?? d.seed); R.game = Game.load(d); R.towns = [{ id: 1, name: 'Highwater', seed: d.seed, days: 1, cell: [0, 0] }]; R.lay(); R.tie(); return R; } // a village from before there were others
     R.reset(d.clim); Object.assign(R, { here: d.here, nextId: d.nextId, tries: d.tries, parties: d.parties, loads: d.loads, towns: d.towns, scouts: d.scouts || [], charted: new Set(d.charted || []), origin: d.origin }); R.lay();
     const T = R.home || R.towns[0]; R.here = T.id; R.game = Game.load(T.snap); delete T.snap;

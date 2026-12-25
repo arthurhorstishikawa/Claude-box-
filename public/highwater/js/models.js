@@ -1,6 +1,6 @@
 // Voxel models, each a list of boxes merged into one geometry with baked vertex colours.
 import { hash2, lerp } from './util.js';
-import { BUILD, DEEP } from './defs.js';
+import { BUILD, DEEP, WHEELS } from './defs.js';
 import { STALLS } from './market.js';
 import { balloonBoxes } from './balloon.js';
 import { shape } from './works.js';
@@ -100,11 +100,13 @@ function wheel(B, x = 0, y = 0, R = 1.05, far = 0) {
 }
 /** The trestles in the river that hold up a wheel's axle on both sides. */
 function trestle(B, far) { if (!far) return; for (const x of [far - 0.5, far + 0.36]) { for (const z of [-0.34, 0.22]) B.push([x, -3, z, 0.14, 3.42, 0.12, C.log]); B.push([x - 0.02, AXLE - 0.2, -0.42, 0.18, 0.12, 0.84, C.log2, { bottom: 1 }]); } }
+/** The same wheel cast in iron, for making electricity. */
+const IRON = { [C.log]: '#4a5056', [C.log2]: '#59626a', [C.plank]: '#7c8890' }, iron = (B, from = 0) => { for (let k = from; k < B.length; k++) B[k][6] = IRON[B[k][6]] || B[k][6]; };
 const AXLE = 0.32, hung = (B, b) => { trestle(B, b.race); if (b.sails && b.race !== 0) wheel(B, b.race || 1.32, b.race ? AXLE : 0.62, b.big || 1.05, b.race); };
 /** Where the turning part of a building sits, and whether it is the kind that hangs in the river. */
 export const wheelAt = b => [b.race || 1.32, b.race ? AXLE : 0.62, 0];
 /** The turning part on its own, centred on the shaft. */
-export function rotor(b) { if (b.kind === 'sawmill' || b.kind === 'watermill') { const B = []; if (b.race !== 0) wheel(B, 0, 0, b.big || 1.05, b.race); return mesh(B, b.id); } const B = []; sails(b.roof ?? 1, B, 0, 0, b.furl); return mesh(B, b.id); }
+export function rotor(b) { if (WHEELS.includes(b.kind)) { const B = []; if (b.race !== 0) wheel(B, 0, 0, b.big || 1.05, b.race); if (b.kind === 'hydro') iron(B); return mesh(B, b.id); } const B = []; sails(b.roof ?? 1, B, 0, 0, b.furl); return mesh(B, b.id); }
 
 /** A stepped gable roof of overlapping shingles; `hp` drops shingles so damage can be seen. */
 function gable(w, d, o, hp, c1, c2, B, seed, step = 0.24, over = 0.28) {
@@ -381,6 +383,11 @@ function boxes(b) {
     case 'watermill': {
       const o = stilts(q, B), w = reach(2.1), k0 = (w - 2.1) / 2, d = 2.2; top0 = o + 1.7; B.push([-w / 2 - 0.2, o - 0.12, -1.15, w + 0.2, 0.12, 2.3, C.stone2]); courses(w, d, 1.1, o, C.stone, C.stone2, B, 0.275); frame(w, d, 0.6, o + 1.1, '#dccfb2', '#cfc09f', B); const t = gable(w, d, o + 1.7, hp, '#7a4d3a', '#6b4231', B, s, 0.26, 0.24); pane(B, 0.5, o + 1.2, d / 2 - 0.02, 0.32, 0.34, 0, false);
       B.push([1.05 + k0, o + 0.42, -0.08, 0.28, 0.16, 0.16, C.iron], [-1.4, 0, 1.12, 0.36, 0.4, 0.32, C.hide], [-1.05, 0, 1.16, 0.34, 0.34, 0.3, C.hide2]); for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; B.push([0.55 + Math.cos(a) * 0.24 - 0.12, 0.28 + Math.sin(a) * 0.24 - 0.1, 1.16, 0.24, 0.2, 0.12, C.stone]); } const from = B.length; hung(B, b); for (let k = from; k < B.length; k++) B[k][0] += k0; ropes(q, w, d, t, B); break;
+    }
+    case 'hydro': { // a brick turbine house over a stone sluice, with an iron wheel in the stream and the lines leaving from its gable
+      B.push([-1.25, 0, -1.15, 2.4, 0.16, 2.3, C.stone2]); courses(2.1, 1.9, 0.6, 0.16, C.stone, C.stone2, B, 0.3); courses(2.1, 1.9, 0.95, 0.76, C.brick, C.brick2, B, 0.24); const t = gable(2.1, 1.9, 1.71, hp, '#5d6468', '#4f565a', B, s, 0.22, 0.18);
+      for (const x of [-0.62, 0.24]) B.push([x, 0.82, 0.93, 0.4, 0.62, 0.05, C.glow, { glow: 1 }], [x - 0.05, 1.44, 0.93, 0.5, 0.1, 0.09, C.stone], [x + 0.18, 0.82, 0.97, 0.04, 0.62, 0.03, C.iron], [x, 1.1, 0.97, 0.4, 0.04, 0.03, C.iron]); B.push([-0.18, t - 0.06, -0.3, 0.36, 0.24, 0.6, C.iron], [1.02, 0.5, -0.2, 0.2, 0.42, 0.42, C.iron], [1.0, 0.94, -0.26, 0.24, 0.08, 0.54, '#e3b341']);
+      for (const z of [-0.5, 0, 0.5]) B.push([-1.1, 1.75, z - 0.03, 0.08, 0.6, 0.06, C.iron], [-1.15, 2.33, z - 0.07, 0.16, 0.12, 0.14, C.white], [-1.12, 2.45, z - 0.05, 0.1, 0.08, 0.1, '#2f7f7c']); const from = B.length; hung(B, b); iron(B, from); break;
     }
     case 'windpump': { // an open tower, a pump rod down the middle, and a trough that carries the water off
       const h = 2.9; for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let k = 0; k < 6; k++) { const r = 0.82 - k * 0.1; B.push([x * r - 0.07, k * h / 6, z * r - 0.07, 0.14, h / 6 + 0.02, 0.14, C.log]); } for (let k = 1; k < 6; k += 2) { const r = 0.86 - k * 0.1; for (const e of [-1, 1]) B.push([-r, k * h / 6, e * r - 0.04, r * 2, 0.08, 0.08, C.log2], [e * r - 0.04, k * h / 6, -r, 0.08, 0.08, r * 2, C.log2]); }

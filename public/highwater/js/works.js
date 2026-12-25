@@ -1,9 +1,9 @@
-// Shapes for the electric age and its neighbours: turbines, panels, poles, batteries, masts, the radar, the water tower,
+// Shapes for the electric age and its neighbours: the power station, poles, batteries, masts, the radar, the water tower,
 // the cold store and the drying racks. Boxes only, in the same form as models.js.
 import { hash2 } from './util.js';
 
 const C = { log: '#7a5233', log2: '#8d6240', plank: '#a87d4f', plank2: '#b98c5b', stone: '#8b8d8c', stone2: '#75787a', iron: '#4a5056', iron2: '#6a7278', white: '#efe9da', red: '#b8432f', teal: '#2f7f7c', dark: '#26282b', glow: '#ffc36b', brick: '#a8583c', brick2: '#96492f', slate: '#5d6468', slate2: '#4f565a' };
-export const HUB = 6.3, DISH = 3.1, POLE_Y = 4.3, MAST = 8.6;
+export const DISH = 3.1, POLE_Y = 4.3, MAST = 8.6;
 const round = (B, x, z, r, y, h, c, f) => { B.push([x - r, y, z - r * 0.44, r * 2, h, r * 0.88, c, f], [x - r * 0.44, y, z - r, r * 0.88, h + 0.006, r * 2, c, f], [x - r * 0.78, y, z - r * 0.78, r * 1.56, h + 0.012, r * 1.56, c, f]); };
 const wall = (B, x, y, z, w, h, d, a, b, step = 0.24) => { const n = Math.max(1, Math.round(h / step)); for (let k = 0; k < n; k++) { const e = k % 2 ? 0.015 : 0; B.push([x - w / 2 + e, y + k * h / n, z - d / 2 + e, w - e * 2, h / n, d - e * 2, k % 2 ? a : b]); } };
 /** A flat roof with a raised edge. */
@@ -11,13 +11,6 @@ const lid = (B, x, y, z, w, d, c = C.slate) => { B.push([x - w / 2 - 0.1, y, z -
 /** A lattice of four posts and crossed braces, narrowing as it goes up. */
 const lattice = (B, x, z, r0, r1, y0, y1, n, a, b = a, t = 0.09) => { for (let k = 0; k < n; k++) { const u = k / n, y = y0 + (y1 - y0) * u, h = (y1 - y0) / n, r = r0 + (r1 - r0) * u, c = k % 2 ? a : b; for (const e of [-1, 1]) for (const g of [-1, 1]) B.push([x + e * r - t / 2, y, z + g * r - t / 2, t, h + 0.02, t, c]); for (const e of [-1, 1]) { B.push([x - r, y, z + e * r - t * 0.3, r * 2, t * 0.7, t * 0.6, c], [x + e * r - t * 0.3, y, z - r, t * 0.6, t * 0.7, r * 2, c]); for (let j = 1; j < 4; j++) { const q = (j / 4 * 2 - 1) * r * (k % 2 ? 1 : -1); B.push([x + q - t * 0.4, y + h * j / 4, z + e * r - t * 0.25, t * 0.8, t * 0.8, t * 0.5, c], [x + e * r - t * 0.25, y + h * j / 4, z + q - t * 0.4, t * 0.5, t * 0.8, t * 0.8, c]); } } } };
 
-/** Three long blades about the hub, thick at the root and thin at the tip. Feathered ones stand edge on. */
-export function blades(furled, B = []) {
-  for (let b = 0; b < 3; b++) { const a = b / 3 * 6.2832 + 0.35, x = Math.cos(a), y = Math.sin(a); for (let k = 0; k < 15; k++) { const r = 0.16 + k * 0.165, w = furled ? 0.12 : 0.3 - k * 0.012; B.push([x * r - w / 2, y * r - w / 2, 0.02 - k * 0.002, w, w, furled ? 0.24 : 0.07, k > 12 ? C.red : C.white]); } }
-  B.push([-0.2, -0.2, -0.06, 0.4, 0.4, 0.26, C.iron2], [-0.11, -0.11, 0.2, 0.22, 0.22, 0.12, C.white]); return B;
-}
-/** What turns to face the wind: the housing behind the blades. */
-export const nacelle = () => [[-0.26, -0.24, -0.95, 0.52, 0.5, 1.35, C.white], [-0.2, 0.26, -0.8, 0.4, 0.07, 0.8, '#d8d2c2'], [-0.03, 0.3, -0.86, 0.06, 0.3, 0.06, C.iron], [-0.05, 0.56, -0.95, 0.1, 0.07, 0.26, C.red], [-0.3, -0.08, -0.7, 0.05, 0.16, 0.5, C.teal], [0.25, -0.08, -0.7, 0.05, 0.16, 0.5, C.teal]];
 /** The radar's dish and its feed, on a turning yoke. */
 export function dish() {
   const B = [[-0.3, 0, -0.3, 0.6, 0.18, 0.6, C.iron], [-0.12, 0.18, -0.12, 0.24, 0.42, 0.24, C.iron2]]; for (let i = -5; i <= 5; i++) for (let j = -3; j <= 3; j++) { const u = i / 5, v = j / 3, q = u * u + v * v; if (q > 1.12) continue; B.push([i * 0.22 - 0.1, 0.95 + j * 0.2 - 0.09, 0.1 + q * 0.34, 0.2, 0.18, 0.06, (i + j) % 2 ? '#e6e2d6' : '#d5d0c2']); }
@@ -27,12 +20,13 @@ export function dish() {
 export function shape(b, w0, d0, hp) {
   const B = [], s = b.id || 1;
   switch (b.kind) {
-    case 'turbine': { // a tapering tube on a stone foot
-      B.push([-0.8, 0, -0.8, 1.6, 0.16, 1.6, C.stone2], [-0.6, 0.16, -0.6, 1.2, 0.12, 1.2, C.stone]); for (let k = 0; k < 10; k++) round(B, 0, 0, 0.34 - k * 0.017, 0.28 + k * 0.58, 0.58, k % 5 === 4 ? '#d8d2c2' : C.white); B.push([-0.16, 0.3, 0.3, 0.32, 0.72, 0.08, C.slate], [0.5, 0.16, 0.42, 0.34, 0.62, 0.3, '#7f8f86'], [0.55, 0.5, 0.72, 0.1, 0.1, 0.02, '#5fd07a', { glow: 0.8 }]);
-      if (b.sails) { for (const q of nacelle()) B.push([q[0], q[1] + HUB, ...q.slice(2)]); for (const q of blades(false)) B.push([q[0], q[1] + HUB, q[2] + 0.45, ...q.slice(3)]); } break;
-    }
-    case 'solar': { // two leaning rows of dark glass on iron legs
-      B.push([-w0 / 2 + 0.08, 0, -d0 / 2 + 0.08, w0 - 0.16, 0.05, d0 - 0.16, '#9a9688']); for (const z of [-0.42, 0.5]) { for (const x of [-1.2, 0, 1.14]) B.push([x, 0, z - 0.32, 0.07, 0.86, 0.07, C.iron], [x, 0, z + 0.3, 0.07, 0.34, 0.07, C.iron]); for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) { const x = -1.32 + i * 0.44, out = hash2(i + (j >> 1) * 7, s, z * 10) > hp * 1.05 + 0.02; B.push([x, 0.3 + j * 0.125, z + 0.34 - j * 0.155, 0.42, 0.07, 0.165, out ? '#8d9296' : (i + j) % 2 ? '#1d3a63' : '#234674', { glow: out ? 0 : 0.04 }]); if (!out) B.push([x + 0.2, 0.37 + j * 0.125, z + 0.34 - j * 0.155, 0.02, 0.008, 0.165, '#7f9bbd']); } for (const x of [-1.36, -0.46, 0.42, 1.31]) for (let j = 0; j < 5; j++) B.push([x, 0.32 + j * 0.125, z + 0.335 - j * 0.155, 0.045, 0.08, 0.17, '#c8ccd0']); } B.push([1.18, 0, -0.08, 0.2, 0.42, 0.2, '#7f8f86']); break;
+    case 'plant': { // a long brick hall with tall windows, the boiler house behind it, a great chimney, and coal in the yard
+      B.push([-2.45, 0, -1.9, 4.9, 0.16, 3.8, C.stone2]); wall(B, 0.55, 0.16, 0.45, 3.5, 2.3, 2.2, C.brick, C.brick2); lid(B, 0.55, 2.46, 0.45, 3.5, 2.2); wall(B, 0.75, 0.16, -1.2, 2.9, 3.1, 1.2, C.brick2, C.brick); lid(B, 0.75, 3.26, -1.2, 2.9, 1.2);
+      for (let k = 0; k < 5; k++) { const x = -0.95 + k * 0.7; B.push([x, 0.7, 1.52, 0.4, 1.25, 0.05, C.glow, { glow: b.sails || b.lit > 0.2 ? 1 : 0.25 }], [x - 0.06, 1.95, 1.52, 0.52, 0.12, 0.1, C.stone], [x - 0.04, 0.6, 1.52, 0.48, 0.1, 0.12, C.stone], [x + 0.18, 0.7, 1.56, 0.04, 1.25, 0.03, C.iron], [x, 1.25, 1.56, 0.4, 0.04, 0.03, C.iron]); } for (const x of [-1.22, 2.16]) B.push([x, 0.16, 1.5, 0.16, 2.3, 0.1, C.stone]);
+      for (let k = 0; k < 4; k++) B.push([-0.75 + k * 0.8, 2.6, 0.1, 0.5, 0.3, 0.7, '#7d9aa2'], [-0.79 + k * 0.8, 2.9, 0.06, 0.58, 0.06, 0.78, C.iron]); for (let k = 0; k < 3; k++) B.push([-0.2 + k * 0.85, 3.4, -1.35, 0.34, 0.34, 0.34, C.iron2]);
+      B.push([-2.25, 0.16, -1.55, 1.0, 0.7, 1.0, C.stone]); for (let k = 0; k < 16; k++) round(B, -1.75, -1.05, 0.44 - k * 0.012, 0.86 + k * 0.41, 0.42, k > 12 ? (k % 2 ? C.white : C.red) : k % 4 === 3 ? C.brick2 : C.brick); round(B, -1.75, -1.05, 0.31, 7.42, 0.14, C.stone2); B.push([-1.35, 1.6, -1.25, 0.75, 0.45, 0.4, C.brick2]);
+      for (let j = 0; j < 5; j++) for (let k = 0; k < 9 - j * 2; k++) { const a = hash2(k + j * 9, s) * 6.283, r = 0.62 * (1 - j * 0.2) * (0.4 + 0.6 * hash2(j, k, s)); B.push([-1.85 + Math.cos(a) * r - 0.14, 0.14 + j * 0.15, 0.55 + Math.sin(a) * r - 0.14, 0.28, 0.2, 0.28, (j + k) % 2 ? '#26282b' : '#34373c']); } for (let k = 0; k < 8; k++) B.push([-1.6 + k * 0.13, 0.5 + k * 0.26, -0.1 - k * 0.07, 0.3, 0.09, 0.3, k % 2 ? C.iron : C.iron2]);
+      for (const z of [-0.2, 0.25]) B.push([2.3, 0.3, z, 0.16, 0.18, 1.75, '#3f7f8a']); B.push([2.24, 0.2, 1.5, 0.28, 0.4, 0.3, C.iron2]); for (const x of [0.2, 0.75, 1.3, 1.85]) B.push([x - 0.03, 2.6, 1.32, 0.06, 0.5, 0.06, C.iron], [x - 0.08, 3.08, 1.27, 0.16, 0.12, 0.16, C.white], [x - 0.05, 3.2, 1.3, 0.1, 0.08, 0.1, C.teal]); break;
     }
     case 'pylon': { // a tarred pole with two arms; a broken one leans on its stump
       const fell = b.down > 0, h = fell ? 1.5 : 4.7; B.push([-0.1, 0, -0.1, 0.2, h, 0.2, C.log], [-0.24, 0, -0.24, 0.48, 0.14, 0.48, C.stone2]); if (fell) { for (let k = 0; k < 7; k++) B.push([-0.08, 1.45 - k * 0.2, 0.1 + k * 0.42, 0.16, 0.2, 0.44, C.log2]); B.push([-0.9, 0.25, 2.5, 1.8, 0.09, 0.09, C.log2]); } else { for (const [y, l] of [[4.24, 0.95], [3.72, 0.75]]) { B.push([-l, y, -0.05, l * 2, 0.1, 0.1, C.log2]); for (const e of [-1, 1]) for (const f of [0.92, 0.45]) B.push([e * l * f - 0.05, y + 0.1, -0.05, 0.1, 0.15, 0.1, '#cfe6e2']); } B.push([0.1, 2.8, -0.16, 0.3, 0.5, 0.32, C.iron2], [0.14, 3.3, -0.05, 0.08, 0.12, 0.1, '#cfe6e2']); } break;

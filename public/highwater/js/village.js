@@ -15,7 +15,7 @@ import { BEASTS, healScars, lieFallow, mendSoil, muck, reaped, sicken, slideRisk
 import { banked, coded, costOf, curfew, decree, effort, feast, has, holiday, leave, mending, militia, mood as temper, mouthful, spread } from './laws.js';
 import { COAL, darkSoon, gate, gateSpot, hoses, lateShift, litAt, rowers, setGate } from './engines.js';
 import { EASE, FAIR, FIRST_COINS, fair, inherit, standAt } from './market.js';
-import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, shutters, unlearned, PARTS } from './defs.js';
+import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, shutters, unlearned, PARTS, retire } from './defs.js';
 import { joins, rowOf, tieRows } from './rows.js';
 import { layer, order, ready, short } from './level.js';
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
@@ -338,7 +338,7 @@ export class Game {
   get matted() { return this.buildings.filter(b => b.kind === 'field' && b.mats); }
   unmatAll() { const L = this.matted; for (const b of L) this.upgrade(b, 'unmat'); return L.length; }
   /** Every roof that can still be roped, and what doing them all costs. */
-  unroped() { return this.known.brace ? this.buildings.filter(b => b.prog >= 1 && !b.brace && b.kind !== 'hearth' && b.kind !== 'bridge' && b.kind !== 'market' && !['dome', 'pylon', 'turbine', 'solar', 'cell', 'radio', 'radar', 'watertower', 'coldstore', 'engine', 'dynamo', 'balloon', 'boathouse', 'harbour', 'lighthouse', 'station', 'telegraph'].includes(b.kind) && ![...LOW, ...WALLS, ...DEEP].includes(b.kind) && !['rod', 'glass', 'hive', 'windpump', 'ballista', 'tower'].includes(b.kind)) : []; }
+  unroped() { return this.known.brace ? this.buildings.filter(b => b.prog >= 1 && !b.brace && b.kind !== 'hearth' && b.kind !== 'bridge' && b.kind !== 'market' && !['dome', 'pylon', 'hydro', 'plant', 'cell', 'radio', 'radar', 'watertower', 'coldstore', 'engine', 'dynamo', 'balloon', 'boathouse', 'harbour', 'lighthouse', 'station', 'telegraph'].includes(b.kind) && ![...LOW, ...WALLS, ...DEEP].includes(b.kind) && !['rod', 'glass', 'hive', 'windpump', 'ballista', 'tower'].includes(b.kind)) : []; }
   ropeAll() { let n = 0; for (const b of this.unroped()) if (this.upgrade(b, 'brace')) n++; return n; }
   /** What needs a decision, worst first. Each says where to look. */
   needs() {
@@ -711,7 +711,7 @@ export class Game {
     const off = holiday(this, p); if (off) return off;
     if (this.noon && !this.starving && !p.goal?.b?.first) { // the worst of the day is spent under a tree, or under a roof
       const s = restSpot(this, p); if (s && p.job !== 0 || s && p.id % 2) return { key: 'rest' + s[1] + ',' + s[2], x: s[1] + 0.5, z: s[2] + 0.5, act: 'rest', near: 0.9 };
-      const b = (p.home && this.byId(p.home)) || this.hearth, c = this.center(b); if (!p.job || !['mine', 'colliery', 'engine', 'tavern', 'mint', 'weaver', 'healer', 'market', 'armoury', 'mill', 'watermill', 'school'].includes(this.bmap.get(p.job)?.kind)) return { key: 'home' + b.id, x: c.x, z: c.z, target: b.id, act: 'home' };
+      const b = (p.home && this.byId(p.home)) || this.hearth, c = this.center(b); if (!p.job || !['mine', 'colliery', 'engine', 'plant', 'tavern', 'mint', 'weaver', 'healer', 'market', 'armoury', 'mill', 'watermill', 'school'].includes(this.bmap.get(p.job)?.kind)) return { key: 'home' + b.id, x: c.x, z: c.z, target: b.id, act: 'home' };
     }
     const hungry = this.res.food < this.pop * 3, wants = !p.job && !this.starving && wanting(this);
     if (wants && (wants.fire || (!hungry && p.id % 2))) { const e = errand(this, p); if (e) return e; } // half of the free hands see to the saved trees first, all of them in a fire
@@ -1440,7 +1440,7 @@ export class Game {
       { text: 'Open a railway', hint: 'Build a station, then lay a line to a neighbour or another of your towns.', done: () => (g.stats.rails || 0) > 0 },
       { text: 'Keep three festivals', hint: 'They come by themselves when there is food and fair weather. See Tribe.', done: () => (g.stats.fests || 0) >= 3 },
       { text: 'Light the village after dark', hint: 'A power house on a turning shaft. Ice storms will bring its lines down.', done: () => (g.lit || 0) > 0.3 },
-      { text: 'Run the lamps on wind or sun', hint: 'Learn wind turbines or sun panels, and stand one near your homes. Batteries carry it through calm nights.', done: () => (g.grids || []).some(q => q.lamps > 2 && q.lamp > 0.9 && g.buildings.some(b => q.ids.includes(b.id) && (b.kind === 'turbine' || b.kind === 'solar' || b.kind === 'cell') && (b.make > 0.2 || b.charge > 0.1))) },
+      { text: 'Run the lamps on the river', hint: 'Learn river turbines, and set one at the bank near your homes. Batteries carry it through low water.', done: () => (g.grids || []).some(q => q.lamps > 2 && q.lamp > 0.9 && g.buildings.some(b => q.ids.includes(b.id) && b.kind === 'hydro' && b.make > 0.2)) },
       { text: 'Watch a storm on radar', hint: 'Radio first, then storm radar. Its screen is in the sky panel.', done: () => (g.stats.scoped || 0) > 0 },
       { text: 'Stand on the great ice', hint: 'Keep going north, or south, until nothing melts.', done: () => (g.stats.ices || 0) > 0 },
     ];
@@ -1574,7 +1574,7 @@ export class Game {
   }
 
   static load(d) {
-    const g = Object.create(Game.prototype);
+    retire(d); const g = Object.create(Game.prototype);
     g.seed = d.seed; g.listeners = []; g.rng = new Rng(1); g.rng.s = d.rs;
     g.setup();
     const T = g.terrain, W = g.water, n = N * N;

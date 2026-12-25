@@ -84,9 +84,9 @@ export const BUILD = {
   dryer:    { name: 'Drying racks', w: 3, d: 2, cost: { wood: 14 }, work: 0.5, resist: 74, hail: 5, lore: 'dry', desc: 'Fish, meat and fruit hung in dry, moving air, in summer heat or hard frost. 90 food put by here hardly spoils. Rain undoes the day\'s work, unless you ring the bell in time.' },
   watertower:{ name: 'Water tower', w: 2, d: 2, cost: { wood: 20, brick: 16, iron: 6 }, work: 2, resist: 112, hail: 10, rot: 0.4, era: 2, lore: 'pipes', desc: 'A tank on tall legs, pumped full by a shaft or by electricity. Clean water at every door, so far less fever, and hydrants for fires within 26 paces. The pipes freeze in hard frost.' },
   pylon:    { name: 'Power pole', w: 1, d: 1, cost: { wood: 12, iron: 3 }, work: 0.5, resist: 150, hail: 99, fire: 0.5, era: 3, lore: 'grid', desc: 'Carries electricity 24 paces round it, and joins the next pole up to 36 paces off. Ice and gales bring the lines down.' },
-  turbine:  { name: 'Wind turbine', w: 2, d: 2, cost: { iron: 24, wood: 12, cloth: 4 }, work: 2.6, resist: 150, hail: 20, fire: 0.3, era: 3, lore: 'vane', desc: 'Free electricity from any wind over 10 km/h, best at 45. It brakes itself in a storm and ices up in freezing rain. Trees nearby steal its wind.' },
-  solar:    { name: 'Sun panels', w: 3, d: 2, cost: { iron: 16, brick: 12, stone: 6 }, work: 2.2, resist: 120, hail: 2.6, rot: 0.5, fire: 0.2, era: 3, lore: 'solar', desc: 'Electricity whenever the sun is on them. Cloud, dust and lying snow cut them down, and big hail breaks them.' },
-  cell:     { name: 'Battery house', w: 2, d: 2, cost: { iron: 18, brick: 14, clay: 10 }, work: 2, resist: 140, hail: 12, rot: 1.2, fire: 1.2, era: 3, lore: 'cell', desc: 'Stores what the wind and sun make to spare, for calm nights. Floodwater drains it.' },
+  hydro:    { name: 'River turbine', w: 3, d: 3, cost: { brick: 20, iron: 18, stone: 14 }, work: 2.6, resist: 132, hail: 11, rot: 0.6, fire: 0.3, near: 'water', reach: 2, era: 3, lore: 'hydro', desc: 'An iron wheel in the stream makes electricity day and night, with no fuel and no crew. Weak in a drought, still in hard frost, and stopped by a big flood.' },
+  plant:    { name: 'Power station', w: 5, d: 4, cost: { brick: 64, iron: 40, stone: 24 }, work: 5, slots: 2, resist: 142, hail: 12, rot: 0.5, fire: 0.3, near: 'water', reach: 5, era: 4, lore: 'plant', desc: 'Enough electricity for a whole town. It burns coal, or wood if it must, only as fast as the lines ask. It is cooled by the river, so low water holds it back. Its smoke drifts downwind.' },
+  cell:     { name: 'Battery house', w: 2, d: 2, cost: { iron: 18, brick: 14, clay: 10 }, work: 2, resist: 140, hail: 12, rot: 1.2, fire: 1.2, era: 3, lore: 'cell', desc: 'Stores what is made to spare by day, for the dark hours and for low water. Floodwater drains it.' },
   coldstore:{ name: 'Cold store', w: 3, d: 3, cost: { brick: 34, iron: 14, wood: 12 }, work: 2.4, cap: 160, resist: 134, hail: 12, rot: 0.4, fire: 0.3, era: 3, lore: 'cool', desc: 'Holds 160 more, and food hardly spoils while it has electricity. In a long power cut it warms up.' },
   radio:    { name: 'Radio mast', w: 2, d: 2, cost: { iron: 18, wood: 16, brick: 8 }, work: 2.2, slots: 1, resist: 146, hail: 12, era: 3, lore: 'radio', desc: 'Calls the fishing boats home before a storm breaks, warns caravans in time, and sounds a siren so people run for shelter. Music in the evenings lifts spirits.' },
   radar:    { name: 'Storm radar', w: 3, d: 3, cost: { iron: 34, brick: 24, wood: 10 }, work: 3.4, resist: 138, hail: 12, era: 4, lore: 'radar', desc: 'Shows every storm around the valley as it moves, on a screen in the sky panel. Even squalls and twisters are seen half a day off. It needs steady electricity.' },
@@ -97,7 +97,7 @@ export const GROUPS = {
   Homes: ['tent', 'hut', 'turf', 'cob', 'pile', 'raft', 'round', 'longhouse', 'brickhouse', 'dome', 'town', 'court'],
   Food: ['field', 'orchard', 'fold', 'fisher', 'harbour', 'hive', 'store', 'granary', 'mill', 'watermill', 'glass', 'dryer', 'coldstore', 'warehouse'],
   Work: ['lumber', 'sawmill', 'quarry', 'weaver', 'claypit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'thresher', 'engine', 'dam'],
-  Power: ['dynamo', 'pylon', 'turbine', 'solar', 'cell'],
+  Power: ['dynamo', 'pylon', 'hydro', 'plant', 'cell'],
   Weather: ['sky', 'balloon', 'telegraph', 'radio', 'radar', 'sluice', 'seawall', 'lighthouse', 'firehall', 'boathouse', 'well', 'cistern', 'watertower', 'cellar', 'windpump', 'icehouse', 'rod'],
   Folk: ['market', 'mint', 'healer', 'bath', 'tavern', 'hall', 'school', 'memorial', 'bridge', 'station'],
   Guard: ['guard', 'tower', 'wall', 'rampart', 'ballista', 'armoury'],
@@ -113,10 +113,10 @@ export const RECIPE = {
 /** Built in runs. They stop raiders, not your own people. */
 export const WALLS = ['wall', 'rampart'];
 /** Buildings a river wheel turns. */
-export const WHEELS = ['sawmill', 'watermill'];
+export const WHEELS = ['sawmill', 'watermill', 'hydro'];
 export const LOW = ['sluice', 'field', 'orchard', 'fold', 'well', 'cistern', 'cellar', 'claypit', 'icehouse', 'dam', 'seawall', 'memorial'];
 /** Whether a building has shutters to bar. */
-export const shutters = k => !LOW.includes(k) && !WALLS.includes(k) && !['tent', 'bridge', 'hearth', 'market', 'hive', 'rod', 'dryer', 'pylon', 'turbine', 'solar', 'radio', 'watertower', 'windpump', 'ballista', 'tower'].includes(k);
+export const shutters = k => !LOW.includes(k) && !WALLS.includes(k) && !['tent', 'bridge', 'hearth', 'market', 'hive', 'rod', 'dryer', 'pylon', 'plant', 'radio', 'watertower', 'windpump', 'ballista', 'tower'].includes(k);
 
 // Homes and workshops can be built upward for ever; each floor adds as much again.
 export const TALL = ['hut', 'cob', 'pile', 'warehouse', 'school', 'round', 'longhouse', 'brickhouse', 'town', 'court', 'store', 'granary', 'weaver', 'fisher', 'lumber', 'quarry', 'claypit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'guard', 'tower', 'armoury', 'mint'];
@@ -168,9 +168,9 @@ export const LORE = {
   rail:    { name: 'Railways', cost: 17, after: 'steam', desc: 'Lets you build a station and lay rails to neighbours and to your own towns.' },
   spark:   { name: 'Electric light', cost: 18, after: 'steam', desc: 'Lets you build a power house to light the village after dark.' },
   grid:    { name: 'Power lines', cost: 9, after: 'spark', desc: 'Lets you build poles that carry electricity across the whole village.' },
-  vane:    { name: 'Wind turbines', cost: 12, after: 'spark', desc: 'Lets you build turbines that make electricity from the wind, with no coal.' },
-  solar:   { name: 'Sun panels', cost: 14, after: 'spark', desc: 'Lets you build panels that make electricity from sunshine.' },
-  cell:    { name: 'Batteries', cost: 11, after: 'spark', desc: 'Lets you build battery houses, to keep power for calm, dark hours.' },
+  hydro:   { name: 'River turbines', cost: 11, after: 'spark', desc: 'Lets you build a wheel in the river that makes electricity, with no coal and no shaft.' },
+  plant:   { name: 'Power stations', cost: 15, after: 'spark', desc: 'Lets you build a great coal-fired station by the river, to light a whole town.' },
+  cell:    { name: 'Batteries', cost: 11, after: 'spark', desc: 'Lets you build battery houses, to keep power for dark hours and low water.' },
   cool:    { name: 'Cooling', cost: 12, after: 'spark', desc: 'Lets you build a cold store, and puts a fan in every home with electricity: heat waves harm half as many there.' },
   radio:   { name: 'Radio', cost: 13, after: 'spark', desc: 'Lets you build a radio mast, to call boats and caravans in from a storm.' },
   radar:   { name: 'Storm radar', cost: 18, after: 'radio', desc: 'Lets you build a radar that shows storms as they come, and leaves them nowhere to hide.' },
@@ -191,4 +191,10 @@ export const RATE = { food: 1, wood: 1.15, stone: 2.1, cloth: 3.4, clay: 1, ore:
 
 export const NAMES = 'Ama Bero Cael Dua Esk Fenn Goa Hild Issa Joru Kest Lio Mara Neth Orin Pell Quill Runa Sorrel Tam Una Vey Wren Yara Zeb Ash Brim Cory Dell Elm Finch Gale Haze Iva Juni Kit Lark Moss Nell Oda Pike Rue Sage Tarn Ulla Vale Wick Yew Zora Bram Coll Dara Ede Flint Gorse Heath'.split(' ');
 /** What the top and the middle of an odd building are called. */
-export const PARTS = { turbine: ['Blades', 'Tower'], solar: ['Glass', 'Frames'], pylon: ['Lines', 'Pole'], watertower: ['Tank', 'Legs'], radar: ['Dish', 'Walls'], radio: ['Mast', 'Walls'], dryer: ['Cover', 'Racks'] };
+export const PARTS = { pylon: ['Lines', 'Pole'], watertower: ['Tank', 'Legs'], radar: ['Dish', 'Walls'], radio: ['Mast', 'Walls'], dryer: ['Cover', 'Racks'] };
+/** Buildings and lore that are no more, and what a village that had them is given instead. */
+const GONE = { turbine: { iron: 24, wood: 12, cloth: 4 }, solar: { iron: 16, brick: 12, stone: 6 } }, HEIR = { vane: 'hydro', solar: 'plant' };
+export function retire(d) {
+  if (!d?.buildings) return d; for (const k in HEIR) if (d.known?.[k]) { d.known[HEIR[k]] = d.known[k]; delete d.known[k]; } if (!d.buildings.some(b => GONE[b.kind])) return d;
+  for (const b of d.buildings) for (const r in GONE[b.kind] || {}) d.res[r] = (d.res[r] || 0) + GONE[b.kind][r]; d.buildings = d.buildings.filter(b => !GONE[b.kind]); return d;
+}

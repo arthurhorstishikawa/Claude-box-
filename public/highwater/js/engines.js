@@ -7,14 +7,13 @@ import { dam } from './dams.js';
 import { coast, seawall } from './coast.js';
 import { carve } from './tales.js';
 import { remember } from './people.js';
-import { PIPES, REACH, works } from './grid.js';
+import { PIPES, REACH, stoke, works } from './grid.js';
+export { COAL, stoke } from './grid.js';
 
 export const LIGHT = 24, HOSE = 22, ROW = 80, LATE = [0.985, 0.12];
 /** Coal an engine burns in a day, idling and at full load. A load of coal goes as far as three of wood. */
-export const FUEL = [0.4, 2.2], COAL = 3;
+export const FUEL = [0.4, 2.2];
 export const burns = load => FUEL[0] + (FUEL[1] - FUEL[0]) * clamp(load);
-/** Take fuel out of store, coal before wood. True if there was enough. */
-export function stoke(res, coal) { if (res.coal >= coal) { res.coal -= coal; return true; } if (res.wood > 20 + coal * COAL) { res.wood -= coal * COAL; return true; } return false; }
 const up = b => b.prog >= 1, near = (b, x, z, r) => Math.hypot(b.x + b.w / 2 - x, b.z + b.d / 2 - z) < r;
 
 /** A step for one of these buildings. True if it was one. */
