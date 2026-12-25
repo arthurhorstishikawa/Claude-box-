@@ -30,7 +30,7 @@ describe('Highwater roads', () => {
 
   it('shorten the carry to the store, and never cost a village without them', () => {
     const g = game(), b = put(g, 'weaver', 16); expect(g.haul(b)).toBe(1); street(g, b, 1); g.real += 1; const path = g.haul(b); street(g, b, 2); b.haul = null; g.real += 1; const road = g.haul(b);
-    expect(path).toBeGreaterThan(1.03); expect(road).toBeGreaterThan(path); expect(road).toBeLessThan(1.6); b.want = 2; g.assignJobs(); expect(g.commute(b).paces).toBeGreaterThan(5);
+    expect(path).toBeGreaterThan(1.03); expect(road).toBeGreaterThan(path); expect(road).toBeLessThan(1.6); b.want = 2; g.res.cloth = 10; g.assignJobs(); expect(g.commute(b).paces).toBeGreaterThan(5);
   });
 
   it('wash out under fast deep water, paths long before paving', () => {
@@ -42,7 +42,7 @@ describe('Highwater roads', () => {
     const g = game(), i = 60 * N + 60; g.terrain.kind[i] = KIND.GRASS; g.water.levee[i] = 0; g.terrain.bed[i] = g.terrain.base[i]; g.occ[i] = 0; g.road[i] = 0; g.tread[i] = 4; g.wearRoads(0.05); expect(g.road[i]).toBe(0);
     g.tread[i] = 14; g.wearRoads(0.05); expect(g.road[i]).toBe(3); expect(g.pace(i)).toBeGreaterThan(0.95); expect(g.pace(i)).toBeLessThan(1.3); expect(Game.load(JSON.parse(JSON.stringify(g.save()))).road[i]).toBe(3);
     for (let k = 0; k < 200; k++) g.wearRoads(0.05); expect(g.road[i]).toBe(0);
-    const v = game(), b = put(v, 'weaver', 16); b.want = 2; v.assignJobs(); for (let k = 0; k < 65 * DAY; k++) { v.res.food = 100; v.update(0.1); } expect(v.roads).toBeGreaterThan(5); expect(v.roads).toBeLessThan(400); expect(v.laid).toBe(0);
+    const v = game(), b = put(v, 'weaver', 16); b.want = 2; v.res.cloth = 10; v.assignJobs(); for (let k = 0; k < 65 * DAY; k++) { v.res.food = 100; v.res.cloth = 10; v.update(0.1); } expect(v.roads).toBeGreaterThan(5); expect(v.roads).toBeLessThan(400); expect(v.laid).toBe(0);
   });
 
   it('and trees both keep out of the river and off its edge', () => {

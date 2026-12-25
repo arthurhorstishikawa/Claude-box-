@@ -12,6 +12,7 @@ import { DAY, Game } from './village.js';
 import { mendAway } from './forest.js';
 import { toil } from './heat.js';
 import { drive, threshed } from './power.js';
+import { allot, cutEarly, ration, standing } from './work.js';
 import { bathed, beeing, bees, breadOf, cheer, freeze, lessons, orchard, orchardLook, spoil, wheelRun } from './crafts.js';
 import { BEASTS, TIRED, lieFallow, mendSoil, muck, reaped, sicken, tend } from './land.js';
 import { appetite, frail, grown, learn, lives, mourn, pack, remember, settle, worth } from './people.js';
@@ -238,7 +239,7 @@ export class Realm {
     d.raidT ??= T.t + r.range(5, 9); if (now.temp < -4 || W.dryness > 0.8) d.raidT -= dt * 0.7; if (T.t > d.raidT && pop >= 22 && gust < 55 && q < 34 && now.rain < 0.5) this.raided(T, d, now, Math.max(3, Math.round(bandSize(pop, d.era) * r.range(0.5, 0.85))));
     for (const p of d.people) if (p.job && isPost(d.buildings.find(b => b.id === p.job)?.kind)) p.drill = Math.min(1, (p.drill || 0) + 0.1 * dt);
     // stomachs and hearths
-    R.food -= (mouths - Math.min(mouths, bread) / 3) * 0.78 * dt; const kept = clamp(keep / Math.max(1, R.food)); R.food -= Math.max(0, R.food) * (1 - 0.7 * kept) * dt * (d.known.smoke ? 0.006 : 0.018) * spoil(now.temp, d.buildings);
+    R.food -= (mouths - Math.min(mouths, bread) / 3) * 0.78 * dt * ration(R.food / Math.max(0.1, mouths * 0.78)); const kept = clamp(keep / Math.max(1, R.food)); R.food -= Math.max(0, R.food) * (1 - 0.7 * kept) * dt * (d.known.smoke ? 0.006 : 0.018) * spoil(now.temp, d.buildings);
     const burn = pop * Math.max(0, 7 - now.temp) * 0.017 * dt * (1 - (beds ? warm / Math.max(beds, pop) : 0)), cold = burn > 0 && R.wood < burn; R.wood = Math.max(0, R.wood - burn);
     const starving = R.food <= 0; if (starving) R.food = 0;
     d.spirit = clamp(d.spirit + (0.62 + (R.food > pop * 4 ? 0.12 : R.food < pop ? -0.3 : 0) - Math.max(0, pop - beds) / Math.max(1, pop) * 0.4 - (cold ? 0.2 : 0) + cheer(d.buildings, now.temp) - d.spirit) * dt * 0.5);
@@ -250,6 +251,7 @@ export class Realm {
       if (S.fresh.length && !d.fever) { d.fever = true; this.tell(T, 'fever has come after the flood', 'bad'); } else if (!S.sick && d.fever) d.fever = false; const gone = d.people.find(p => p.sick > 0 && p.hp <= 0.03); if (gone && d.people.length > 4) { d.people.splice(d.people.indexOf(gone), 1); mourn(d.people, gone, T.t, 'to fever'); this.tell(T, `${gone.name} died of fever`, 'bad'); }
     }
     const taught = d.buildings.some(b => b.kind === 'school' && b.prog >= 1 && at.get(b.id)); for (const p of d.people) { if (p.hp < 1 && !(p.sick > 0)) p.hp = Math.min(1, p.hp + (heal ? 0.8 : 0.35) * dt); if (p.job) learn(p, kind.get(p.job), dt * 0.2 * (taught ? 1.25 : 1)); }
+    if (!(T.t < d.jobsT)) { d.jobsT = T.t + 0.25; this.jobs(d); }
     this.families(T, d, dt, r, beds - pop);
     if (T.t > (d.arriveT || 0)) { d.arriveT = T.t + r.range(0.8, 1.6); const room = beds - pop, se = T.W.season(T.t); if (room > 0 && d.spirit > 0.48 && R.food > pop * (se === 3 ? 5 : se === 2 ? 4 : 2.5) && gust < 60) { const n = Math.min(room, r.int(1, 2) + Math.floor(pop * 0.04)); for (let i = 0; i < n; i++) this.join(d, null, T); } this.jobs(d); }
   }
@@ -312,7 +314,7 @@ export class Realm {
     const hail = W.hailAt(b.x + 2, b.z + 2, now, C); if (hail > 0.6) b.health -= (hail - 0.4) * (b.mats ? 0.35 : 2.6) * dt * 1.5; if (now.dust > 0.2) b.health -= now.dust * (b.mats ? 0.15 : 0.55) * dt;
     if (b.health < 1 && now.temp > 5) b.health += 0.1 * dt * (0.5 + n / 2) * DUTY; b.health = clamp(b.health);
     if (b.health <= 0.05 && b.grow > 0.05) { b.grow = 0; b.health = 1; }
-    if (b.grow >= 1 && n) { b.reap = (b.reap || 0) + dt * n * 3.4 * DUTY; if (b.reap >= 1) { gain('food', Math.round(58 * (1 + 0.25 * threshed(d.buildings)) * (1 + 0.08 * (d.known.craft || 0)) * b.health * clamp(b.fert, 0.5, 1.4))); b.reap = b.grow = 0; b.health = 1; reaped(b); if (b.fert < TIRED - 0.03 && d.res.food > d.people.length * 5 && d.buildings.filter(o => o.kind === 'field').length > 1) { lieFallow(b); for (const p of d.people) if (p.job === b.id) p.job = 0; this.jobs(d); } } }
+    const early = b.grow < 1 && cutEarly(b, W.season(d.t), d.mild ?? now.temp); if ((b.grow >= 1 || early) && n) { b.reap = (b.reap || 0) + dt * n * 3.4 * DUTY; if (b.reap >= 1) { gain('food', Math.round(58 * (1 + 0.25 * threshed(d.buildings)) * (1 + 0.08 * (d.known.craft || 0)) * b.health * clamp(b.fert, 0.5, 1.4) * (early ? b.grow * 0.8 : 1))); b.reap = b.grow = 0; b.health = 1; reaped(b); if (b.fert < TIRED - 0.03 && d.res.food > d.people.length * 5 && d.buildings.filter(o => o.kind === 'field').length > 1) { lieFallow(b); for (const p of d.people) if (p.job === b.id) p.job = 0; this.jobs(d); } } }
   }
   /** Fill empty places, always leaving a few hands free. */
   /** A steward's fold, on the same rules as yours. */
@@ -321,9 +323,9 @@ export class Realm {
     gain('food', R.food + R.meat); if (R.wool) gain('cloth', R.wool); muck(b, d.buildings.filter(o => o.kind === 'field'), R.dung, dt); if (R.lost > 1) this.tell(T, `${R.lost} ${BEASTS[b.beast].many} ${R.why || 'lost'}`, 'bad');
   }
   jobs(d) {
-    const at = new Map(); let free = []; for (const p of d.people) { if (p.job && d.buildings.some(b => b.id === p.job)) at.set(p.job, (at.get(p.job) || 0) + 1); else { p.job = 0; if (!p.trip && !p.rest && grown(p, d.t)) free.push(p); } }
-    const keep = Math.max(1, Math.floor(d.people.length * 0.15)), first = ['field', 'fold', 'fisher', 'glass', 'orchard', 'lumber'], rank = b => (first.indexOf(b.kind) + 9) % 9;
-    for (const b of [...d.buildings].sort((a, c) => rank(a) - rank(c))) if (b.prog >= 1 && BUILD[b.kind].slots) for (let n = at.get(b.id) || 0; n < b.want && free.length > keep; n++) free.pop().job = b.id;
+    const W = this.towns.find(T => T.snap === d)?.W, now = W?.now?.temp ?? 12; d.mild = lerp(d.mild ?? now, now, 0.3);
+    const S = standing({ days: d.res.food / Math.max(0.1, appetite(d.people, d.t) * 0.78), season: W ? W.season(d.t) : 0, mild: d.mild, res: d.res, cap: 90 + this.sum(d, 'cap'), pop: d.people.length, hurt: d.people.filter(p => p.hp < 0.7 || p.sick > 0).length, raid: false, building: d.buildings.some(b => b.prog < 1 || b.hp < 0.9) });
+    allot(d.people, d.buildings, S, d.t, { drop: p => { p.job = 0; p.set = false; }, take: (p, b) => { p.job = b.id; } });
   }
   lose(T, d, r, how) {
     const p = d.people.splice(r.int(0, d.people.length - 1), 1)[0]; if (p) mourn(d.people, p, T.t, how ? 'who left' : 'to a storm'); if (how && p) this.tell(T, `${p.name} has ${how}`, 'bad');
