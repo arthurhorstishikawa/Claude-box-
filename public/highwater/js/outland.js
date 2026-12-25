@@ -16,6 +16,8 @@ function join(list) {
   out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.BufferAttribute(Q, 3)); out.setAttribute('color', new THREE.BufferAttribute(C, 3)); out.setAttribute('glow', new THREE.BufferAttribute(G, 1)); out.setIndex(new THREE.BufferAttribute(ix, 1)); return out;
 }
 
+const REACH = 16, HALF = 5.4; // squares of the valley's edge carried on each side of the river, and half the river's width further off
+
 export class Outland {
   constructor(world, realm) {
     this.w = world; this.realm = realm; this.globe = realm.globe; this.root = new THREE.Group(); world.root.add(this.root); this.parts = new Map(); this.towns = new Map(); this.job = null; this.stage = 0;
@@ -59,7 +61,7 @@ export class Outland {
     for (const [k, p] of this.parts) if (!keep.has(k)) { this.drop(p); this.parts.delete(k); } if (this.job && !keep.has(this.job.q.k)) this.job = null; todo.sort((a, b) => a.d - b.d); this.todo = todo;
   }
   /** Lands have been charted, or settled: whatever stands near them has to be looked at again. */
-  refresh() { for (const p of this.parts.values()) p.stale = true; this.settle(); this.plan(); }
+  refresh() { this.reach = null; for (const p of this.parts.values()) p.stale = true; this.settle(); this.plan(); }
   drop(p) { for (const m of p.all) { this.root.remove(m); if (m.isInstancedMesh) m.dispose(); else m.geometry.dispose(); } }
   update() {
     const r = this.w.rig; if (Math.hypot(r.x - this.px, r.z - this.pz) > 14) { this.plan(); this.due = 1; } if (this.due === 2) this.life(); else if (this.due && !this.job) this.settle();
@@ -68,6 +70,38 @@ export class Outland {
     this.graze(); if (this.w.frame % 90 === 0) { const n = this.w.g.folk.filter(f => f.met).length; if (this.met !== undefined && n !== this.met) this.refresh(); this.met = n; }
     const st = clamp((this.w.g.weather.discharge - 5) / 75), y = -1.15 + 1.5 * Math.pow(st, 0.55), silt = this.w.g.water.inSilt(), dull = Math.abs(silt - this.stage) > 0.02; if (dull) this.stage = silt;
     for (const p of this.parts.values()) if (p.river) { p.river.position.y = y; if (dull || p.river.userData.new) { p.river.userData.new = false; const a = p.river.geometry.attributes.aW; for (let i = 0; i < a.count; i++) a.array[i * 4 + 1] = silt; a.needsUpdate = true; } }
+    if (this.w.frame % 2 === 0) this.flow(y, silt);
+  }
+
+  /**
+   * The river just outside the valley starts as a copy of the valley's own edge: each square of water there is
+   * carried on outwards with the very height, depth, mud and speed it is drawn with, so the two always meet.
+   * Over one chunk it turns into the plain ribbon that runs on through the land.
+   */
+  flow(y, silt) {
+    const G = this.globe, [ox, oz] = this.off, home = this.realm.home.cell[0], w = this.w, C = w.wcor; if (!C) return;
+    this.reach ||= [-1, 1].map(side => { const rows = [], o = {}; for (let d = 0; d <= W; d += 4) { const z = side < 0 ? -d : N + d, x = G.riverX(home, z + oz); G.at(x, z + oz + side * 0.01, o); if (!this.knows(o.cx, o.cz) || o.flow <= 0.42 || o.plain <= SEA + 0.6) break; rows.push([x - ox, o.plain, z, 1 - smooth(0, W * 0.8, d)]); } return { side, rows }; });
+    if (!this.sheet) {
+      const cap = 2 * REACH * 2 * 2 * (W / 4 + 1), g = new THREE.BufferGeometry(); for (const [k, n] of [['position', 3], ['normal', 3], ['aW', 4], ['aFoam', 1]]) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(cap * n), n).setUsage(THREE.DynamicDrawUsage));
+      for (let i = 0; i < cap; i++) g.attributes.normal.array[i * 3 + 1] = 1; g.setIndex(new THREE.BufferAttribute(new Uint16Array(cap * 3), 1)); this.sheet = new THREE.Mesh(g, w.matWater); this.sheet.frustumCulled = false; this.sheet.renderOrder = 1; this.root.add(this.sheet);
+    }
+    const g = this.sheet.geometry, P = g.attributes.position.array, A = g.attributes.aW.array, F = g.attributes.aFoam.array, I = g.index.array; let n = 0, q = 0;
+    for (const { side, rows } of this.reach) {
+      if (rows.length < 2) continue; const row = side < 0 ? 0 : N - 1, mid = rows[0][0], F0 = rows[0][1], wet = x => x >= 0 && x < N && w.surf[row * N + x] > -50, c = Math.floor(mid);
+      let a = c, b = c; if (!wet(c)) continue; while (a > c - REACH + 1 && wet(a - 1)) a--; while (b < c + REACH - 1 && wet(b + 1)) b++;
+      const wide = [Math.max(1, HALF / Math.max(0.5, mid - a)), Math.max(1, HALF / Math.max(0.5, b + 1 - mid))];
+      for (let x = a; x <= b; x++) for (let j = 0; j < rows.length; j++) {
+        const [rx, Fj, z, k] = rows[j];
+        for (let e = 0; e < 2; e++) {
+          const o = ((row * N + x) * 4 + (side < 0 ? (e ? 2 : 3) : e)) * 6, off = x + e - mid, far = off * lerp(wide[off < 0 ? 0 : 1], 1, k), out = Math.abs(far), p = n + e;
+          P[p * 3] = rx + far; P[p * 3 + 1] = lerp(Fj + y - Math.max(0, out - HALF) * 0.08, C[o] + Fj - F0, k); P[p * 3 + 2] = z;
+          A[p * 4] = lerp(lerp(0.9, 0.3, Math.min(1, out / HALF)), C[o + 1], k); A[p * 4 + 1] = lerp(silt, C[o + 2], k); A[p * 4 + 2] = C[o + 3] * k; A[p * 4 + 3] = lerp(1.7, C[o + 4], k); F[p] = C[o + 5] * k;
+        }
+        if (j) { const u = n - 2; if (side < 0) { I[q++] = u; I[q++] = u + 1; I[q++] = n + 1; I[q++] = u; I[q++] = n + 1; I[q++] = n; } else { I[q++] = n; I[q++] = n + 1; I[q++] = u + 1; I[q++] = n; I[q++] = u + 1; I[q++] = u; } }
+        n += 2;
+      }
+    }
+    for (const [a, m] of [[g.attributes.position, n], [g.attributes.aW, n], [g.attributes.aFoam, n], [g.index, q]]) { a.clearUpdateRanges(); a.addUpdateRange(0, m * a.itemSize); a.needsUpdate = true; } g.setDrawRange(0, q);
   }
 
   // ---------------------------------------------------------------- one square of ground
@@ -105,7 +139,7 @@ export class Outland {
       const at = (x, z) => H[clamp(Math.floor(z / S), 0, n + 1) * m + clamp(Math.floor(x / S), 0, n + 1)]; for (let j = 0; j <= 16; j++) for (let i = 0; i <= 16; i++) sea[j * 17 + i] = SEA - (at(i * 4 + S * 0.5, j * 4 + S * 0.5) + at(i * 4 + S * 1.5, j * 4 + S * 1.5)) / 2; const P = [], A = [], I = [], cold = G.at(X0 + 32, Z0 + 32, o).lat;
       const ice = Math.abs(cold) > 66; for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) { const q = [sea[(j + 1) * 17 + i], sea[(j + 1) * 17 + i + 1], sea[j * 17 + i + 1], sea[j * 17 + i]]; if (Math.max(...q) <= 0) continue; const b = P.length / 3; P.push(i * 4, SEA, j * 4 + 4, i * 4 + 4, SEA, j * 4 + 4, i * 4 + 4, SEA, j * 4, i * 4, SEA, j * 4); for (const v of q) A.push(Math.max(0, v), ice ? 0 : 0.01, 0.34, 0.22); I.push(b, b + 1, b + 2, b, b + 2, b + 3); } if (I.length) out.sea = [P, A, I];
     }
-    if (L.kind !== 'ice') { // the river, as a ribbon down the middle of its bed
+    if (L.kind !== 'ice' && !(lx === this.realm.home.cell[0] && (Z0 - this.off[1] === -W || Z0 - this.off[1] === N))) { // the river (next to the valley, flow() draws it), as a ribbon down the middle of its bed
       const P = [], A = [], I = []; let last = false; for (let z = 0; z <= W; z += 4) { let c = lx, x = G.riverX(lx, Z0 + z); G.at(x, Z0 + z, o); const F = o.plain, ok = x >= X0 - 6 && x < X0 + W + 6 && o.flow > 0.42 && this.knows(o.cx, o.cz) && F > SEA + 0.6; if (ok) { const b = P.length / 3, w = 5.4; for (const s of [-1, 0, 1]) { P.push(x - X0 + s * w, F, z); A.push(s ? 0.3 : 0.9, 0, 0, 1.7); } if (last) I.push(b - 3, b, b - 2, b - 2, b, b + 1, b - 2, b + 1, b - 1, b - 1, b + 1, b + 2); } last = ok && (x < X0 + W) && x >= X0; } if (I.length) out.river = [P, A, I];
     }
     return out;
