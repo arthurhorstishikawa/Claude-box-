@@ -1,4 +1,5 @@
 // Great heat, and what people do about it: slower work, a rest in the shade at midday, and water within reach.
+import { feelsLike } from './airs.js';
 import { clamp, smooth } from './util.js';
 import { N, KIND, idx, inside } from './terrain.js';
 import { warmOf, BUILD } from './defs.js';
@@ -62,7 +63,7 @@ export const hasWater = g =>
   g.buildings.some(b => b.prog >= 1 && ((b.kind === 'well' && g.wells > 0.25) || (b.kind === 'cistern' && b.water > 0.1)));
 /** Harm from heat. The very young and the old feel it first, everyone in the end, and each hot day on end makes it worse. */
 export function swelter(g, dt, hurt) {
-  const T = g.weather.now.temp;
+  const T = feelsLike(g.weather.now.temp, g.weather.now.damp); // damp heat is the worst of it
   g.swelt = clamp((g.swelt || 0) + (T > 29 ? 1 : -0.8) * dt, 0, 6);
   if (T < 32) return;
   const relief =

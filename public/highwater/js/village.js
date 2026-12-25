@@ -3151,9 +3151,14 @@ export class Game {
         this.say(
           cold ? `A cold front has gone over: ${was}° to ${is}° in a few hours` : 'A warm front has gone over. Milder days ahead',
           'info',
-          { front: true },
+          { sky: 'front' },
         );
     } else {
+      const ring = now.sky;
+      if (ring?.veil > 0.75 && now.cloud < 0.62 && !this.isNight && this.warned.ring !== ring.id) {
+        this.warned.ring = ring.id;
+        this.say('There is a ring around the sun. Long rain is on its way', 'info', { sky: 'sun' });
+      }
       const n = nearest(this.weather.systems, this.t, 0, 0.12);
       if (n) n.was = now.temp;
     }

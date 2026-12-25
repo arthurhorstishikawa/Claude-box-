@@ -448,13 +448,20 @@ class App {
     const r = this.world.rig,
       s = this.world.sunDir,
       h = this.game.terrain.home;
-    let a = k === 'bow' ? Math.atan2(s.x, s.z) + (window.innerWidth < window.innerHeight ? 0.44 : 0) : 0;
+    let a = 0; // north, for the lights
+    if (k === 'bow') a = Math.atan2(s.x, s.z) + (window.innerWidth < window.innerHeight ? 0.44 : 0);
+    if (k === 'sun') a = Math.atan2(-s.x, -s.z);
+    if (k === 'front') {
+      const { dir, at } = this.game.weather.now.sky,
+        side = at > 0 ? -1 : 1; // once over, it is to be seen going away
+      a = Math.atan2(side * Math.cos(dir), side * Math.sin(dir));
+    }
     while (a - r.tyaw > Math.PI) a -= 6.2832;
     while (a - r.tyaw < -Math.PI) a += 6.2832;
     r.tyaw = a;
     r.tpitch = 0.13;
     r.tdist = 40;
-    r.tlift = 22;
+    r.tlift = k === 'sun' ? clamp(89 * Math.tan(Math.asin(clamp(s.y, 0, 0.95)) - 0.05), 22, 110) : 22; // high enough to take in the sun
     r.tx = h.x;
     r.tz = h.z;
   }

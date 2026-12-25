@@ -13,10 +13,17 @@
 // Volume is conserved exactly; outgoing fluxes are limited so depth never goes negative.
 import { clamp } from './util.js';
 
-// h^(7/3) for the friction term, from a table (the cube root was the dearest thing here); thin films are worked out in full.
-const PT = Float64Array.from({ length: 5122 }, (_, k) => Math.pow(k / 256, 7 / 3));
+// h^(7/3) for the friction term, from two tables: a fine one for thin films, a coarse one for the rest.
+const PT = Float64Array.from({ length: 5122 }, (_, k) => Math.pow(k / 256, 7 / 3)),
+  THIN = Float64Array.from({ length: 1026 }, (_, k) => Math.pow(k / 16384, 7 / 3)),
+  SETTLE = 4; // steps between one look at the silt and the next: mud sinks far more slowly than water moves
 const pow73 = h => {
-  if (h < 0.06 || h > 19) return h * h * Math.cbrt(h);
+  if (h > 19) return h * h * Math.cbrt(h);
+  if (h < 0.0625) {
+    const u = h * 16384,
+      k = u | 0;
+    return THIN[k] + (THIN[k + 1] - THIN[k]) * (u - k);
+  }
   const u = h * 256,
     k = u | 0;
   return PT[k] + (PT[k + 1] - PT[k]) * (u - k);
@@ -309,6 +316,10 @@ export class Water {
     let hmax = 0;
     const { soil, cap, silt, peak } = this;
     const soak = this.infiltrate ? 0.0009 * dt : 0;
+    this.mud = (this.mud || 0) + dt;
+    this.turn = ((this.turn || 0) + 1) % SETTLE;
+    const long = this.turn ? 0 : this.mud; // time since the silt was last looked at
+    if (long) this.mud = 0;
     for (let z = 0; z < n; z++) {
       let l = n,
         r = -1;
@@ -327,13 +338,15 @@ export class Water {
           }
           if (d > hmax) hmax = d;
           if (d > peak[i]) peak[i] = d;
-          if (d > 0.03) {
+          if (!long) {
+            // the silt waits its turn
+          } else if (d > 0.03) {
             const fx = qx[i],
               fz = qz[i],
               v2 = (fx * fx + fz * fz) / (d * d);
             let s = sed[i];
-            if (v2 > 0.9) s += Math.min(0.02, (v2 - 0.9) * 0.0016) * dt * d; // scour picks silt up
-            const drop = s * Math.min(1, (dt * 0.012) / (0.3 + d) / (1 + v2 * 3)); // calm water lets it fall
+            if (v2 > 0.9) s += Math.min(0.02, (v2 - 0.9) * 0.0016) * long * d; // scour picks silt up
+            const drop = s * Math.min(1, (long * 0.012) / (0.3 + d) / (1 + v2 * 3)); // calm water lets it fall
             s -= drop;
             silt[i] = Math.min(1, silt[i] + drop * 5);
             sed[i] = Math.min(s, d * 1.2);

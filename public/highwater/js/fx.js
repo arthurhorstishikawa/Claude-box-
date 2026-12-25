@@ -12,7 +12,7 @@ const BASE = 46; // cloud base height
 
 const SKY_VS =
   'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
-const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uTime, uCover, uNight, uFlash, uGloom, uStorm; uniform float uDusty, uAur; uniform vec2 uOff, uStormDir; uniform sampler2D uNoise;
+const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uTime, uCover, uNight, uFlash, uGloom, uStorm; uniform float uDusty, uAur; uniform vec2 uOff, uStormDir, uLayDir; uniform vec4 uLay; uniform sampler2D uNoise;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){ vec3 d = normalize(vD); float y = max(d.y, 0.0);
     vec3 c = mix(uHor, uZen, pow(smoothstep(0.0, 0.75, y), 0.65));
@@ -26,9 +26,15 @@ const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform
       c += au * uAur * north * 0.85; }
     // layered cloud deck
     vec2 p = d.xz / (0.16 + y) * 0.16; float a = texture2D(uNoise, p * 0.55 + uOff * 0.7).b, b = texture2D(uNoise, p * 1.7 + uOff * 1.3).a, e = texture2D(uNoise, p * 4.3 + uOff * 2.2).b;
-    float n = a * 0.62 + b * 0.27 + e * 0.13; float cov = smoothstep(0.78 - uCover * 0.62, 0.95 - uCover * 0.45, n) * smoothstep(0.0, 0.09, d.y);
+    // a cold front is one long roll of cloud from side to side of the sky, with broken blue behind it
+    float x = dot(p, uLayDir) - uLay.y + (b - 0.5) * 0.07 + (e - 0.5) * 0.03, roll = smoothstep(-0.035, 0.01, x) * smoothstep(0.20, 0.05, x) * uLay.x, cv = clamp(uCover * (1.0 - 0.6 * smoothstep(0.08, 0.24, x) * uLay.x) + roll * 0.75, 0.0, 1.0);
+    float n = a * 0.62 + b * 0.27 + e * 0.13; float cov = smoothstep(0.78 - cv * 0.62, 0.95 - cv * 0.45, n + roll * 0.12) * smoothstep(0.0, 0.09, d.y);
+    // high, thin, combed-out cloud before a warm front, and the ring it puts around the sun
+    if (uLay.z > 0.01) { float comb = texture2D(uNoise, vec2(dot(p, uLayDir) * 0.45, dot(p, vec2(-uLayDir.y, uLayDir.x)) * 2.4) + uOff * 0.4).a, veil = uLay.z * (0.35 + 0.65 * smoothstep(0.3, 0.7, comb)) * smoothstep(0.0, 0.12, d.y);
+      c = mix(c, uHor * 1.1 + uSunCol * 0.03, veil * 0.5); float sd = dot(d, uSun); c += uSunCol * veil * (1.0 - uNight) * (0.22 * smoothstep(0.016, 0.0, abs(sd - 0.927)) - 0.025 * smoothstep(0.930, 0.945, sd)); }
     float thick = smoothstep(0.35, 0.8, n);
     vec3 lit = mix(uHor * 1.12 + uSunCol * 0.05, uZen * 0.55 + uHor * 0.18, clamp(uGloom * 1.1 + thick * 0.45 * uCover, 0.0, 1.0)); lit *= 0.84 + 0.32 * (1.0 - e);
+    lit = mix(lit, vec3(0.215, 0.245, 0.27) * dot(uHor, vec3(0.6)) * (0.75 + 0.8 * (1.0 - e)) * (1.0 + 0.9 * smoothstep(0.04, -0.02, x)), roll * 0.9); // slate grey, with light caught along its lip
     c = mix(c, lit, cov * 0.94);
     // the dark wall a storm pushes ahead of it
     float toward = dot(normalize(d.xz + 1e-4), uStormDir); float wall = smoothstep(0.25, 0.95, toward) * smoothstep(0.42, 0.02, d.y) * uStorm;
@@ -76,6 +82,8 @@ export class Fx {
       uSunCol: { value: new THREE.Color() },
       uTime: this.U.uTime,
       uCover: this.U.uCover,
+      uLay: { value: new THREE.Vector4() }, // strength of a cold front's roll, where it lies, high thin cloud
+      uLayDir: { value: new THREE.Vector2(-1, 0) },
       uNight: this.U.uNight,
       uFlash: this.U.uFlash,
       uGloom: { value: 0 },
@@ -222,7 +230,7 @@ export class Fx {
         new THREE.ShaderMaterial({
           transparent: true,
           depthWrite: false,
-          side: THREE.DoubleSide,
+          side: THREE.BackSide, // the far wall shows from within and without, at half the cost of drawing both
           uniforms: {
             uNoise: this.U.uNoise,
             uTime: this.U.uTime,
@@ -235,7 +243,7 @@ export class Fx {
           vertexShader:
             'varying vec2 vU; varying float vD; varying vec3 vN2; void main(){ vU = uv; vec4 m = modelViewMatrix * vec4(position, 1.0); vD = -m.z; vN2 = normalize(normalMatrix * normal); gl_Position = projectionMatrix * m; }',
           fragmentShader:
-            'varying vec2 vU; varying float vD; varying vec3 vN2; uniform sampler2D uNoise; uniform float uTime, uK, uCamDist, uFlash, uRep; uniform vec3 uCol; void main(){ float n = texture2D(uNoise, vec2(vU.x * 9.0 * uRep, vU.y * 0.35 + uTime * 0.35)).b * 0.6 + texture2D(uNoise, vec2(vU.x * 3.0 * uRep + 0.3, vU.y * 0.12 + uTime * 0.16)).a * 0.5; float a = smoothstep(0.2, 0.8, n) * uK * 0.55 * smoothstep(0.05, 0.6, abs(vN2.z)) * smoothstep(0.0, 0.12, vU.y) * smoothstep(uCamDist * 1.1 + 8.0, uCamDist * 1.1 + 70.0, vD); gl_FragColor = vec4(uCol * (1.0 + uFlash), a); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
+            'varying vec2 vU; varying float vD; varying vec3 vN2; uniform sampler2D uNoise; uniform float uTime, uK, uCamDist, uFlash, uRep; uniform vec3 uCol; void main(){ float n = texture2D(uNoise, vec2(vU.x * 9.0 * uRep, vU.y * 0.35 + uTime * 0.35)).b * 0.6 + texture2D(uNoise, vec2(vU.x * 3.0 * uRep + 0.3, vU.y * 0.12 + uTime * 0.16)).a * 0.5; float a = smoothstep(0.2, 0.8, n) * uK * 0.8 * smoothstep(0.05, 0.6, abs(vN2.z)) * smoothstep(0.0, 0.12, vU.y) * smoothstep(uCamDist * 1.1 + 8.0, uCamDist * 1.1 + 70.0, vD); gl_FragColor = vec4(uCol * (1.0 + uFlash), a); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
         }),
       );
       m.visible = false;
@@ -1128,6 +1136,14 @@ export class Fx {
     this.sky.uStorm.value = lerp(this.sky.uStorm.value, near, Math.min(1, dt));
     this.sky.uDusty.value = lerp(this.sky.uDusty.value, next && (next.type === 'dust' || next.front) ? 1 : 0, Math.min(1, dt));
     if (next) this.sky.uStormDir.value.set(-Math.cos(next.dir), -Math.sin(next.dir));
+    const L = now.sky;
+    if (L) {
+      // the roll climbs from the horizon as it nears, stands overhead as it passes, and sinks away on the far side
+      const D = -L.at / 0.03,
+        up = 1 / Math.hypot(1, D);
+      this.sky.uLay.value.set(L.band, (Math.sign(D) * Math.sqrt(1 - up * up) * 0.16) / (0.16 + up), L.veil, 0);
+      if (L.band || L.veil) this.sky.uLayDir.value.set(-Math.cos(L.dir), -Math.sin(L.dir));
+    }
     // flash decays with a flicker
     this.flash *= Math.exp(-dt * 7.5);
     w.flash = this.flash > 0.02 ? this.flash * (0.6 + 0.4 * Math.sin(time * 70)) : 0;

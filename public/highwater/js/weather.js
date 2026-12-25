@@ -7,6 +7,7 @@ import { Rng, clamp, hash2, lerp, smooth, wobble } from './util.js';
 import { SITES, coastOf, latOf, siteOf } from './terrain.js';
 import { dress, lineAt, overhead, squallRain, squallWind, PART } from './storms.js';
 import { flipOf, leanOf, swingOf } from './climate.js';
+import { dampness, dawn, layOf, showers, waves } from './airs.js';
 import { AT, airOf, coldAir, edge, gapOf, setsOff, warmAir } from './fronts.js';
 
 export const SEASON = 6,
@@ -654,7 +655,26 @@ export class Weather {
       storm: null,
       stormK: 0,
       pressure: 1018,
+      damp: 0.5,
+      rime: 0,
+      sky: layOf(this.systems, t, warp),
     };
+    const L = o.sky;
+    if (L.fresh) {
+      // clean air behind the cold: the glass climbs, the wind goes round, and the cloud breaks into heaps
+      o.cloud = lerp(o.cloud, 0.3, L.fresh * 0.75);
+      o.wind += L.fresh * 7;
+      o.dir += L.fresh * 0.7 * (this.lat < 0 ? -1 : 1);
+      o.pressure += L.fresh * 7;
+      const wet = showers(L, t, this.seed);
+      if (wet) {
+        o.rain += wet * 0.3;
+        o.up += wet * 0.08;
+        o.cloud = lerp(o.cloud, 0.6, wet);
+        o.wind += wet * 10;
+      }
+    }
+    if (L.veil) o.cloud = lerp(o.cloud, 0.5, L.veil * 0.6);
     for (const s of this.systems) {
       if (t < s.t0 - 1 || t > s.t0 + s.dur + 1) continue;
       let shift = 0,
@@ -717,18 +737,19 @@ export class Weather {
           o.up += e * 0.1;
         }
       } // a gust, a shower and a turn of the wind
-      const near = smooth(0, 0.35, k);
+      const near = smooth(0, 0.35, k),
+        r = waves(t - shift, this.seed);
       o.cloud = lerp(o.cloud, def.cloud, near);
       o.dir = lerp(o.dir, s.dir, near);
       switch (type) {
         case 'rain':
-          o.rain += k * (0.14 + 0.36 * p);
+          o.rain += k * r * (0.14 + 0.36 * p);
           o.up += k * (0.12 + 0.34 * p);
           o.wind += k * (8 + 22 * p);
           o.temp -= 3 * k;
           break;
         case 'deluge':
-          o.rain += k * (0.34 + 0.46 * p);
+          o.rain += k * r * (0.34 + 0.46 * p);
           o.up += k * (0.3 + 0.72 * p);
           o.wind += k * (14 + 26 * p);
           o.temp -= 4 * k;
@@ -752,7 +773,7 @@ export class Weather {
           break;
         case 'gale':
           o.wind += k * (44 + 56 * p);
-          o.rain += k * 0.12;
+          o.rain += k * r * 0.12;
           o.temp -= 2 * k;
           break;
         case 'heat':
@@ -764,12 +785,12 @@ export class Weather {
           o.wind *= 1 - 0.5 * k;
           break;
         case 'snow':
-          o.snow += k * (0.3 + 0.4 * p);
+          o.snow += k * r * (0.3 + 0.4 * p);
           o.wind += k * (4 + 14 * p);
           o.temp = Math.min(o.temp, -1) - k * 2;
           break;
         case 'blizzard':
-          o.snow += k * (0.6 + 0.4 * p);
+          o.snow += k * r * (0.6 + 0.4 * p);
           o.wind += k * (42 + 46 * p);
           o.temp = Math.min(o.temp, -3) - k * 5;
           break;
@@ -793,7 +814,7 @@ export class Weather {
           break;
         case 'icestorm':
           o.temp = Math.min(o.temp, -0.6) - k * 1.2;
-          o.rain += k * (0.3 + 0.3 * p);
+          o.rain += k * r * (0.3 + 0.3 * p);
           o.glaze += k * (0.45 + 0.55 * p);
           o.wind += k * (6 + 18 * p);
           break;
@@ -814,7 +835,7 @@ export class Weather {
           o.wind += k * (4 + 10 * p);
           break;
         case 'warm':
-          o.rain += k * (0.08 + 0.17 * p);
+          o.rain += k * r * (0.08 + 0.17 * p);
           o.up += k * (0.08 + 0.16 * p);
           o.wind += k * (4 + 8 * p);
           break;
@@ -836,6 +857,10 @@ export class Weather {
     o.dust = clamp(o.dust) * (1 - 0.85 * smooth(0.1, 0.5, o.rain));
     o.glaze = clamp(o.glaze);
     o.jam = clamp(o.jam);
+    o.damp = dampness(o, L, t, this.seed, this.arid, this.parch);
+    const { mist, rime } = dawn(o, t, this.lat, this.seed);
+    o.fog = Math.max(o.fog, mist * 0.3);
+    o.rime = rime;
     if (this.demo) Object.assign(o, this.demo);
     return o;
   }

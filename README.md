@@ -195,6 +195,8 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.
 - **The river beyond** (`reaches.js`): outside the valley the river runs through one line of boxes on each side, not a grid.
   Floods can be seen coming down from the hills, and whatever leaves the valley travels on to the villages below.
+- **The character of the air** (`airs.js`): damp and dry air and how warm it feels, rain that comes in waves, showers and sun behind a cold
+  front, a ring around the sun before a warm one, mist and white frost at dawn. All worked out from the time alone, so forecasts agree with it.
 - **Fronts** (`fronts.js`): every few days new air comes in. A cold front can drop the temperature by 10° in a few hours, and what it sets off
   depends on the air it meets: squalls, thunder or hail in heat, rain when mild, snow in frost, dust over parched ground, or only the chill.
 - **House prices** (`rents.js`): with coinage you paint ground cheap, fair or dear. Grown people pay rent from their purses into the store,

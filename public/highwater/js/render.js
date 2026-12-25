@@ -1866,8 +1866,9 @@ export class World {
     U.uWind.value.set(Math.cos(now.dir), Math.sin(now.dir));
     U.uCloudOff.value.x -= Math.cos(now.dir) * dt * 0.00055 * (6 + now.wind);
     U.uCloudOff.value.y -= Math.sin(now.dir) * dt * 0.00055 * (6 + now.wind);
-    U.uSnow.value = Math.max(g.snow || 0, Math.min(0.3, (g.ice || 0) * 0.3));
-    U.uIced.value = clamp(g.ice || 0);
+    U.uSnow.value = Math.max(g.snow || 0, Math.min(0.3, (g.ice || 0) * 0.3), (S.rime || 0) * 0.22); // white frost lies like the thinnest snow
+    S.rime = lerp(S.rime || 0, now.rime || 0, Math.min(1, dt));
+    U.uIced.value = Math.max(clamp(g.ice || 0), S.rime * 0.7);
     U.uHail.value = g.hailLie || 0;
     U.uWet.value = S.wet;
     U.uFlash.value = flash;

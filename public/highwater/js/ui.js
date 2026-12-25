@@ -1,4 +1,5 @@
 // Heads-up display, sheets and cards. Phone first, thumbs first.
+import { airWord, feelsLike } from './airs.js';
 import { passing, tellFront } from './fronts.js';
 import { RENT, TIER, hint, priceUnder, rentOf, tierOf } from './rents.js';
 import { BEASTS, HAY, RESTED, TIRED } from './land.js';
@@ -334,7 +335,8 @@ export class UI {
     if (n.rain > 0.5) return ['deluge', 'Heavy rain'];
     if (n.rain > 0.04) return ['rain', 'Rain'];
     if (n.wind > 62) return ['gale', 'Gale'];
-    if (n.fog > 0.3) return ['fog', 'Fog'];
+    if (n.fog > 0.301) return ['fog', 'Fog'];
+    if (n.fog > 0.12) return ['fog', 'Mist'];
     if (n.temp > 30) return ['heat', 'Heat'];
     if (n.temp < -6) return ['frost', 'Bitter cold'];
     if (n.cloud > 0.62) return ['cloud', 'Overcast'];
@@ -970,6 +972,10 @@ export class UI {
     if (fall > 12) return 'Swallows skim the grass and the air tastes of iron. Something big is close.';
     if (fall > 5) return 'The smoke lies flat and the cattle bunch together. A change is coming.';
     if (n.pressure < 1002) return 'The air is heavy and the ears pop. The storm is on us.';
+    if (n.sky.band > 0.4 && n.sky.at < 0) return 'A long roll of cloud lies across the sky, with a cold wind behind it.';
+    if (n.sky.veil > 0.5) return 'Thin cloud is spreading very high up, and the sun wears a ring. Expect long rain within a day.';
+    if (n.sky.fresh > 0.5) return 'The wind has gone round and the air is washed clean. Showers and sun by turns.';
+    if (n.rime > 0.4) return 'White frost on every blade of grass. It will be gone by mid-morning.';
     if (fall < -5) return 'The smoke climbs straight again. It is clearing.';
     if (n.temp > 27) return 'The soil cracks and the leaves curl. The fields want water.';
     return 'High larks and lazy smoke. The weather holds.';
@@ -977,6 +983,12 @@ export class UI {
   air() {
     const h = this.g.haze || 0;
     return h > 0.7 ? 'Choking, folk heal slowly' : h > 0.38 ? 'Smoky and still' : h > 0.18 ? 'A little smoke' : 'Clear';
+  }
+  feels() {
+    const n = this.g.weather.now,
+      f = Math.round(feelsLike(n.temp, n.damp, this.g.weather.gust)),
+      w = airWord(n.temp, n.damp);
+    return `${f}°${w ? `, ${w}` : ''}`;
   }
   ground() {
     const d = this.g.weather.dryness;
@@ -1017,7 +1029,7 @@ export class UI {
       c[1],
       `
       ${over ? `<div class="panel"><h3>The storm in sight</h3><p>${over.text}</p><button class="btn" data-act="lookstorm">Look at it</button></div>` : ''}
-      <div class="panel"><p>${this.signs()}${W.arid ? ' Desert lies to the west, and dust comes off it when the ground dries.' : ''}</p><div class="line"><span>River</span><b>${st >= 0 ? `${(st * 2).toFixed(1)} m over the bank` : `${(-st * 2).toFixed(1)} m below the bank`}</b></div><div class="line"><span>Ground</span><b>${this.ground()}</b></div><div class="line"><span>Air</span><b>${this.air()}</b></div><div class="line"><span>Likely crest in three days</span><b>${cs >= 0 ? `${(cs * 2).toFixed(1)} m over` : `${(-cs * 2).toFixed(1)} m below`}</b></div></div>
+      <div class="panel"><p>${this.signs()}${W.arid ? ' Desert lies to the west, and dust comes off it when the ground dries.' : ''}</p><div class="line"><span>River</span><b>${st >= 0 ? `${(st * 2).toFixed(1)} m over the bank` : `${(-st * 2).toFixed(1)} m below the bank`}</b></div><div class="line"><span>Feels like</span><b>${this.feels()}</b></div><div class="line"><span>Ground</span><b>${this.ground()}</b></div><div class="line"><span>Air</span><b>${this.air()}</b></div><div class="line"><span>Likely crest in three days</span><b>${cs >= 0 ? `${(cs * 2).toFixed(1)} m over` : `${(-cs * 2).toFixed(1)} m below`}</b></div></div>
       ${this.tideRows()}
       <div class="panel"><h3>Next three days</h3><canvas id="chart"></canvas><div class="key"><span><i style="background:#8fd3e8"></i>rain</span><span><i style="background:#f3efe2"></i>wind</span><span><i style="background:#ff5b3d"></i>river level, shaded where unsure</span><span><i style="background:#a08050"></i>river bank</span></div></div>
       <div class="panel"><h3>What the watchers see</h3>${
