@@ -1,5 +1,6 @@
 // The age of steam and what comes with it: engines, electric light, floodgates, weather balloons, fire hands, rowers and taverns.
 // Rules only: the drawing is in fixtures.js.
+import { has } from './laws.js';
 import { idx, inside } from './terrain.js';
 import { clamp, lerp, smooth } from './util.js';
 
@@ -44,7 +45,7 @@ export const merry = list => list.reduce((m, b) => (b.kind === 'tavern' && up(b)
 export const litAt = (g, x, z) => g.buildings.some(b => b.kind === 'dynamo' && b.on && up(b) && near(b, x, z, LIGHT));
 export const darkSoon = d => d > 0.7 || d < 0.24;
 /** Whether someone can work on after dark, or start before dawn, because their workplace is lit. */
-export function lateShift(g, p) { const d = g.dayFrac; if (!p.job || (d > 0.5 ? d > LATE[0] : d < LATE[1])) return false; const b = g.bmap.get(p.job); return !!b && !['field', 'orchard', 'lumber', 'market'].includes(b.kind) && litAt(g, b.x + b.w / 2, b.z + b.d / 2); }
+export function lateShift(g, p) { const d = g.dayFrac; if (p.job && has(g, 'long') && (d > 0.5 ? d < 0.945 : d > 0.13)) return true; if (!p.job || (d > 0.5 ? d > LATE[0] : d < LATE[1])) return false; const b = g.bmap.get(p.job); return !!b && !['field', 'orchard', 'lumber', 'market'].includes(b.kind) && litAt(g, b.x + b.w / 2, b.z + b.d / 2); }
 
 /** Open or close a floodgate. The bed under it rises to the top of the banks, and what stood there is pushed aside, never lost. */
 export function setGate(g, b, shut) {

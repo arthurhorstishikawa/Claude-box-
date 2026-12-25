@@ -169,7 +169,7 @@ export class Outland {
   }
   finish(q, d) {
     const old = this.parts.get(q.k); if (old) this.drop(old); const P = { s: q.s, all: [], river: null }, put = m => { m.position.set(q.x * W - this.off[0], m.position.y, q.z * W - this.off[1]); this.root.add(m); P.all.push(m); return m; }, near = q.s < 4;
-    const g = put(new THREE.Mesh(this.w.geo(d.pos, d.nor, d.col, d.mask, d.ind), this.w.matGround)); g.receiveShadow = near; g.castShadow = near;
+    const g = put(new THREE.Mesh(this.w.geo(d.pos, d.nor, d.col, d.mask, d.ind), this.w.matGround)); g.receiveShadow = near; g.renderOrder = 3; g.castShadow = near;
     const pool = ([p, a, i]) => { const b = new THREE.BufferGeometry(), c = p.length / 3, nn = new Float32Array(c * 3); for (let k = 0; k < c; k++) nn[k * 3 + 1] = 1; b.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); b.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); b.setAttribute('aW', new THREE.Float32BufferAttribute(a, 4)); b.setAttribute('aFoam', new THREE.Float32BufferAttribute(new Float32Array(c), 1)); b.setIndex(i); const m = put(new THREE.Mesh(b, this.w.matWater)); m.renderOrder = 1; return m; };
     if (d.sea) pool(d.sea); if (d.lake) pool(d.lake); if (d.river) { P.river = pool(d.river); P.river.userData.new = true; P.river.frustumCulled = true; }
     const by = {}; for (const s of d.spots) if (q.s < 4 || hash2(s[0] | 0, s[2] | 0, 8) < 0.62) (by[s[4]] ||= []).push(s); const M = new THREE.Matrix4(), c = new THREE.Color(), S = new THREE.Vector3(), big = q.s < 4 ? 1 : 1.25; P.woods = [];

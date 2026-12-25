@@ -51,7 +51,7 @@ export class Fx {
   makeSky() {
     const u = this.sky = { uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: this.U.uSun, uSunCol: { value: new THREE.Color() }, uTime: this.U.uTime, uCover: this.U.uCover, uNight: this.U.uNight, uFlash: this.U.uFlash, uGloom: { value: 0 }, uStorm: { value: 0 }, uDusty: { value: 0 }, uAur: { value: 0 }, uOff: this.U.uCloudOff, uStormDir: { value: new THREE.Vector2(-1, 0) }, uNoise: this.U.uNoise };
     const m = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 20), new THREE.ShaderMaterial({ uniforms: u, vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false }));
-    m.frustumCulled = false; m.renderOrder = -10; this.grp.add(m);
+    m.frustumCulled = false; m.renderOrder = 9; this.grp.add(m); // drawn behind all else, and last, so only where it shows
   }
 
   makeClouds() {

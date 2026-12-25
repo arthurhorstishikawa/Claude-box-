@@ -1,7 +1,8 @@
 // Heads-up display, sheets and cards. Phone first, thumbs first.
 import { BEASTS, HAY, RESTED, TIRED } from './land.js';
-import { mates, warmOf, BUILD, faces, DEEP, GOODS, GROUPS, LOW, WALLS, FOLK, LORE, RECIPE, RES, RES_NAME, craftCost, crew as crewOf, eraName, floorCost, hailproof, resist, rooms, unlearned } from './defs.js';
+import { mates, warmOf, BUILD, faces, DEEP, GOODS, GROUPS, LOW, WALLS, FOLK, LORE, RECIPE, RES, RES_NAME, craftCost, crew as crewOf, eraName, eraPop, floorCost, hailproof, resist, rooms, unlearned } from './defs.js';
 import { bees } from './crafts.js';
+import { LAWS, NEED, barred, has, restDay, room as lawRoom, vote } from './laws.js';
 import { HOSE, LIGHT, burns, darkSoon } from './engines.js';
 import { EASE, FAIR, KEEP, WAGES, WARES, WARE_NAME, priceOf } from './market.js';
 import { DOES, DRAW, GIVES } from './power.js';
@@ -188,14 +189,14 @@ export class UI {
   render(soft) {
     if (soft && this.mapDrag) return; // nor a map
     if (soft && document.activeElement?.closest?.('#sbody input')) return; // never snatch a field from under someone's fingers
-    const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', book: 'vBook', towns: 'vTowns', town: 'vTown', found: 'vFound', guard: 'vGuard', building: 'vBuilding', person: 'vPerson', folk: 'vFolk' }[this.open]]; if (!v) return;
+    const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', book: 'vBook', towns: 'vTowns', town: 'vTown', found: 'vFound', guard: 'vGuard', laws: 'vLaws', building: 'vBuilding', person: 'vPerson', folk: 'vFolk' }[this.open]]; if (!v) return;
     const [t, h] = v.call(this); $('#shead h2').textContent = t; if (h !== this._body || !soft) { this._body = h; $('#sbody').innerHTML = h; } if (this.open === 'sky') this.drawChart(); if (this.open === 'book') this.drawDays(); if (this.open === 'towns' || this.open === 'found') this.drawMaps();
   }
 
   vBuild() {
     const g = this.g;
     const tab = this.tab || (this.tab = g.goal < 1 ? 'Food' : 'Homes');
-    return ['Build', `<div class="tabs" role="group" aria-label="Kind of building">${Object.keys(GROUPS).map(k => `<button data-act="tab" data-k="${k}" aria-pressed="${k === tab}">${k}</button>`).join('')}</div><div class="items">${GROUPS[tab].map(k => { const d = BUILD[k], lock = (d.era || 0) > g.era, l = lock ? '' : unlearned(g.known, k), can = g.afford(d.cost) && !lock && !l; return `<button class="item ${can ? '' : 'off'}" data-act="${l ? 'tolore' : 'place'}" data-k="${k}" ${lock ? 'disabled' : ''}><img src="${this.app.shots[k] || ''}" alt=""><b>${d.name}</b>${cost(d.cost, g.res)}<p>${lock ? `Needs a ${eraName(d.era).toLowerCase()}${unlearned(g.known, k) ? `, and ${LORE[d.lore].name.toLowerCase()} from Lore` : ''}.` : l ? `Learn ${LORE[l].name.toLowerCase()} in Lore first. ${d.desc}` : d.desc}</p></button>`; }).join('')}</div>`];
+    return ['Build', `<div class="tabs" role="group" aria-label="Kind of building">${Object.keys(GROUPS).map(k => `<button data-act="tab" data-k="${k}" aria-pressed="${k === tab}">${k}</button>`).join('')}</div><div class="items">${GROUPS[tab].map(k => { const d = BUILD[k], lock = (d.era || 0) > g.era, l = lock ? '' : unlearned(g.known, k), price = g.costOf(k), can = g.afford(price) && !lock && !l; return `<button class="item ${can ? '' : 'off'}" data-act="${l ? 'tolore' : 'place'}" data-k="${k}" ${lock ? 'disabled' : ''}><img src="${this.app.shots[k] || ''}" alt=""><b>${d.name}</b>${cost(price, g.res)}<p>${lock ? `Needs a ${eraName(d.era).toLowerCase()}${unlearned(g.known, k) ? `, and ${LORE[d.lore].name.toLowerCase()} from Lore` : ''}.` : l ? `Learn ${LORE[l].name.toLowerCase()} in Lore first. ${d.desc}` : d.desc}</p></button>`; }).join('')}</div>`];
   }
 
   vTribe() {
@@ -206,6 +207,7 @@ export class UI {
     return [`${eraName(g.era)} of ${g.pop}`, `
       ${needs.length ? `<div class="panel"><h3>What needs you</h3>${needs.slice(0, 7).map((n, i) => `<button class="need ${n.bad ? 'bad' : ''}" data-act="need" data-i="${i}">${esc(n.text)}${icon('arrow')}</button>`).join('')}</div>` : ''}
       <div class="panel"><div class="line"><span>Spirit</span><b>${Math.round(g.spirit * 100)}</b></div>${meter(g.spirit, '#f0c457')}<div class="line"><span>Food lasts</span><b>${g.foodDays > 99 ? 'over 99' : Math.floor(g.foodDays)} days</b></div><p>Homes for <b>${g.housing}</b>, storage for <b>${g.capacity}</b> of each good. ${g.pop < g.housing ? 'Wanderers will come if food and spirit hold.' : 'Build homes and more will come.'}</p></div>
+      <div class="panel"><h3>Laws</h3><p>${g.era < NEED ? `A camp needs no laws. They come once you are a ${eraName(NEED).toLowerCase()} of ${eraPop(NEED)}.` : g.laws?.length ? `<b>${g.laws.map(k => LAWS[k].name).join(', ')}</b>.${restDay(g) ? ' Today is a free day.' : ''}` : 'None yet. People vote, and you decide.'}</p>${g.era < NEED ? '' : '<button class="btn" data-act="laws">Open the law book</button>'}</div>
       ${this.census()}
       <div class="panel"><h3>Work</h3><div class="line"><span>Free hands</span><b>${free}</b></div>${away ? `<div class="line"><span>On the road</span><b>${away}</b></div>` : ''}${Object.entries(kinds).map(([k, v]) => `<div class="line"><span>${BUILD[k].name}${v.at < v.want ? ` <small>(${v.at} there)</small>` : ''}</span><div class="step"><button class="pin" data-act="topkind" data-k="${k}" aria-pressed="${!!v.top}" aria-label="Fill ${BUILD[k].name} first">1st</button><button data-act="crew" data-k="${k}" data-n="-1" aria-label="Fewer at ${BUILD[k].name}">−</button><b>${v.want}/${v.max}</b><button data-act="crew" data-k="${k}" data-n="1" aria-label="More at ${BUILD[k].name}">+</button></div></div>`).join('')}<p>People move by themselves to what the village needs most: food and firewood when they run short, and out of the fields in the cold. Press <b>1st</b> to fill a job before all others.</p><p>Free hands build, dig, mend and forage. ${g.laid ? `Your roads run <b>${g.laid}</b> paces${g.mud > 0.4 ? ', and the unpaved ones are mud' : ''}.` : 'Lay paths under Ground and everyone gets to work sooner.'}</p></div>
       ${ropes.length ? `<div class="panel"><h3>Before the wind</h3><button class="btn" data-act="ropeall" ${g.res.wood >= 8 && g.res.stone >= 2 ? '' : 'disabled'}>Rope ${ropes.length} roofs${cost({ wood: 8 * ropes.length, stone: 2 * ropes.length }, g.res)}</button></div>` : ''}
@@ -214,6 +216,13 @@ export class UI {
       <div class="panel"><button class="switch" data-act="autobell" aria-pressed="${g.autoBell}">Let the watcher ring the storm bell</button><button class="switch" data-act="siesta" aria-pressed="${g.siesta !== false}">Rest at midday in great heat</button><button class="switch" data-act="sound" aria-pressed="${this.app.sound.on}">Sound</button><button class="switch" data-act="autoslow" aria-pressed="${this.app.prefs.slow}">Drop to normal speed in danger</button></div>
       <div class="panel"><h3>Lately</h3><div class="logs">${g.log.slice(0, 12).map(l => `<div><span>Day ${Math.floor(l.t)}</span>${esc(l.text)}</div>`).join('') || '<p>Nothing yet.</p>'}</div></div>
       <div class="row"><button class="btn" data-act="title">Save and leave</button></div>`];
+  }
+
+  vLaws() {
+    const g = this.g, on = g.laws || [], most = lawRoom(g), met = g.council === Math.floor(g.t), keys = [...on, ...Object.keys(LAWS).filter(k => !on.includes(k))];
+    return ['Laws', `<div class="panel"><p>${met ? '<b>The council has met today.</b> It sits again tomorrow.' : '<b>The council is ready.</b> It can pass or lift one law a day.'} Passing a law most people are against costs spirit. ${on.length > most ? `<b>With more than ${most} laws, people feel hemmed in.</b>` : `People put up with ${most} laws${most < 7 ? ', and 7 once there is a village hall' : ''}.`}</p></div>${keys.map(k => {
+      const L = LAWS[k], yes = has(g, k), v = vote(g, k), stop = barred(g, k), n = v.yes + v.no || 1, m = Math.round(L.mood * 100); return `<div class="panel law${yes ? ' on' : ''}"><div class="line"><h3>${L.name}</h3>${yes ? '<b>In force</b>' : ''}</div><p>${L.good}</p><p>${L.bad}${m ? ` Spirit <b>${m > 0 ? '+' : '−'}${Math.abs(m)}</b>.` : ''}</p><div class="line"><span>${v.yes} for</span><span>${v.no} against</span></div>${meter(v.yes / n, v.yes >= v.no ? undefined : '#ff5b3d')}<button class="btn${!yes && v.yes >= v.no && !stop ? ' go' : ''}" data-act="decree" data-k="${k}" ${stop ? 'disabled' : ''}>${stop === 'lore' ? `Learn ${LORE[L.needs].name.toLowerCase()} first` : stop === 'met' ? (yes ? 'Lift it tomorrow' : 'Tomorrow') : yes ? 'Lift this law' : L.not && has(g, L.not) ? `Pass it, and lift ${LAWS[L.not].name.toLowerCase()}` : v.yes >= v.no ? 'Pass this law' : 'Pass it anyway'}</button></div>`; }).join('')}
+      <div class="row"><button class="btn" data-act="people">Back to the tribe</button></div>`];
   }
 
   vGuard() {
@@ -366,7 +375,7 @@ export class UI {
     if (b.prog >= 1) b.kind === 'market' ? rows.unshift(...this.craftLines(b)) : rows.push(...this.craftLines(b), ...this.powerLines(b));
     if (b.prog >= 1) {
       const out = { clay: 'clay', ore: 'ore', wood: 'wood', iron: 'iron' };
-      if (RECIPE[b.kind]) { const R = RECIPE[b.kind]; rows.push(`<p>${!g.assigned(b) ? '<b>Nobody tends the fire.</b>' : b.full ? '<b>The stores are full.</b>' : b.lack ? `<b>Waiting for ${out[b.lack]}.</b>` : b.lit > 0.3 ? 'The fire is hot.' : 'The fire is low.'} ${b.kind === 'mint' ? '1 iron makes 30 coins' : `${Object.entries(R.from).map(([k, n]) => `${n} ${k}`).join(' and ')} make 1 ${R.to}`}.</p>`); if (g.weather.dryness > 0.6 && b.kind !== 'mint') rows.push('<p><b>The land is dry. In a strong wind, sparks will travel.</b></p>'); }
+      if (RECIPE[b.kind]) { const R = RECIPE[b.kind]; rows.push(`<p>${!g.assigned(b) ? '<b>Nobody tends the fire.</b>' : b.banked ? '<b>The fire is banked, by law, until the dry wind drops.</b>' : b.full ? '<b>The stores are full.</b>' : b.lack ? `<b>Waiting for ${out[b.lack]}.</b>` : b.lit > 0.3 ? 'The fire is hot.' : 'The fire is low.'} ${b.kind === 'mint' ? '1 iron makes 30 coins' : `${Object.entries(R.from).map(([k, n]) => `${n} ${k}`).join(' and ')} make 1 ${R.to}`}.</p>`); if (g.weather.dryness > 0.6 && b.kind !== 'mint') rows.push('<p><b>The land is dry. In a strong wind, sparks will travel.</b></p>'); }
       if (b.kind === 'furnace' && b.lit > 0.3) rows.push('<p>Homes within 9 paces burn half the wood.</p>');
       if (b.kind === 'smithy') rows.push(`<p>${g.sharp > 0 ? 'Tools are keen: all work goes <b>20%</b> faster.' : b.lack ? '<b>Waiting for iron.</b>' : 'The forge is cold.'} Uses about 1 iron a day.</p>`);
       if (b.kind === 'claypit') rows.push(`<p>${b.stuck === 'flood' ? '<b>Under water. The flood is leaving fresh clay.</b>' : b.stuck ? '<b>Frozen too hard to dig.</b>' : b.mud > 0.3 ? 'Floods have left it rich in clay.' : 'Good digging.'}</p>`);
@@ -524,7 +533,7 @@ export class UI {
     const g = this.g, app = this.app, s = app.sound;
     if (a === 'hide') { this.hideCard(); s.play('tap'); }
     if (a === 'tolore') { s.play('tap'); this.show('lore'); return; }
-    if (a === 'place') { if (!g.afford(BUILD[d.k].cost)) { s.play('no'); this.toast(`Not enough for a ${BUILD[d.k].name.toLowerCase()} yet`, 'warn'); return; } this.close(); app.startPlace(d.k); }
+    if (a === 'place') { if (!g.afford(g.costOf(d.k))) { s.play('no'); this.toast(`Not enough for a ${BUILD[d.k].name.toLowerCase()} yet`, 'warn'); return; } this.close(); app.startPlace(d.k); }
     if (a === 'learn') { if (g.learn(d.k)) s.play('good'); this.render(); }
     if (a === 'send') { const f = g.folk.find(q => q.id === d.f), r = g.sendCaravan(f, f.offers[d.i]); if (r) { s.play('no'); this.toast(r, 'warn'); } else s.play('place'); this.render(); }
     if (a === 'aid') { const q = g.request; this.hideCard(); if (q) { const r = g.sendCaravan(g.folk.find(f => f.id === q.id), null, q); if (r) { this.toast(r, 'warn'); s.play('no'); } else g.request = null; } }
@@ -549,6 +558,7 @@ export class UI {
     if (a === 'reroll') { s.play('tap'); this.hideCard(); app.newGame(siteOf(g.seed)); return; }
     if (a === 'gear') { this.data.ungeared = !this.data.ungeared; s.play('place'); this.render(); }
     if (a === 'gate') { this.data.mode = d.k; g.workGate(this.data); s.play('place'); this.render(); }
+    if (a === 'decree') { const v = g.decree(d.k); s.play(v ? (v.sore ? 'no' : 'good') : 'no'); this.render(); if (v?.on) $('#sbody').scrollTop = 0; }
     if (a === 'wage') { g.wage = +d.n; s.play('tap'); this.render(); }
     if (a === 'mymarket') { const b = g.buildings.find(q => q.kind === 'market' && q.prog >= 1); if (b) { const c = g.center(b); s.play('tap'); app.goTo(c.x, c.z); this.show('building', b); } }
     if (a === 'fallow') { g.restField(this.data, !this.data.rest); s.play('place'); this.render(); }
@@ -561,7 +571,7 @@ export class UI {
     if (a === 'book' || a === 'sky') { this.pick = null; s.play('tap'); this.show(a); }
     if (a === 'flood') { app.readFlood(); this.render(); }
     if (a === 'tab') { this.tab = d.k; s.play('tap'); this.render(); $('#sbody').scrollTop = 0; }
-    if (a === 'towns' || a === 'guard' || a === 'people') { this.hideCard(); this.sure = 0; s.play('tap'); this.show(a); }
+    if (a === 'towns' || a === 'guard' || a === 'laws' || a === 'people') { this.hideCard(); this.sure = 0; s.play('tap'); this.show(a); }
     if (a === 'payoff') { const r = payOff(g); this.hideCard(); if (r) { this.toast(r, 'warn'); s.play('no'); } else s.play('place'); }
     if (a === 'march') { if (this.sure !== 'm' + d.k) { this.sure = 'm' + d.k; s.play('tap'); this.render(); } else { this.sure = 0; const r = marchOut(g, d.k, 99); if (r) { this.toast(r, 'warn'); s.play('no'); } else s.play('era'); this.render(); } }
     if (a === 'carry') { s.play('tap'); this.show('town', +d.k); }

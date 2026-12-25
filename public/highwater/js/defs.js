@@ -109,7 +109,7 @@ export const crew = b => (BUILD[b.kind].slots || 0) + (b.lv || 0);
 export const mates = b => (b.row ? (b.row[0] ? 1 : 0) + (b.row[1] ? 1 : 0) : 0);
 /** Share of firewood a house saves: thick walls, and walls that face a neighbour instead of the wind. */
 export const warmOf = b => Math.min(0.75, (BUILD[b.kind].warm || 0) + 0.09 * mates(b));
-export const resist = b => BUILD[b.kind].resist + 5 * mates(b) + (b.brace ? 32 : 0) + (b.strap ? 26 : 0) - (b.kind === 'mill' && !b.furl ? 18 : 0) - (DEEP.includes(b.kind) ? 0 : Math.min(18, 3 * (b.lv || 0)));
+export const resist = b => BUILD[b.kind].resist + 5 * mates(b) + (b.brace ? 32 : 0) + (b.strap ? 26 : 0) + (b.code ? 14 : 0) - (b.kind === 'mill' && !b.furl ? 18 : 0) - (DEEP.includes(b.kind) ? 0 : Math.min(18, 3 * (b.lv || 0)));
 export const hailproof = b => BUILD[b.kind].hail + (b.strap ? 1.5 : 0);
 export function floorCost(b) {
   const c = BUILD[b.kind].cost, k = 1 + 0.35 * (b.lv || 0), o = {};

@@ -179,6 +179,11 @@ JavaScript with a vendored three.js, so it needs no build step.
   Also here: weather balloons (one more step of forecast skill), fire hands, rowers who fetch people out of the river, and the tavern.
 - **Floodgates** (`gate` in `engines.js`): a gate raises the bed of its ditch square, so the water simulation itself is what it holds back.
   Water standing on the square is pushed to its neighbours, never lost. The flood forecast takes a gate left to itself to be shut.
+- **Laws** (`laws.js`): from a hamlet on, the council can pass or lift one law a day. Each of the fourteen has a gain and a cost, and every
+  grown person votes by their own work, nature and worries. A law can be passed against the vote, at a cost in spirit.
+- **Speed**: `linked` settles whether a place can be reached before any route is searched for. The shaders look at the shadow map five times
+  and only go on to sixteen at an edge, the hearth's light costs nothing by day, and the ground and sky are drawn last. `adapt` in
+  `render.js` thins grass and shadow updates before it lowers sharpness, and goes back up when there is room.
 - **Rows** (`rows.js`): houses and roofed workshops set wall to wall along a street join. `b.row` holds who stands at the left and
   right end; `models.js` builds out to the plot edge there and trims eaves, windows and log ends. A shared
   wall saves firewood and steadies both in wind, and fire can cross it.

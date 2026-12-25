@@ -1,4 +1,5 @@
 // What trees suffer, how they mend, and folk carrying water to the ones worth saving.
+import { has } from './laws.js';
 import { clamp, hash2, smooth } from './util.js';
 import { N, KIND, idx, inside, makeTree } from './terrain.js';
 
@@ -87,7 +88,7 @@ export function replant(g, most = 40) { const h = g.hearth, L = plots(g, h.x, h.
 /** What a woodcutter plants next: a sapling or two for each tree felled, and any gap at all when nothing is left to fell. */
 export function sowing(g, b, p, idle) {
   const mine = g.works.find(w => w.who === p.id); if (mine) return mine;
-  if (b.replant === false || g.weather.now.temp < 0 || !(p.sow > 0 || idle)) return null;
+  if ((b.replant === false && !has(g, 'woods')) || g.weather.now.temp < 0 || !(p.sow > 0 || idle)) return null;
   const s = plots(g, b.x, b.z, 26)[0]; if (!s) { p.sow = 0; return null; }
   p.sow = Math.max(0, (p.sow || 0) - 1); const w = bed(s, { by: b.id, who: p.id }); g.works.push(w); return w;
 }

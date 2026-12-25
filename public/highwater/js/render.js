@@ -46,6 +46,17 @@ const FALL = 0.8; // how far water drops between two cells before it hangs as a 
 const EDGE = [[1, 2], [3, 0], [0, 1], [2, 3]], TWIN = [[0, 3], [2, 1], [3, 2], [1, 0]]; // corners on each side of a cell, and the same corners as its neighbour counts them
 /** Buildings with a wheel or sails, buildings that change by themselves, and how those look just now. */
 const TURNS = new Set(['mill', 'sawmill', 'watermill', 'windpump']), MOVES = new Set([...TURNS, 'cistern', 'mine', 'colliery', 'raft', 'orchard', 'icehouse']), lookOf = b => (b.kind === 'orchard' ? b.look || '' : b.kind === 'icehouse' ? '' + Math.round((b.ice || 0) * 5) : '');
+// Most squares of ground are wholly in the sun or wholly in the shade, so five looks at the shadow map settle them and only the
+// edges pay for all sixteen. A face turned away from the sun is dark already and needs none.
+{
+  const C = THREE.ShaderChunk, soft = 'shadow = (\n\t\t\t\ttexture2DCompare( shadowMap, uv, shadowCoord.z ) +', at = C.shadowmap_pars_fragment.indexOf(soft), end = C.shadowmap_pars_fragment.indexOf('( 1.0 / 9.0 );', at);
+  if (at > 0 && end > at) C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.slice(0, at) + `float look = texture2DCompare( shadowMap, uv - texelSize, shadowCoord.z ) + texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, -dy ), shadowCoord.z ) + texture2DCompare( shadowMap, uv + vec2( -dx, 2.0 * dy ), shadowCoord.z ) + texture2DCompare( shadowMap, uv + 2.0 * texelSize, shadowCoord.z ) + texture2DCompare( shadowMap, uv, shadowCoord.z );
+			if ( look < 0.5 ) shadow = 0.0; else if ( look > 4.5 ) shadow = 1.0; else ` + C.shadowmap_pars_fragment.slice(at);
+  C.lights_fragment_begin = C.lights_fragment_begin.replace('( directLight.visible && receiveShadow ) ? getShadow(', '( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 ) ? getShadow(');
+}
+/** A colour by its name, read only once. The colour given back is the caller's own to change. */
+let SPOTS = null; // where grass may grow, the same in every valley
+const HUES = new Map(), hue = h => { let c = HUES.get(h); if (!c) HUES.set(h, c = new THREE.Color(h)); return c; };
 export class World {
   constructor(canvas) {
     const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -65,14 +76,14 @@ export class World {
       uNight: { value: 0 }, uGrass: { value: new THREE.Color('#7fae45') }, uLeaf: { value: new THREE.Color('#5f9a3a') }, uAutumn: { value: 0 }, uBare: { value: 0 },
       uNoise: { value: this.noise }, uData: { value: this.dataTex }, uHgt: { value: this.hgtTex }, uCover: { value: 0.3 }, uCloudOff: { value: new THREE.Vector2() },
       uOverlay: { value: 0 }, uWater: { value: 0 }, uSky: { value: new THREE.Color('#a9c6d6') }, uSun: { value: V(0.5, 0.8, 0.2) }, uSunCol: { value: new THREE.Color('#fff') }, uAmb: { value: new THREE.Color('#fff') },
-      uRain: { value: 0 }, uIce: { value: 0 }, uFogCol: { value: new THREE.Color() }, uFogD: { value: 0.005 }, uCamDist: { value: 30 },
+      uRain: { value: 0 }, uIce: { value: 0 }, uFogCol: { value: new THREE.Color() }, uFogD: { value: 0.005 }, uCamDist: { value: 30 }, uLamp: { value: new THREE.Vector4() }, uLampCol: { value: new THREE.Color(0xffa04a) },
     };
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x6b5a45, 1); this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffffff, 2); this.sun.castShadow = true;
     const small = Math.min(window.innerWidth, window.innerHeight) < 600;
     this.sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     this.scene.add(this.sun, this.sun.target);
-    this.lamp = new THREE.PointLight(0xffa04a, 0, 26, 1.6); this.scene.add(this.lamp);
+    this.lamp = { position: V(0, 0, 0), intensity: 0 }; this.lampCol = new THREE.Color(0xffa04a); // the hearth's light is worked out in our own shaders, and only after dark
 
     this.matGround = this.patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'GROUND');
     this.matModel = this.patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'MODEL');
@@ -118,7 +129,7 @@ export class World {
         vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vW; varying vec3 vWN; varying float vGlow; varying float vMask; varying float vThin;
-        uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uWater, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData;
+        uniform vec4 uLamp; uniform vec3 uLampCol; uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uWater, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData;
         float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 cell = floor(vW * 4.0 - vWN * 0.02 + 0.001);
@@ -152,9 +163,11 @@ export class World {
         ${kind === 'TUFT' ? 'diffuseColor.rgb *= uGrass; lie *= 0.0;' : ''}
         vec3 snowC = vec3(0.90, 0.94, 1.0) * (0.95 + 0.07 * grain);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.84, 0.95) * (0.8 + 0.35 * step(0.62, grain)), uIced * 0.42); diffuseColor.rgb = mix(diffuseColor.rgb, snowC, lie * up);
-        float ice = step(1.0 - uHail * 0.5, h13(floor(vW * vec3(9.0, 4.0, 9.0) - vWN * 0.02) + 7.7)) * smoothstep(110.0, 40.0, length(cameraPosition - vW)) + uHail * 0.3 * smoothstep(40.0, 110.0, length(cameraPosition - vW)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.97, 1.0), ice * up);`)
+        if (uHail > 0.0) { float ice = step(1.0 - uHail * 0.5, h13(floor(vW * vec3(9.0, 4.0, 9.0) - vWN * 0.02) + 7.7)) * smoothstep(110.0, 40.0, length(cameraPosition - vW)) + uHail * 0.3 * smoothstep(40.0, 110.0, length(cameraPosition - vW)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.97, 1.0), ice * up); }`)
         .replace('#include <normal_fragment_begin>', kind === 'TUFT' ? 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;' : '#include <normal_fragment_begin>')
         .replace('#include <opaque_fragment>', `
+        if (uLamp.w > 0.0) { vec3 to = uLamp.xyz - vW; float far = length(to), q = clamp(1.0 - pow(far / 26.0, 4.0), 0.0, 1.0);
+          outgoingLight += diffuseColor.rgb * uLampCol * uLamp.w * 0.31831 * max(dot(vWN, to / far), 0.0) * q * q / max(pow(far, 1.6), 0.01); }
         float cl = texture2D(uNoise, vW.xz * 0.0052 + uCloudOff).b;
         float shade = 1.0 - 0.42 * smoothstep(0.72 - uCover * 0.5, 0.86 - uCover * 0.45, cl) * (1.0 - uNight);
         outgoingLight *= shade;
@@ -230,7 +243,7 @@ export class World {
     this.g = game; this.globe = realm ? realm.globe : new Globe(game.seed); this.cell = realm ? realm.home.cell : [0, 0]; this.soils = null; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root); this.shafts = this.fixtures = null;
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
-      const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; this.root.add(m); this.chunks.push(m);
+      const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; m.renderOrder = 2; this.root.add(m); this.chunks.push(m); // ground last: what stands on it hides much of it
     }
     this.buildWater(); this.buildTrees(); this.buildGrass(); this.buildPeople(); this.buildCrops();
     this.dirty = new Set(); this.shadowDirty = true;
@@ -316,11 +329,12 @@ export class World {
     const W = this.g.water, H = W.h, B = W.bed, S = this.surf, g = this.water.geometry, C = this.wcor ||= new Float32Array(N * N * 4 * 6), V2 = this.wvel ||= new Float32Array(N * N * 2);
     const P = g.attributes.position.array, Nn = g.attributes.normal.array, A = g.attributes.aW.array, F = g.attributes.aFoam.array;
     const MIN = 0.035, v = { x: 0, z: 0 }; let n = 0;
-    for (let i = 0; i < N * N; i++) { S[i] = H[i] > MIN ? B[i] + H[i] : -99; if (S[i] > -50) { W.velocity(i, v); V2[i * 2] = v.x; V2[i * 2 + 1] = v.z; } }
+    const lo = this.wlo ||= new Int16Array(N).fill(0), hi = this.whi ||= new Int16Array(N).fill(N - 1); let z0 = N, z1 = -1; // only the wet stretch of each row
+    for (let z = 0; z < N; z++) { for (let i = z * N + lo[z], e = z * N + hi[z]; i <= e; i++) S[i] = -99; let l = N, r = -1; for (let x = W.lo[z], e = W.hi[z]; x <= e; x++) { const i = z * N + x; if (H[i] > MIN) { S[i] = B[i] + H[i]; W.velocity(i, v); V2[i * 2] = v.x; V2[i * 2 + 1] = v.z; if (x < l) l = x; r = x; } } lo[z] = l; hi[z] = r; if (r >= 0) { if (z < z0) z0 = z; z1 = z; } }
     const OFF = [[0, 1], [1, 1], [1, 0], [0, 0]], near = [0, 0, 0, 0], kOf = [0, 0, 0, 0];
     // Every corner is worked out once and handed to all the cells that meet there, so the sheet has no
     // cracks. Cells at a similar level share it, which makes a rapid one slope; a real drop splits it.
-    for (let cz = 0; cz <= N; cz++) for (let cx = 0; cx <= N; cx++) {
+    for (let cz = z0; cz <= z1 + 1; cz++) for (let cx = Math.min(cz < N ? lo[cz] : N, cz ? lo[cz - 1] : N), ce = Math.max(cz < N ? hi[cz] : -1, cz ? hi[cz - 1] : -1) + 1; cx <= ce; cx++) {
       const c0 = cz * N + cx; if (cx > 0 && cz > 0 && cx < N && cz < N && S[c0] < -50 && S[c0 - 1] < -50 && S[c0 - N] < -50 && S[c0 - N - 1] < -50) continue; // nearly all of the valley is dry
       let m = 0, dry = 1e9, dry2 = 1e9;
       for (let b = -1; b <= 0; b++) for (let a = -1; a <= 0; a++) {
@@ -339,7 +353,7 @@ export class World {
       }
     }
     const put = (o, x, y, z, nx, ny, nz, d, vz, foam) => { const p = n * 3, q = n * 4; P[p] = x; P[p + 1] = y; P[p + 2] = z; Nn[p] = nx; Nn[p + 1] = ny; Nn[p + 2] = nz; A[q] = d; A[q + 1] = C[o + 2]; A[q + 2] = C[o + 3]; A[q + 3] = vz; F[n] = foam; n++; };
-    for (let z = 0; z < N && n < this.wcap - 24; z++) for (let x = 0; x < N; x++) {
+    for (let z = Math.max(0, z0); z <= z1 && n < this.wcap - 24; z++) for (let x = lo[z]; x <= hi[z]; x++) {
       const i = z * N + x, s = S[i]; if (s < -50) continue;
       for (let k = 0; k < 4; k++) { const o = (i * 4 + k) * 6; put(o, x + OFF[k][0], C[o], z + OFF[k][1], 0, 1, 0, C[o + 1], C[o + 4], C[o + 5]); }
       // where the sheet is split, water hangs from the upper corner exactly to the lower one
@@ -444,17 +458,23 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     this.reeds.count = reeds.length; this.rocks.count = rocks.length; this.reeds.receiveShadow = this.rocks.receiveShadow = this.rocks.castShadow = true; this.reeds.frustumCulled = this.rocks.frustumCulled = false; this.root.add(this.reeds, this.rocks);
   }
   updateGrass() {
-    const g = this.g, T = g.terrain, M = new THREE.Matrix4(), c = new THREE.Color(); let n = 0, f = 0;
-    for (let k = 0; k < 17000 && n < 5200; k++) {
-      const x = hash2(k, 1, 3) * N, z = hash2(k, 2, 3) * N, i = idx(x | 0, z | 0);
-      if (T.kind[i] !== KIND.GRASS || T.lip[i] < 1 || g.occ[i] || g.road[i] || g.water.levee[i] > 0 || T.bed[i] < T.base[i]) continue;
-      if (noise2(x * 0.16, z * 0.16, 8) < 0.38) continue;
-      const s = 0.8 + hash2(k, 3, 3) * 0.9; M.makeRotationY(k); M.scale(V(s, s, s)); M.setPosition(x, T.bed[i], z);
-      if (hash2(k, 4, 3) > 0.94 && f < 420) { M.makeScale(1, 1, 1); M.setPosition(x, T.bed[i], z); this.flowers.setMatrixAt(f, M); this.flowers.setColorAt(f++, c.set(['#ffe27a', '#f4f1ff', '#e98aa0', '#9fb4ff'][k % 4])); continue; }
-      const [p, m] = this.soil(i, x | 0, z | 0, T.kind[i]), v = 0.85 + hash2(k, 5, 3) * 0.35; if (!m) continue; this.tufts.setMatrixAt(n, M); this.tufts.setColorAt(n++, c.setRGB(p[0] * v, p[1] * v, p[2] * v));
+    if (!SPOTS) { // where a tuft may stand, how large, which way round, how bright, and whether it is a flower
+      SPOTS = new Float32Array(17000 * 6); for (let k = 0; k < 17000; k++) { const o = k * 6, x = SPOTS[o] = hash2(k, 1, 3) * N, z = SPOTS[o + 1] = hash2(k, 2, 3) * N, s = noise2(x * 0.16, z * 0.16, 8) < 0.38 ? 0 : 0.8 + hash2(k, 3, 3) * 0.9; SPOTS[o + 2] = s; SPOTS[o + 3] = Math.cos(k) * s; SPOTS[o + 4] = Math.sin(k) * s; SPOTS[o + 5] = hash2(k, 4, 3) > 0.94 ? 0 : 0.85 + hash2(k, 5, 3) * 0.35; }
     }
-    this.tufts.count = n; this.flowers.count = f; this.tufts.instanceMatrix.needsUpdate = this.flowers.instanceMatrix.needsUpdate = true;
-    if (this.tufts.instanceColor) this.tufts.instanceColor.needsUpdate = true; if (this.flowers.instanceColor) this.flowers.instanceColor.needsUpdate = true;
+    const g = this.g, T = g.terrain, W = g.water, M = new THREE.Matrix4(); let n = 0, f = 0; if (!this.tufts.instanceColor) this.tufts.setColorAt(0, hue('#ffffff')); const A = this.tufts.instanceMatrix.array, C = this.tufts.instanceColor.array;
+    for (let k = 0; k < 17000 && n < 5200; k++) {
+      const o = k * 6, s = SPOTS[o + 2]; if (!s) continue; const x = SPOTS[o], z = SPOTS[o + 1], i = idx(x | 0, z | 0);
+      if (T.kind[i] !== KIND.GRASS || T.lip[i] < 1 || g.occ[i] || g.road[i] || W.levee[i] > 0 || T.bed[i] < T.base[i]) continue;
+      const v = SPOTS[o + 5]; if (!v && f < 420) { M.makeScale(1, 1, 1); M.setPosition(x, T.bed[i], z); this.flowers.setMatrixAt(f, M); this.flowers.setColorAt(f++, hue(['#ffe27a', '#f4f1ff', '#e98aa0', '#9fb4ff'][k % 4])); continue; }
+      const [p, m] = this.soil(i, x | 0, z | 0, T.kind[i]), b = v || 1; if (!m) continue; const a = n * 16, c = SPOTS[o + 3], r = SPOTS[o + 4];
+      A[a] = c; A[a + 1] = 0; A[a + 2] = -r; A[a + 3] = 0; A[a + 4] = 0; A[a + 5] = s; A[a + 6] = 0; A[a + 7] = 0; A[a + 8] = r; A[a + 9] = 0; A[a + 10] = c; A[a + 11] = 0; A[a + 12] = x; A[a + 13] = T.bed[i]; A[a + 14] = z; A[a + 15] = 1; C[n * 3] = p[0] * b; C[n * 3 + 1] = p[1] * b; C[n * 3 + 2] = p[2] * b; n++;
+    }
+    this.tuftsAll = n; this.tufts.count = Math.min(n, [5200, 3200, 1400][this.lite || 0]); this.flowers.count = f; this.tufts.instanceMatrix.needsUpdate = this.flowers.instanceMatrix.needsUpdate = this.tufts.instanceColor.needsUpdate = true;
+    if (this.flowers.instanceColor) this.flowers.instanceColor.needsUpdate = true;
+  }
+  /** Bushes, boulders and whatever else grows wild here. */
+  updateWild() {
+    const g = this.g, T = g.terrain, M = new THREE.Matrix4(), c = new THREE.Color();
     const by = {}; for (let i = 0; i < N * N; i++) { const x = i % N, z = (i / N) | 0; if (T.free[i] < 0.35 || g.occ[i] || g.road[i] || T.kind[i] === KIND.DIRT || T.kind[i] === KIND.ROCK || T.lip[i] < 4 || g.treeAt.has(i) || g.water.levee[i] > 0 || T.bed[i] < T.base[i]) continue; const k = T.thing(x, z, T.free[i]); if (k && !TALL.has(k)) (by[k] ||= []).push(i); }
     for (const k of Object.keys({ ...by, ...this.bits })) { // what grows wild here, wherever nothing else stands
       const L = by[k] || []; let m = this.bits[k]; if (!m || m.instanceMatrix.count < L.length) { if (m) { this.root.remove(m); m.dispose(); } m = this.bits[k] = new THREE.InstancedMesh(things()[k], this.matModel, L.length + 40); m.receiveShadow = true; m.frustumCulled = false; this.root.add(m); }
@@ -532,32 +552,33 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
   updatePeople(time) {
     const units = this.g.raid?.units || [], all = units.length ? [...this.g.people, ...units] : this.g.people, guard = new Set(); for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id); const babe = this.g.t - 1.6 / PACE; let arm = Math.floor(this.g.arms || 0), sp = 0, hm = 0, sh = 0;
     for (const k in this.pp) this.pp[k] = this.roomFor(this.pp[k], all.length * (k === 'leg' || k === 'arm' || k === 'fist' ? 2 : 1));
-    const p = this.pp, O = new THREE.Object3D(), L = new THREE.Object3D(), M = new THREE.Matrix4(), c = new THREE.Color(), g = this.g; let n = 0, pack = 0; const held = { hoe: 0, chop: 0, pick: 0, hammer: 0 };
+    const p = this.pp, O = new THREE.Object3D(), L = new THREE.Object3D(), M = new THREE.Matrix4(), g = this.g; let n = 0, pack = 0; const held = { hoe: 0, chop: 0, pick: 0, hammer: 0 };
     const tunic = ['#b8432f', '#2f7f7c', '#c9a455', '#6b7f3a', '#8a5a8c', '#d8c4a0', '#3f6a94', '#b5703a'], skin = ['#8a5636', '#a86f48', '#c78f63', '#6e4228'], cloth = ['#6b5a48', '#4d4a44', '#7d6a50', '#55483c'], cape = ['#8f9a5c', '#b08a52', '#7f97a8', '#b5674a'], num = { pail: 0, full: 0, hair: 0, long: 0, beard: 0, straw: 0, cloak: 0 }, wx = g.weather.now, foul = wx.rain > 0.12 || wx.snow > 0.1 || wx.temp < -1, hot = wx.temp > 23 && wx.cloud < 0.6 && !g.isNight, hair = ['#2a1c14', '#4a2f1c', '#7a4a22', '#1a1512', '#8a8078'];
+    const eye = this.eye ||= new THREE.Frustum(), ball = this.ball ||= new THREE.Sphere(V(0, 0, 0), 5); eye.setFromProjectionMatrix(M.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse));
     for (const q of all) {
       const post = q.side ? q.side : q.job && guard.has(q.job) ? 'guard' : '', mail = post === 'guard' && this.g.bmap?.get(q.job)?.kind === 'guard' && arm-- > 0;
-      if (q.inside || q.aboard || q.away || q.delay > 0 || (q.born > babe)) continue;
+      if (q.inside || q.aboard || q.away || q.delay > 0 || (q.born > babe)) continue; ball.center.set(q.x, q.y + 1, q.z); if (!eye.intersectsSphere(ball)) continue; // out of sight, shadow and all
       const wk = q.moving && !q.swept ? Math.sin(time * 11 + q.id) : 0, jab = !q.moving && q.at === 'fight', busy = !q.moving && !jab && q.tool in held && ['work', 'build', 'dig', 'forage'].includes(q.at);
       O.position.set(q.x, q.y + Math.abs(wk) * 0.05, q.z); O.rotation.set(0, q.face, 0);
       // hoeing is slow and low with both hands; an axe or pick comes right down from overhead; a hammer taps
       const hoe = q.tool === 'hoe', beat = !busy ? 0 : Math.sin(time * (hoe ? 2.6 : q.tool === 'hammer' ? 8.5 : 4.6) + q.id), stroke = hoe ? -0.72 + beat * 0.34 : q.tool === 'hammer' ? -1.25 + beat * 0.36 : -1.45 + beat * 1.05;
       const lean = g.weather.gust > 45 && q.moving ? 0.22 : busy ? (hoe ? 0.24 + 0.09 * beat : 0.1 + 0.09 * Math.max(0, beat)) : 0; O.rotation.order = 'YXZ'; O.rotation.x = q.swept ? 0.9 : lean;
       const age = q.side || q.born === undefined ? 30 : ageOf(q, g.t), size = age < GROWN ? 0.5 + 0.5 * age / GROWN : age > OLD ? 0.95 : 1; O.scale.setScalar(1.12 * size); O.updateMatrix();
-      p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, c.set(q.side === 'foe' ? '#3a3230' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, c.set(skin[q.skin])); {
+      p.body.setMatrixAt(n, O.matrix); p.body.setColorAt(n, hue(q.side === 'foe' ? '#3a3230' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.head.setMatrixAt(n, O.matrix); p.head.setColorAt(n, hue(skin[q.skin])); {
         const mane = age > 54 + q.id % 14 ? '#cfcac0' : hair[q.id % 5], wet = foul && !mail && !q.side && !q.swept, m = q.id % 5 < 2 ? 'long' : 'hair';
-        if (wet) { p.cloak.setMatrixAt(num.cloak, O.matrix); p.cloak.setColorAt(num.cloak++, c.set(cape[q.id % 4])); } else { p[m].setMatrixAt(num[m], O.matrix); p[m].setColorAt(num[m]++, c.set(mane)); if (hot && !post && age > 5 && q.id % 3) p.straw.setMatrixAt(num.straw++, O.matrix); }
-        if (age > 19 && q.id % 7 > 4) { p.beard.setMatrixAt(num.beard, O.matrix); p.beard.setColorAt(num.beard++, c.set(mane)); }
+        if (wet) { p.cloak.setMatrixAt(num.cloak, O.matrix); p.cloak.setColorAt(num.cloak++, hue(cape[q.id % 4])); } else { p[m].setMatrixAt(num[m], O.matrix); p[m].setColorAt(num[m]++, hue(mane)); if (hot && !post && age > 5 && q.id % 3) p.straw.setMatrixAt(num.straw++, O.matrix); }
+        if (age > 19 && q.id % 7 > 4) { p.beard.setMatrixAt(num.beard, O.matrix); p.beard.setColorAt(num.beard++, hue(mane)); }
       }
       for (const s of [0, 1]) {
-        L.position.set(s ? 0.09 : -0.09, 0.3, 0); L.rotation.set(wk * (s ? 0.8 : -0.8), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.leg.setMatrixAt(n * 2 + s, M); p.leg.setColorAt(n * 2 + s, c.set(cloth[q.id % 4]));
+        L.position.set(s ? 0.09 : -0.09, 0.3, 0); L.rotation.set(wk * (s ? 0.8 : -0.8), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.leg.setMatrixAt(n * 2 + s, M); p.leg.setColorAt(n * 2 + s, hue(cloth[q.id % 4]));
         const swing = jab && s ? -1.5 + Math.sin(time * 9 + q.id) * 0.35 : q.swept ? -2.6 + Math.sin(time * 9 + s * 3) * 0.6 : busy && (s || q.tool !== 'hammer') ? stroke + (s ? 0 : 0.14) : q.goal?.act === 'pour' && s ? (q.at === 'pour' ? -1.3 : -0.15) : q.at === 'fill' && s ? -0.7 : wk * (s ? -0.7 : 0.7) - (q.trip ? 0.2 : 0);
-        L.position.set(s ? 0.225 : -0.225, 0.66, 0); L.rotation.set(swing, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.arm.setMatrixAt(n * 2 + s, M); p.arm.setColorAt(n * 2 + s, c.set(q.side === 'foe' ? '#4a3a34' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.fist.setMatrixAt(n * 2 + s, M); p.fist.setColorAt(n * 2 + s, c.set(skin[q.skin]));
+        L.position.set(s ? 0.225 : -0.225, 0.66, 0); L.rotation.set(swing, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.arm.setMatrixAt(n * 2 + s, M); p.arm.setColorAt(n * 2 + s, hue(q.side === 'foe' ? '#4a3a34' : q.side === 'ally' ? q.hue : tunic[q.tint])); p.fist.setMatrixAt(n * 2 + s, M); p.fist.setColorAt(n * 2 + s, hue(skin[q.skin]));
         if (s && q.goal && (q.goal.act === 'fill' || q.goal.act === 'pour') && !q.swept) { p.pail.setMatrixAt(num.pail++, M); if (q.pail) p.full.setMatrixAt(num.full++, M); }
         if (busy && s) { L.position.set(q.tool === 'hammer' ? 0.225 : 0.1, 0.66 - 0.28 * Math.cos(swing), -0.28 * Math.sin(swing)); L.rotation.set(swing - (hoe ? 0.12 : 0.5), 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p[q.tool].setMatrixAt(held[q.tool]++, M); }
       }
       if (post) {
         const j = jab ? 0.22 * Math.max(0, Math.sin(time * 9 + q.id)) : 0; L.position.set(0.3, jab ? 0.62 : 0.55, 0.14 + j); L.rotation.set(jab ? 1.35 : 0.08, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.spear.setMatrixAt(sp++, M);
-        if (post !== 'guard' || mail) { p.helm.setMatrixAt(hm, O.matrix); p.helm.setColorAt(hm++, c.set(q.side === 'foe' ? '#8f2a1c' : '#a7b0b5')); L.position.set(-0.31, 0.5, 0.08); L.rotation.set(0, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.shield.setMatrixAt(sh, M); p.shield.setColorAt(sh++, c.set(q.side === 'foe' ? '#5b4636' : q.side === 'ally' ? q.hue : '#b8432f')); }
+        if (post !== 'guard' || mail) { p.helm.setMatrixAt(hm, O.matrix); p.helm.setColorAt(hm++, hue(q.side === 'foe' ? '#8f2a1c' : '#a7b0b5')); L.position.set(-0.31, 0.5, 0.08); L.rotation.set(0, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.shield.setMatrixAt(sh, M); p.shield.setColorAt(sh++, hue(q.side === 'foe' ? '#5b4636' : q.side === 'ally' ? q.hue : '#b8432f')); }
       }
       if ((q.trip && !post) || q.load) { L.position.set(0, 0.32, -0.3); L.rotation.set(0, 0, 0); L.updateMatrix(); M.multiplyMatrices(O.matrix, L.matrix); p.hand.setMatrixAt(pack++, M); }
       n++;
@@ -572,7 +593,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     const a = (day - 0.53) / seasonLen * (Math.PI / 2), el = Math.cos(clamp(a, -2.4, 2.4));   // noon = 1, horizon = 0
     const night = this.night = 1 - smooth(-0.12, 0.2, el), low = smooth(0.55, 0.05, el) * (1 - night);
     const gloom = this.gloom = clamp(smooth(0.35, 1, now.cloud) * 0.55 + now.rain * 0.32 + now.hail * 0.06 + now.snow * 0.1);
-    const C = (h) => new THREE.Color(h), k = Math.min(1, dt * 2.5);
+    const C = h => hue(h).clone(), k = Math.min(1, dt * 2.5);
     const sunC = C('#fff1d8').lerp(C('#ff9a55'), low * 0.85).lerp(C('#7f9fd8'), night), sunI = lerp(lerp(3.0, 1.8, low), 1.25, night) * (1 - gloom * lerp(0.74, 0.6, night));
     const zen = C('#4c8fc9').lerp(C('#5a6fa8'), low).lerp(C('#13213f'), night), hor = C('#bfd9e6').lerp(C('#f2b98a'), low * 0.9).lerp(C('#31466b'), night);
     const grey = C('#76838a').lerp(C('#1f2c40'), night * 0.93), dark = C('#3c474d').lerp(C('#162031'), night * 0.9);
@@ -602,7 +623,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     U.uSnow.value = Math.max(g.snow || 0, Math.min(0.3, (g.ice || 0) * 0.3)); U.uIced.value = clamp(g.ice || 0); U.uHail.value = g.hailLie || 0; U.uWet.value = S.wet; U.uFlash.value = flash; U.uNight.value = night; U.uCover.value = now.cloud;
     U.uSky.value.copy(S.zen).lerp(S.hor, 0.55); U.uSun.value.copy(this.sunDir); U.uSunCol.value.copy(S.sun).multiplyScalar(S.i * 0.42); U.uAmb.value.copy(this.hemi.color).multiplyScalar(S.amb * 0.62);
     U.uRain.value = now.rain; U.uIce.value = lerp(U.uIce.value, smooth(-3, -9, now.temp), Math.min(1, dt * 0.3)); U.uFogCol.value.copy(fc); U.uFogD.value = fogD; U.uCamDist.value = this.rig.dist;
-    const h = g.center(g.hearth); this.lamp.position.set(h.x, g.hearth.y + 1.3, h.z + 0.4); this.lamp.intensity = night * (14 + Math.sin(g.real * 9) * 1.6 + Math.sin(g.real * 23) * 0.9) * (now.rain > 0.6 ? 0.5 : 1);
+    const h = g.center(g.hearth); this.lamp.position.set(h.x, g.hearth.y + 1.3, h.z + 0.4); this.lamp.intensity = night * (14 + Math.sin(g.real * 9) * 1.6 + Math.sin(g.real * 23) * 0.9) * (now.rain > 0.6 ? 0.5 : 1); U.uLamp.value.set(this.lamp.position.x, this.lamp.position.y, this.lamp.position.z, this.lamp.intensity);
   }
 
   updateCamera(dt) {
@@ -687,9 +708,10 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
       this.shadowDirty = this.grassDirty = true;
     }
     if (g.treesDirty && (this.frame % 2 === 0)) { g.treesDirty = false; this.updateTrees(); }
-    if (this.grassDirty && this.frame % 20 === 0) { this.grassDirty = false; this.updateGrass(); if (this.banksDirty) { this.banksDirty = false; this.root.remove(this.reeds, this.rocks); this.reeds.dispose(); this.rocks.geometry.dispose(); this.rocks.dispose(); this.buildBanks(); } }
+    if (this.grassDirty && this.frame % 20 === 0) { this.grassDirty = false; this.wildDirty = this.frame > 20; this.updateGrass(); if (!this.wildDirty) this.updateWild(); if (this.banksDirty) { this.banksDirty = false; this.root.remove(this.reeds, this.rocks); this.reeds.dispose(); this.rocks.geometry.dispose(); this.rocks.dispose(); this.buildBanks(); } }
+    if (this.wildDirty && this.frame % 20 === 7) { this.wildDirty = false; this.updateWild(); }
     if (Math.floor(g.t * 6) !== this.treeTick) { this.treeTick = Math.floor(g.t * 6); g.treesDirty = true; }
-    if (this.frame % (this.water.geometry.drawRange.count > 36000 ? 3 : 2) === 0) this.updateWater(); // a wide flood is a lot of water to shape
+    if (this.frame % (this.lite > 0 || this.water.geometry.drawRange.count > 36000 ? 3 : 2) === 0) this.updateWater(); // a wide flood is a lot of water to shape
     if (this.frame % 8 === 0) this.updateData();
     if (this.frame % 15 === 0) this.updateCrops();
     if (this.frame % 10 === 0) for (const b of g.buildings) if (b.prog < 1) { const m = this.bmesh.get(b.id); if (m && m.userData.step !== Math.floor(b.prog * 6)) this.syncBuilding(b); }
@@ -707,7 +729,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     this.updatePeople(g.real); this.updateHerds(g.real);
     this.updateLight(dt); this.updateCamera(dt); this.out?.update();
     this.U.uTime.value = time;
-    if (this.shadowDirty || this.frame % 4 === 0) { this.r.shadowMap.needsUpdate = true; this.shadowDirty = false; }
+    if (this.shadowDirty || this.frame % (this.lite > 0 ? 8 : 4) === 0) { this.r.shadowMap.needsUpdate = true; this.shadowDirty = false; }
   }
   /** Groves far from the eye are drawn with simpler trees. */
   thin() { const c = this.cam.position; for (const [id, m] of this.groves) { const s = m.boundingSphere, d = Math.hypot(c.x - s.center.x, c.y - s.center.y, c.z - s.center.z) - 22, g = (d > (m.geometry === this.treeLow[id % 4] ? 26 : 30) ? this.treeLow : this.treeGeos)[id % 4]; if (m.geometry !== g) m.geometry = g; } }
@@ -715,8 +737,10 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
 
   /** Trade sharpness for smoothness on slower phones. */
   adapt(ms) {
-    if (ms > 26) { this.slow++; this.fast = 0; } else if (ms < 15) { this.fast++; this.slow = Math.max(0, this.slow - 1); } else { this.slow = Math.max(0, this.slow - 1); this.fast = 0; }
-    if (this.slow > 45 && this.pr > 0.8) { this.pr = Math.max(0.8, this.pr - 0.25); this.slow = 0; this.resize(this.w, this.h); }
-    if (this.fast > 700 && this.pr < Math.min(this.maxPR, 1.75)) { this.pr = Math.min(this.maxPR, this.pr + 0.15); this.fast = 0; this.resize(this.w, this.h); }
+    if (ms > 26) { this.slow++; this.fast = 0; } else { this.slow = Math.max(0, this.slow - 1); if (ms < 18.5) this.fast++; else this.fast = 0; }
+    const step = (pr, lite) => { this.slow = this.fast = 0; if (lite !== this.lite) { this.lite = lite; this.tufts.count = Math.min(this.tuftsAll || 0, [5200, 3200, 1400][lite]); } if (pr !== this.pr) { this.pr = pr; this.resize(this.w, this.h); } }, lite = this.lite ||= 0;
+    if (this.slow > 45) { // the grass, and how often shadows are redrawn, go before sharpness does
+      if (this.frame - (this.rose ?? -9999) < 1200) this.wary = (this.wary || 1) * 3; if (!lite) step(this.pr, 1); else if (this.pr > 1) step(Math.max(1, this.pr - 0.25), lite); else if (lite < 2) step(this.pr, 2); else if (this.pr > 0.8) step(0.8, 2); else this.slow = 0;
+    } else if (this.fast > 700 * (this.wary || 1)) { const top = Math.min(this.maxPR, 1.75); if (this.pr < top) step(Math.min(top, this.pr + 0.25), lite); else if (lite) step(this.pr, lite - 1); else { this.fast = 0; return; } this.rose = this.frame; }
   }
 }

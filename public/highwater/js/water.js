@@ -60,8 +60,8 @@ export class Water {
     const { n, lo, hi, lo2, hi2 } = this, a = this.a || (this.a = new Int16Array(n)), b = this.b || (this.b = new Int16Array(n));
     for (let z = 0; z < n; z++) {
       let l = n, r = -1;
-      for (let k = Math.max(0, z - 1); k <= Math.min(n - 1, z + 1); k++) { l = Math.min(l, lo[k], lo2[k]); r = Math.max(r, hi[k], hi2[k]); }
-      a[z] = Math.max(0, l - 1); b[z] = r < 0 ? -1 : Math.min(n - 1, r + 1);
+      for (let k = z ? z - 1 : 0, e = z < n - 1 ? z + 1 : z; k <= e; k++) { if (lo[k] < l) l = lo[k]; if (lo2[k] < l) l = lo2[k]; if (hi[k] > r) r = hi[k]; if (hi2[k] > r) r = hi2[k]; }
+      a[z] = l > 0 ? l - 1 : 0; b[z] = r < 0 ? -1 : Math.min(n - 1, r + 1);
     }
     lo2.set(lo); hi2.set(hi);
   }

@@ -69,7 +69,7 @@ export function muck(b, fields, dung, dt) { for (const f of fields) if (f.prog >
 export function sicken(o, e, dt, r, hurt) {
   const P = o.people, was = o.bug || 0, fresh = []; let sick = 0; for (const p of P) if (p.sick > 0) sick++;
   o.bug = clamp(was + (e.foul - was * (0.32 + 0.2 * e.clean + 0.2 * Math.min(1, e.heal))) * dt); if (o.bug < 0.004) o.bug = 0;
-  const risk = (o.bug > 0.04 ? o.bug * 0.42 : 0) * (1 - e.clean) + sick / Math.max(8, P.length) * 0.3 * (1 - 0.5 * Math.min(1, e.heal)) * (1 - 0.4 * e.clean);
+  const risk = (o.bug > 0.04 ? o.bug * 0.42 : 0) * (1 - e.clean) + sick / Math.max(8, P.length) * 0.3 * (e.pass ?? 1) * (1 - 0.5 * Math.min(1, e.heal)) * (1 - 0.4 * e.clean);
   for (const p of P) {
     if (p.sick > 0) {
       p.sick -= dt * (0.42 + 0.35 * Math.min(1.5, e.heal)); hurt(p, 0.17 * dt);

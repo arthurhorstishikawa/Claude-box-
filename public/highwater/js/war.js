@@ -73,8 +73,8 @@ function land(g) {
 
 /** What a guard or an archer does while raiders are on the ground. */
 export function orders(g, p, b) {
-  if (p.hp < 0.35) return null; const c = g.center(b);
-  if (b.kind !== 'guard') return { key: 'w' + b.id, x: c.x, z: b.z + b.d - 0.5, target: b.id, act: 'work', tool: 'stand' };
+  if (p.hp < 0.35) return null; const c = b && g.center(b);
+  if (b && b.kind !== 'guard') return { key: 'w' + b.id, x: c.x, z: b.z + b.d - 0.5, target: b.id, act: 'work', tool: 'stand' };
   const [u] = near(g.raid.units, p.x, p.z, q => q.side === 'foe' && !q.swept); if (!u) return null;
   return { key: `foe${u.id},${u.x >> 1},${u.z >> 1}`, x: u.x, z: u.z, act: 'fight', near: 1.5, tool: 'spear', foe: u };
 }
@@ -84,7 +84,7 @@ export const foeNear = (g, p, r) => landed(g) && near(g.raid.units, p.x, p.z, q 
 export function stepRaid(g, dt) {
   const R = g.raid; if (!R?.units) return; const W = g.weather, now = W.now, w = g.water, r = g.rng, dead = new Set(), foes = R.units.filter(u => u.side === 'foe');
   const guards = soldiers(g).sort((a, b) => a.id - b.id), armed = new Set(guards.slice(0, Math.floor(g.arms)).map(p => p.id)), v0 = 2.7 * (1 - 0.3 * clamp(now.rain)) * (g.snow > 0.3 ? 0.7 : 1) * (g.ice > 0.3 ? 0.75 : 1);
-  const posted = new Set(guards.map(p => p.id)); let budget = 2; const vel = g._v || (g._v = { x: 0, z: 0 });
+  const levy = g.people.filter(p => p.at === 'fight' && !guards.includes(p)), posted = new Set([...guards, ...levy].map(p => p.id)); let budget = 2; const vel = g._v || (g._v = { x: 0, z: 0 });
   if (!R.rout) {
     const gone = R.slain + R.drowned; if (gone >= Math.max(2, R.n * 0.5)) rout(g, 'Half of them are down. The raiders run!');
     else if (W.gust > 72 || now.hail > 1.2 || W.twister) rout(g, `The ${W.twister ? 'twister' : now.hail > 1.2 ? 'hail' : 'wind'} has broken the raid. They run for cover!`);
@@ -103,6 +103,7 @@ export function stepRaid(g, dt) {
   // spears
   const strike = (u, s) => { u.hp -= s * 0.15 * dt; u.stun = 0.4; if (r.chance(dt * 1.6)) g.emit('clash', { x: u.x, y: u.y + 0.8, z: u.z }); };
   for (const p of guards) if (p.at === 'fight') { const [u, q] = near(foes, p.x, p.z, k => k.hp > 0); if (u && q < 2) { p.face = Math.atan2(u.x - p.x, u.z - p.z); strike(u, strength(p, armed.has(p.id))); } }
+  for (const p of levy) { const [u, q] = near(foes, p.x, p.z, k => k.hp > 0); if (u && q < 2) { p.face = Math.atan2(u.x - p.x, u.z - p.z); strike(u, 0.55 * strength(p, false)); } } // everyone drills: spears in unsure hands
   for (const a of R.units) if (a.side === 'ally' && !(a.delay > 0) && a.at === 'fight') { const [u, q] = near(foes, a.x, a.z, k => k.hp > 0); if (u && q < 2) strike(u, 1.4); }
   for (const u of foes) if (u.hp > 0 && !u.swept && !(u.delay > 0)) {
     const [a, q] = near([...g.people.filter(p => !p.inside && !p.away && !p.swept && (posted.has(p.id) || p.hp > 0.45)), // they came to rob: unarmed folk are knocked down, not hunted

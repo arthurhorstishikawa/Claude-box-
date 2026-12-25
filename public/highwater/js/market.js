@@ -1,6 +1,7 @@
 // Market days. People bring what they make, stand behind a stall or go round them, and go home with what they lacked.
 // Without coin two people must each want what the other has. With coin one is enough. Nothing here conjures coin:
 // it passes between purses and the village store, and only a mint or a caravan brings in more.
+import { share } from './laws.js';
 import { RATE } from './defs.js';
 import { grown } from './people.js';
 import { clamp } from './util.js';
@@ -76,7 +77,7 @@ function haggle(g, b, p, S) {
   };
   if (w && w.ware === v.wish && w.left > 0) {
     const price = priceOf(g, v.wish);
-    if (coin && has >= price) { p.purse = has - price; const due = price * 0.1; s.purse = (s.purse || 0) + price - due; g.res.coin += due; w.left--; return done(s.name, price); }
+    if (coin && has >= price) { p.purse = has - price; const due = price * share(g); s.purse = (s.purse || 0) + price - due; g.res.coin += due; w.left--; return done(s.name, price); }
     if (w.wish === v.ware || (v.ware === 'food' && w.ware !== 'food')) { w.left--; w.wish = wishFor(g, s, w.ware); return done(s.name); } // food is the one thing everybody takes
   }
   v.seen.push(v.k); if (next(v, S.filter(q => q.visit), S[0] ? g.people.filter(q => q.visit?.role === 'buy' && q.visit.m === b.id) : [])) return;

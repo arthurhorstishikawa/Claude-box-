@@ -11,6 +11,7 @@ import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
 import { mendAway } from './forest.js';
 import { EASE } from './market.js';
+import { effort, has, mood, mouthful, spread } from './laws.js';
 import { COAL, burns, stoke } from './engines.js';
 import { toil } from './heat.js';
 import { drive, threshed } from './power.js';
@@ -218,7 +219,7 @@ export class Realm {
     const pop = d.people.length, mouths = appetite(d.people, T.t), lean = R.food < pop * 4; if (lean) for (const b of d.buildings) if (at.has(b.id) && !['field', 'fold', 'fisher', 'glass', 'orchard'].includes(b.kind)) { free += at.get(b.id); at.delete(b.id); } // hungry villages drop everything and forage
     const cap = 90 + this.sum(d, 'cap'), gain = (k, n) => { R[k] = k === 'coin' ? R[k] + n : Math.min(Math.max(cap, R[k]), R[k] + n); };
     d.sharp = Math.max(0, (d.sharp || 0) - dt);
-    const tools = (d.known.tools ? 1.25 : 1) * (1 + 0.08 * (d.known.craft || 0)) * (d.sharp > 0 ? 1.2 : 1) * (1 + (d.paid || 0)) * (1 + 0.08 * (d.lit || 0)) * (1 + EASE * (d.bustle || 0)), bad = clamp(1 - Math.max(0, gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45, 0.15, 1), work = DUTY * (d.ease || 1) * tools * (0.65 + d.spirit * 0.5) * dt * toil(now.temp - 3);
+    const tools = (d.known.tools ? 1.25 : 1) * (1 + 0.08 * (d.known.craft || 0)) * (d.sharp > 0 ? 1.2 : 1) * (1 + (d.paid || 0)) * (1 + 0.08 * (d.lit || 0)) * (1 + EASE * (d.bustle || 0)), bad = clamp(1 - Math.max(0, gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45, 0.15, 1), work = DUTY * (d.ease || 1) * effort(d) * (has(d, 'rest') ? 5 / 6 : has(d, 'long') ? 1.1 : 1) * tools * (0.65 + d.spirit * 0.5) * dt * toil(now.temp - 3);
     if (d.nets) { const by = new Map(d.buildings.map(b => [b.id, b])); drive(d.nets, k => by.get(k), b => (b.prog < 1 || (q > (b.fq ?? 999) && !b.stilts) ? 0 : BUILD[b.kind].slots ? Math.min(1, at.get(b.id) || 0) : b.kind === 'thresher' ? 1 : b.kind === 'dynamo' ? 0.5 : 0), 1); }
     const wet = d.buildings.some(b => (b.kind === 'well' || (b.kind === 'cistern' && b.water > 0.1)) && b.prog >= 1); let saw = 0, bread = 0, heal = 0, keep = 0, warm = 0, beds = 0;
     for (const b of d.buildings) {
@@ -241,21 +242,21 @@ export class Realm {
     d.raidT ??= T.t + r.range(5, 9); if (now.temp < -4 || W.dryness > 0.8) d.raidT -= dt * 0.7; if (T.t > d.raidT && pop >= 22 && gust < 55 && q < 34 && now.rain < 0.5) this.raided(T, d, now, Math.max(3, Math.round(bandSize(pop, d.era) * r.range(0.5, 0.85))));
     for (const p of d.people) if (p.job && isPost(d.buildings.find(b => b.id === p.job)?.kind)) p.drill = Math.min(1, (p.drill || 0) + 0.1 * dt);
     // stomachs and hearths
-    R.food -= (mouths - Math.min(mouths, bread) / 3) * 0.78 * dt * ration(R.food / Math.max(0.1, mouths * 0.78)); const kept = clamp(keep / Math.max(1, R.food)); R.food -= Math.max(0, R.food) * (1 - 0.7 * kept) * dt * (d.known.smoke ? 0.006 : 0.018) * spoil(now.temp, d.buildings);
+    R.food -= (mouths - Math.min(mouths, bread) / 3) * 0.78 * dt * mouthful(d) * ration(R.food / Math.max(0.1, mouths * 0.78)); const kept = clamp(keep / Math.max(1, R.food)); R.food -= Math.max(0, R.food) * (1 - 0.7 * kept) * dt * (d.known.smoke ? 0.006 : 0.018) * spoil(now.temp, d.buildings);
     let burn = pop * Math.max(0, 7 - now.temp) * 0.017 * dt * (1 - (beds ? warm / Math.max(beds, pop) : 0)), fuel = R.coal > 5 ? burn * 0.75 : 0; R.coal = Math.max(0, (R.coal || 0) - fuel / COAL); burn -= fuel; const cold = burn > 0 && R.wood < burn; R.wood = Math.max(0, R.wood - burn);
     const starving = R.food <= 0; if (starving) R.food = 0;
-    d.spirit = clamp(d.spirit + (0.62 + (R.food > pop * 4 ? 0.12 : R.food < pop ? -0.3 : 0) - Math.max(0, pop - beds) / Math.max(1, pop) * 0.4 - (cold ? 0.2 : 0) + cheer(d.buildings, now.temp) + 0.08 * (d.bustle || 0) - d.spirit) * dt * 0.5);
+    d.spirit = clamp(d.spirit + (Math.min(1, 0.62 + (R.food > pop * 4 ? 0.12 : R.food < pop ? -0.3 : 0) - Math.max(0, pop - beds) / Math.max(1, pop) * 0.4 - (cold ? 0.2 : 0) + cheer(d.buildings, now.temp) + 0.08 * (d.bustle || 0)) + mood(d) - d.spirit) * dt * 0.5);
     T.want = starving || cold ? (T.want || 0) + dt : 0;
     if (starving && !T.cried) { T.cried = true; this.tell(T, 'we have no food left', 'bad'); } else if (R.food > pop * 2) T.cried = false;
     if (T.want > 0.8 && pop > 4 && r.chance(dt * 1.6)) { /* but a stubborn few always hold on */ this.lose(T, d, r, 'left, cold and hungry'); if (!T.snap) return; }
     { // fever after a flood, on the same rules as here
-      const H = d.buildings.filter(b => BUILD[b.kind].house && b.prog >= 1), S = sicken(d, { foul: Math.min(1.3, H.filter(b => q > (b.fq ?? 999) && !b.stilts && !BUILD[b.kind].floats).length / Math.max(3, H.length) * 2.4), clean: 1 - (d.buildings.some(b => b.kind === 'cistern' && b.water > 0.15) ? 0.5 : 1) * (d.known.boil ? 0.35 : 1) * (bathed(d.buildings) ? 0.65 : 1) * (d.buildings.some(b => b.kind === 'well') ? 0.8 : 1), heal, t: T.t }, dt, r, (p, n) => { p.hp = Math.max(0.02, p.hp - n * frail(p, T.t)); });
+      const H = d.buildings.filter(b => BUILD[b.kind].house && b.prog >= 1), S = sicken(d, { foul: Math.min(1.3, H.filter(b => q > (b.fq ?? 999) && !b.stilts && !BUILD[b.kind].floats).length / Math.max(3, H.length) * 2.4), clean: 1 - (d.buildings.some(b => b.kind === 'cistern' && b.water > 0.15) ? 0.5 : 1) * (d.known.boil ? 0.35 : 1) * (bathed(d.buildings) ? 0.65 : 1) * (d.buildings.some(b => b.kind === 'well') ? 0.8 : 1), heal, t: T.t, pass: (has(d, 'apart') ? 0.5 : 1) * spread(d) }, dt, r, (p, n) => { p.hp = Math.max(0.02, p.hp - n * frail(p, T.t)); });
       if (S.fresh.length && !d.fever) { d.fever = true; this.tell(T, 'fever has come after the flood', 'bad'); } else if (!S.sick && d.fever) d.fever = false; const gone = d.people.find(p => p.sick > 0 && p.hp <= 0.03); if (gone && d.people.length > 4) { d.people.splice(d.people.indexOf(gone), 1); mourn(d.people, gone, T.t, 'to fever'); this.tell(T, `${gone.name} died of fever`, 'bad'); }
     }
     const taught = d.buildings.some(b => b.kind === 'school' && b.prog >= 1 && at.get(b.id)); for (const p of d.people) { if (p.hp < 1 && !(p.sick > 0)) p.hp = Math.min(1, p.hp + (heal ? 0.8 : 0.35) * dt); if (p.job) learn(p, kind.get(p.job), dt * 0.2 * (taught ? 1.25 : 1)); }
     if (!(T.t < d.jobsT)) { d.jobsT = T.t + 0.25; this.jobs(d); }
     this.families(T, d, dt, r, beds - pop);
-    if (T.t > (d.arriveT || 0)) { d.arriveT = T.t + r.range(0.8, 1.6); const room = beds - pop, se = T.W.season(T.t); if (room > 0 && d.spirit > 0.48 && R.food > pop * (se === 3 ? 5 : se === 2 ? 4 : 2.5) && gust < 60) { const n = Math.min(room, r.int(1, 2) + Math.floor(pop * 0.04)); for (let i = 0; i < n; i++) this.join(d, null, T); } this.jobs(d); }
+    if (T.t > (d.arriveT || 0)) { d.arriveT = T.t + r.range(0.8, 1.6) * (has(d, 'open') ? 0.5 : 1); const room = beds - pop, se = T.W.season(T.t); if (room > 0 && !has(d, 'closed') && d.spirit > 0.48 && R.food > pop * (se === 3 ? 5 : se === 2 ? 4 : 2.5) && gust < 60) { const n = Math.min(room, r.int(1, 2) + Math.floor(pop * 0.04)); for (let i = 0; i < n; i++) this.join(d, null, T); } this.jobs(d); }
   }
 
   /** The trades of crafts.js, away from your eyes. True if this was one of them. */
