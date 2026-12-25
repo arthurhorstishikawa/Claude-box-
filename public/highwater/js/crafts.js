@@ -9,7 +9,7 @@ const up = b => b.prog >= 1;
 export const wheelRun = (q, temp, flooded) => (flooded || temp < -5 ? 0 : smooth(4.2, 7, q) * smooth(46, 34, q));
 export const wheelStuck = (q, temp, flooded) => (flooded || q > 40 ? 'flood' : temp < -5 ? 'frost' : q < 5 ? 'low' : '');
 /** Mouths fed on a third less by every stone that turns, of wind or water. */
-export const breadOf = list => list.reduce((s, b) => s + (b.kind === 'mill' ? 30 : b.kind === 'watermill' ? 45 : 0) * (b.power || 0), 0);
+export const breadOf = list => list.reduce((s, b) => s + (b.kind === 'mill' ? 30 : b.kind === 'watermill' ? 45 : 0) * (b.ungeared ? 0 : b.power || 0), 0);
 /** How gladly bees fly. */
 export const beeing = now => smooth(9, 18, now.temp) * (1 - smooth(20, 45, now.wind)) * (1 - smooth(0, 0.15, now.rain + now.snow)) * (1 - 0.5 * now.cloud);
 /** A fifth more from whatever flowers within 12 paces of a hive. */
@@ -48,16 +48,16 @@ export function crafts(g, b, dt, n, k, eff, cells) {
       b.look = orchardLook(b, now.temp); return true;
     }
     case 'hive': b.power = wet ? 0 : beeing(now) * (g.isNight ? 0 : 1) * (0.4 + 0.6 * b.hp); g.gain('food', 4.5 * b.power * dt); return true;
-    case 'watermill': { const q = g.weather.discharge; b.stuck = wheelStuck(q, now.temp, wet); b.power = lerp(b.power || 0, wheelRun(q, now.temp, wet) * Math.min(1, n) * eff, Math.min(1, dt * 20)); return true; }
+    case 'watermill': { const q = g.weather.discharge; b.stuck = b.race === 0 ? 'dry' : wheelStuck(q, now.temp, wet); b.power = lerp(b.power || 0, (b.race === 0 ? 0 : wheelRun(q, now.temp, wet)) * Math.min(1, n) * eff, Math.min(1, dt * 20)); return true; }
     case 'windpump': {
-      b.furl = g.weather.gust > 62; b.power = lerp(b.power || 0, b.furl || b.roof < 0.3 || now.temp < -3 ? 0 : smooth(5, 24, g.millWind(b)) * (0.4 + 0.6 * b.hp), Math.min(1, dt * 20)); b.drains = b.power > 0.03 ? drain(g, c.x, c.z, b.power * dt) : 0; return true;
+      b.furl = g.weather.gust > 62; b.power = lerp(b.power || 0, now.temp < -3 ? 0 : Math.max(b.drive || 0, b.furl || b.roof < 0.3 ? 0 : smooth(5, 24, g.millWind(b))) * (0.4 + 0.6 * b.hp), Math.min(1, dt * 20)); b.drains = drain(g, c.x, c.z, b.power * dt); return true;
     }
     case 'icehouse': { const was = b.ice || 0, low = g.water.h[idx(c.x | 0, c.z | 0)] > 0.1; b.ice = freeze(b.ice, now.temp, dt, low); if (was < 0.95 && b.ice >= 0.95) g.say('The ice house is packed for the summer', 'good', c); if (was > 0.02 && b.ice <= 0.02) g.say(low ? 'Floodwater has melted the ice' : 'The last of the ice has melted', 'warn', c); return true; }
     case 'bath': { const use = (0.5 + 0.02 * g.pop) * dt, ok = !wet && g.res.wood > 10; if (ok) g.res.wood -= use; b.lit = clamp((b.lit || 0) + (ok ? 6 : -4) * dt); return true; }
     case 'school': g.lore += k * eff * lessons(g.people.filter(p => !grown(p, g.t)).length); return true;
     case 'raft': { let deep = 0; for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) { const i = idx(x, z), h = g.water.h[i]; if (h > 0.03) deep = Math.max(deep, g.terrain.bed[i] + h - b.y); } b.lift = lerp(b.lift || 0, Math.max(0, deep - 0.12), Math.min(1, dt * 60)); return true; }
   }
-  return b.kind === 'hall' || b.kind === 'warehouse' || b.kind === 'cob';
+  return b.kind === 'hall' || b.kind === 'warehouse' || b.kind === 'cob' || b.kind === 'thresher';
 }
 
 export const PUMP = 14;

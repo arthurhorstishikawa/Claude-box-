@@ -3,12 +3,12 @@ import { N, KIND } from './terrain.js';
 const THREE = window.THREE;
 
 /** The colour of each kind of ground work, the same on its button as on the ground. */
-export const MARK = { levee: '#ffc93c', ditch: '#35e0e6', path: '#ff7ac8', pave: '#b9a5ff', plant: '#86ee5a', clear: '#ff5a4a' };
+export const MARK = { levee: '#ffc93c', ditch: '#35e0e6', path: '#ff7ac8', pave: '#b9a5ff', plant: '#86ee5a', shaft: '#ff9a3c', clear: '#ff5a4a' };
 const KINDS = Object.keys(MARK);
 
 /** Which kind of work lies finished on a square, if any. Trails worn by feet are nobody's plan, so they do not count. */
 export function laidAt(g, i) {
-  const r = g.road[i]; if (r === 1) return 'path'; if (r === 2) return 'pave';
+  if (g.shaft?.has(i)) return 'shaft'; const r = g.road[i]; if (r === 1) return 'path'; if (r === 2) return 'pave';
   if (g.water.levee[i] > 0.05) return 'levee';
   return g.terrain.kind[i] !== KIND.BED && g.terrain.bed[i] < g.terrain.base[i] - 0.1 && !g.occ[i] ? 'ditch' : null;
 }
@@ -25,7 +25,7 @@ export function marks(g, all) {
 
 const VS = `attribute vec4 aSide; attribute vec4 aAt; varying vec2 vU; varying vec4 vSide; varying float vPlan, vKind; varying vec3 vP;
   void main(){ vU = position.xz; vSide = aSide; vPlan = mod(aAt.w, 2.0); vKind = floor(aAt.w * 0.5 + 0.01); vP = vec3(position.x + aAt.x, aAt.y, position.z + aAt.z); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`;
-const FS = `varying vec2 vU; varying vec4 vSide; varying float vPlan, vKind; varying vec3 vP; uniform vec3 uCols[6]; uniform float uT, uPick, uSee, uFar;
+const FS = `varying vec2 vU; varying vec4 vSide; varying float vPlan, vKind; varying vec3 vP; uniform vec3 uCols[${KINDS.length}]; uniform float uT, uPick, uSee, uFar;
   void main(){
     vec4 e = mix(vec4(9.0), vec4(vU.x, 1.0 - vU.x, vU.y, 1.0 - vU.y), vSide); float d = min(min(e.x, e.y), min(e.z, e.w)), wide = 0.1 + uFar * 0.12;
     float line = step(d, wide), dark = step(d, wide * 1.6) - line;

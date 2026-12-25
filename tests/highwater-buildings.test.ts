@@ -9,7 +9,7 @@ import { BUILD, LORE, unlearned } from '../public/highwater/js/defs.js';
 // @ts-expect-error untyped module
 import { bees, cheer, crafts, freeze, orchard, spoil, wheelRun } from '../public/highwater/js/crafts.js';
 // @ts-expect-error untyped module
-import { idx } from '../public/highwater/js/terrain.js';
+import { KIND, idx } from '../public/highwater/js/terrain.js';
 
 const CALM = { wind: 12, rain: 0, cloud: 0.2, temp: 18, hail: 0, bolt: 0, snow: 0, dust: 0, glaze: 0, jam: 0, up: 0 };
 const wise = (seed = 5) => { const g = new Game(seed); g.era = 9; for (const k in LORE) g.known[k] = true; return g; };
@@ -50,9 +50,14 @@ describe('Highwater: what the new buildings do', () => {
     expect(wheelRun(12, 15, false)).toBeGreaterThan(0.9); expect(wheelRun(3, 15, false)).toBe(0); expect(wheelRun(60, 15, false)).toBe(0); expect(wheelRun(12, -12, false)).toBe(0); expect(wheelRun(12, 15, true)).toBe(0);
     const g = wise(), b = put(g, 'watermill'); g.weather.discharge = 14; under(g, {}); step(g, b, 0.5); expect(b.power).toBeGreaterThan(0.8); step(g, b, 0.5, 0); expect(b.power).toBeLessThan(0.05);
   });
-  it('a mill is turned to face the river, with a channel that just reaches it', () => {
-    const g = wise(), s = spot(g, 'watermill')!, f = g.canPlace('watermill', s[0], s[1]), rot = g.riverSide(f, 0), far = g.race(f, rot); expect(far).toBeGreaterThan(0); expect(far).toBeLessThanOrEqual(3);
-    for (let r = 0; r < 4; r++) if (g.race(f, r)) expect(far).toBeLessThanOrEqual(g.race(f, r)); const b = g.place('watermill', s[0], s[1], rot); expect(b.race).toBe(far); g.turn(b); expect(b.race).toBe(g.race(b, b.rot));
+  it('a mill is turned to face the river, and its wheel hangs down into the stream', () => {
+    for (const seed of [5, 9, 21, 33, 47]) {
+      const g = wise(seed); for (let i = 0; i < 200; i++) g.update(0.1); const s = spot(g, 'watermill')!, f = g.canPlace('watermill', s[0], s[1]), b = g.place('watermill', s[0], s[1], g.riverSide(f, 0)), [dx, dz] = [[1, 0], [0, -1], [-1, 0], [0, 1]][b.rot];
+      const i = idx(b.x + 1 + dx * b.race, b.z + 1 + dz * b.race), top = g.terrain.bed[i] + g.water.h[i], foot = b.y + 0.32 - b.big; expect(b.race).toBeGreaterThan(1); expect(b.race).toBeLessThan(6); expect(g.terrain.kind[i]).toBe(KIND.BED); expect(g.water.h[i]).toBeGreaterThan(0.3); expect(foot, 'dips in').toBeLessThan(top); expect(foot, 'clears the bed').toBeGreaterThan(g.terrain.bed[i] - 0.1);
+    }
+  });
+  it('a wheel turned away from the river stands still', () => {
+    const g = wise(), b = put(g, 'watermill'); g.weather.discharge = 14; under(g, {}); b.race = 0; step(g, b, 0.5); expect(b.power).toBeLessThan(0.01); expect(b.stuck).toBe('dry');
   });
   it('a wind pump dries the land round it when the wind blows, and leaves the river alone', () => {
     const wet = (wind: number) => {

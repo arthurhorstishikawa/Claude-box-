@@ -4,12 +4,13 @@ import { Globe, LAND } from './globe.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { seasonOf, YEAR } from './weather.js';
 import { GROWN, OLD, PACE, ageOf } from './people.js';
-import { MILL_Y, PUMP_Y, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
+import { Shafts } from './shafts.js';
+import { MILL_Y, PUMP_Y, wheelAt, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
 import { thinned } from './forest.js';
 import { Outland, TALL } from './outland.js';
 import { Marks, laidAt } from './marks.js';
 import { halfDay } from './climate.js';
-import { BUILD, faces } from './defs.js';
+import { BUILD, WHEELS, faces } from './defs.js';
 const THREE = window.THREE;
 
 const CH = 32; // terrain chunk size
@@ -225,7 +226,7 @@ export class World {
   // ---------------------------------------------------------------- load a game
   attach(game, realm) {
     if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
-    this.g = game; this.globe = realm ? realm.globe : new Globe(game.seed); this.cell = realm ? realm.home.cell : [0, 0]; this.soils = null; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root);
+    this.g = game; this.globe = realm ? realm.globe : new Globe(game.seed); this.cell = realm ? realm.home.cell : [0, 0]; this.soils = null; this.damp = game.weather.now ? clamp(Math.max(game.weather.now.rain > 0.03 ? 0.7 : 0, smooth(0.16, 0.02, game.weather.dryness ?? 1) * 0.6)) : 0; this.rem = null; this.root = new THREE.Group(); this.scene.add(this.root); this.marks = new Marks(this.root); this.shafts = null;
     this.chunks = []; this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++) for (let cx = 0; cx < N / CH; cx++) {
       const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround); m.receiveShadow = true; m.castShadow = true; this.root.add(m); this.chunks.push(m);
@@ -377,7 +378,7 @@ export class World {
     // undermined footings: the whole frame leans and sinks at one corner
     const lean = b.kind === 'field' || b.kind === 'bridge' ? 0 : (1 - (b.base ?? 1)) * 0.2; m.rotation.z = lean * (b.id % 2 ? 1 : -1); m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1); m.position.y = b.y - lean * 1.6;
     if (TURNS.has(b.kind) && b.prog >= 1) {
-      let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; if (b.kind === 'mill') q.position.set(0, MILL_Y, 1.36); else if (b.kind === 'windpump') { q.position.set(0, PUMP_Y, 0.68); q.scale.setScalar(0.5); } else q.position.set(1.32, 0.62, 0); m.add(q); } else q.geometry.dispose();
+      let q = m.children[0]; if (!q) { q = new THREE.Mesh(undefined, this.matModel); q.castShadow = true; if (b.kind === 'mill') q.position.set(0, MILL_Y, 1.36); else if (b.kind === 'windpump') { q.position.set(0, PUMP_Y, 0.68); q.scale.setScalar(0.5); } m.add(q); } else q.geometry.dispose(); if (WHEELS.includes(b.kind)) q.position.set(...wheelAt(b));
       q.geometry = rotor(b); m.userData.furl = !!b.furl;
     }
     m.userData.step = Math.floor(b.prog * 6); m.userData.water = Math.round((b.water || 0) * 6); m.userData.look = lookOf(b); this.shadowDirty = true;
@@ -647,7 +648,7 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
   ghost(kind, f, rot, ok) {
     if (this.gh) { this.root.remove(this.gh); this.gh.children[0].geometry.dispose(); this.gh = null; }
     if (!kind) return;
-    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, race: BUILD[kind].near === 'water' && TURNS.has(kind) ? this.g.race(f, rot) : 0, w: f.w, d: f.d, rot, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
+    const G = new THREE.Group(), m = new THREE.Mesh(building({ kind, race: WHEELS.includes(kind) ? this.g.race(f, rot) : undefined, big: 1.5, w: f.w, d: f.d, rot, prog: 1, hp: 1, id: 3, health: 1, sails: true }), ok ? this.ghostOk : this.ghostNo);
     m.rotation.y = kind === 'bridge' ? 0 : rot * Math.PI / 2; G.add(m);
     if (faces(kind)) { // an arrow on the ground shows which side the door is on
       const a = this.arrow ||= new THREE.ShapeGeometry(new THREE.Shape([[-0.26, 0], [-0.26, 0.6], [-0.7, 0.6], [0, 1.4], [0.7, 0.6], [0.26, 0.6], [0.26, 0]].map(p => new THREE.Vector2(...p)))).rotateX(Math.PI / 2), q = new THREE.Mesh(a, new THREE.MeshBasicMaterial({ color: '#ffd45e', side: THREE.DoubleSide, depthTest: false, transparent: true })); q.position.set(0, 0.3, (rot % 2 ? f.w : f.d) / 2 + 0.15); q.renderOrder = 9; m.add(q);
@@ -693,11 +694,12 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
       if (!MOVES.has(b.kind)) continue; const m = this.bmesh.get(b.id); if (!m || b.prog < 1) continue;
       if (b.kind === 'raft') { const v = b.lift || 0, k = Math.min(1, v * 3); m.position.y = b.y - (1 - (b.base ?? 1)) * 0.32 + v + Math.sin(g.real * 1.3 + b.id) * 0.05 * k; m.rotation.z = Math.sin(g.real * 0.9 + b.id) * 0.018 * k; this.moor(b, m, v); continue; }
       if (b.kind === 'orchard' || b.kind === 'icehouse') { if (m.userData.look !== lookOf(b)) this.syncBuilding(b); continue; }
-      if (b.kind === 'sawmill' || b.kind === 'watermill') { if (m.children[0]) m.children[0].rotation.x += (b.power || 0) * gdt * 1.7; continue; }
+      if (b.kind === 'sawmill' || b.kind === 'watermill') { if (m.children[0]) m.children[0].rotation.x += (b.kind === 'sawmill' && b.drive ? 0.4 : 1) * (b.power || 0) * gdt * 1.7 / (b.big || 1); continue; }
       if (b.kind !== 'mill' && b.kind !== 'windpump') { if (m.userData.water !== Math.round((b.water || 0) * 6)) this.syncBuilding(b); continue; }
       if (m.userData.furl !== !!b.furl) this.syncBuilding(b); const q = m.children[0]; if (!q) continue;
       m.userData.spin = lerp(m.userData.spin || 0, b.furl || b.roof < 0.12 ? 0 : clamp(g.millWind(b) / 26, 0, 4), Math.min(1, gdt * 0.8)); q.rotation.z -= m.userData.spin * gdt * 1.6;
     }
+    if ((this.shafts ||= new Shafts(this.root, this.matModel)).update(g, gdt)) this.shadowDirty = true;
     this.updatePeople(g.real); this.updateHerds(g.real);
     this.updateLight(dt); this.updateCamera(dt); this.out?.update();
     this.U.uTime.value = time;
