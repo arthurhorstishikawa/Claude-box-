@@ -1194,6 +1194,9 @@ export class Game {
     this.sky = { bow, lights };
     const see = (k, v, id, text) => { if (v > 0.45 && this.warned[k] !== id && !this.danger()) { this.warned[k] = id; this.spirit = clamp(this.spirit + 0.05); const S = this.book.sights || (this.book.sights = {}); S[k] = (S[k] || 0) + 1; this.say(text, 'good', { sky: k }); } };
     see('bow', bow, Math.floor(t * 2), 'A rainbow over the valley. Tap to look.'); see('lights', lights, night, 'Northern lights tonight. Tap to look.');
+    // a great storm is worth a look while it is still a way off
+    const h = this.terrain.home, W = this.weather, L = W.line, c = !L && (W.cells || []).find(q => q.form === 'super' && Math.hypot(q.x - h.x, q.z - h.z) < 190), id = L ? (L.a > -210 && L.a < -40 ? L.sys.id : 0) : c ? c.sys.id : 0;
+    if (id && this.warned.sight !== id && up > -0.1) { this.warned.sight = id; const o = W.over(h.x, h.z); if (o && o.part !== 'past') { const S = this.book.sights ||= {}, k = L ? 'shelf' : 'super'; S[k] = (S[k] || 0) + 1; this.say(L ? 'A shelf cloud is rolling in. Tap to look.' : 'A great turning storm is near. Tap to look.', 'warn', { sky: 'storm' }); } }
   }
 
   growField(b, dt, workers, cells) {

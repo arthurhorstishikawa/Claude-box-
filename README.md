@@ -154,6 +154,10 @@ JavaScript with a vendored three.js, so it needs no build step.
   Children play and eat less, the old bring lore, and heat, cold and hunger are hardest on both.
 - **A new start each time**: the first valley is drawn at random, from river valley, high valley, low
   country, dry country or deep forest, between 6 and 53 degrees north, and the world is laid out round it.
+- **Storm structure** (`storms.js`, `stormcloud.js`): strong storms are supercells with a turning
+  updraft, anvil, mammatus, flanking line, wall cloud and a rain-free base. Rain falls ahead of the
+  updraft, hail beside it, and twisters hang from the base, mirrored south of the equator. Squalls
+  roll in behind a shelf cloud, wind first and rain after.
 - **Woods that suffer and mend** (`forest.js`): storms snap branches, fire scorches, drought browns and
   standing water drowns; crowns regrow and broadleaves sprout from stump and root. Trees marked under
   Ground, Save are spared the axe, and free hands carry them water from river, well or cistern.

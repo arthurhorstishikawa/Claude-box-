@@ -112,14 +112,21 @@ class App {
   setSpeed(v) { if (v === SKIP) { this.skipTo = Math.floor(this.game.t - 0.2) + 1.2; this.skipping = this.game.t; } this.speed = v; document.querySelectorAll('#speed button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === v)); }
   ring() { if (!this.playing || this.game.over) return; this.game.ring(); this.game.autoRang = false; if (!this.game.bell) this.sound.play('good'); }
   /** Turn the view to a rainbow, opposite the sun, or to the northern lights. */
-  lookSky(k) { const r = this.world.rig, s = this.world.sunDir, h = this.game.terrain.home; let a = k === 'bow' ? Math.atan2(s.x, s.z) + (window.innerWidth < window.innerHeight ? 0.44 : 0) : 0; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.13; r.tdist = 40; r.tlift = 22; r.tx = h.x; r.tz = h.z; }
+  lookSky(k) { if (k === 'storm') { this.lookStorm(); return; } const r = this.world.rig, s = this.world.sunDir, h = this.game.terrain.home; let a = k === 'bow' ? Math.atan2(s.x, s.z) + (window.innerWidth < window.innerHeight ? 0.44 : 0) : 0; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.13; r.tdist = 40; r.tlift = 22; r.tx = h.x; r.tz = h.z; }
+  /** Turn to the storm that is standing nearest, low down, so that all of it shows. */
+  lookStorm() {
+    const r = this.world.rig, g = this.game, W = g.weather, h = g.terrain.home, L = W.line, c = (W.cells || []).find(q => q.form === 'super') || (W.cells || [])[0]; if (!L && !c) return;
+    const p = L ? { x: h.x + Math.cos(L.dir) * L.a, z: h.z + Math.sin(L.dir) * L.a } : c.base || c; let a = L ? Math.PI * 1.5 - L.dir - Math.PI + 0.45 : Math.atan2(h.x - p.x, h.z - p.z); while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832;
+    const near = L ? Math.abs(L.a) < 45 : Math.hypot(c.x - h.x, c.z - h.z) < c.rad * 1.5; // a line is best seen running away at a slant
+    this.ui.close(); r.tyaw = a; r.tpitch = near ? 0.16 : 0.12; r.tdist = 40; r.tlift = near ? 17 : L ? 25 : 42; r.tx = h.x; r.tz = h.z;
+  }
   /** Fly to the middle of a land that is known. */
   flyTo(cx, cz) { const r = this.world.rig, o = this.world.out; if (!o || !this.realm.knows(cx, cz)) return; this.ui.close(); r.tlift = 0; const L = o.globe.land(cx, cz), a = L.mark ? Math.atan2(L.mx - cx * 320 - 64, L.mz - cz * 320 - 64) : 0, d = !L.mark ? 0 : 9, x = (L.mark ? L.mx - Math.sin(a) * d : cx * 320 + 64) - o.off[0], z = (L.mark ? L.mz - Math.cos(a) * d : cz * 320 + 64) - o.off[1], far = Math.hypot(x - r.x, z - r.z) > 500; o.last = [cx, cz]; r.tx = x; r.tz = z; r.tpitch = 0.36; r.tdist = 58; if (L.mark) r.tyaw = r.yaw + ((a + 2.75 - r.yaw + Math.PI * 9) % (Math.PI * 2)) - Math.PI; if (far) { r.x = x + (r.x < x ? -90 : 90); r.z = z; } }
   /** Building and digging happen at home: come back first if the eye has wandered. */
   nearHome() { const r = this.world.rig, h = this.game.terrain.home; if (!this.world.within(r.tx, r.tz)) { r.tx = r.x = h.x; r.tz = r.z = h.z; r.y = this.game.ground(h.x, h.z); this.world.updateCamera(0.001); } }
   goTo(x, z) { const r = this.world.rig; r.tlift = 0; r.tpitch = Math.max(r.tpitch, 0.5); r.tx = x; r.tz = z; r.tdist = Math.min(r.tdist, 30); }
   /** Turn the eye to the coming storm. */
-  look(s) { const r = this.world.rig, g = this.game, h = g.terrain.home; const T = g.weather.twister; if (T) { r.tyaw = Math.atan2(h.x - T.x, h.z - T.z); r.tpitch = 0.24; r.tdist = 46; r.tlift = 14; r.tx = h.x; r.tz = h.z; return; } if (s) { let a = Math.PI / 2 - s.dir; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.2; r.tdist = 44; r.tlift = 19; r.tx = h.x; r.tz = h.z; } else { r.tx = g.terrain.riverX(h.z) - 6; r.tz = h.z; r.tpitch = 0.45; r.tdist = 38; r.tlift = 0; } }
+  look(s) { const r = this.world.rig, g = this.game, h = g.terrain.home; const T = g.weather.twister; if (T) { r.tyaw = Math.atan2(h.x - T.x, h.z - T.z); r.tpitch = 0.24; r.tdist = 46; r.tlift = 14; r.tx = h.x; r.tz = h.z; return; } if (s && (s === g.weather.line?.sys || (g.weather.cells || []).some(c => c.sys === s))) { this.lookStorm(); return; } if (s) { let a = Math.PI / 2 - s.dir; while (a - r.tyaw > Math.PI) a -= 6.2832; while (a - r.tyaw < -Math.PI) a += 6.2832; r.tyaw = a; r.tpitch = 0.2; r.tdist = 44; r.tlift = 19; r.tx = h.x; r.tz = h.z; } else { r.tx = g.terrain.riverX(h.z) - 6; r.tz = h.z; r.tpitch = 0.45; r.tdist = 38; r.tlift = 0; } }
   select(o) { this.sel = o; }
 
   // ---------------------------------------------------------------- placing

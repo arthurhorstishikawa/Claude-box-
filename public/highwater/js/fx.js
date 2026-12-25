@@ -5,6 +5,7 @@ import { clamp, hash2, lerp, smooth } from './util.js';
 import { mesh, part } from './models.js';
 import { BIG } from './weather.js';
 import { BUILD } from './defs.js';
+import { SUPER, UP, curtain, rank, shelf } from './stormcloud.js';
 const THREE = window.THREE;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const BASE = 46; // cloud base height
@@ -44,7 +45,7 @@ export class Fx {
   constructor(world) {
     this.w = world; this.U = world.U; this.grp = new THREE.Group(); world.scene.add(this.grp);
     this.flash = 0; this.bolts = []; this.queue = [];
-    this.makeSky(); this.makeClouds(); this.makePrecip(); this.makeParticles(); this.makeDebris(); this.makeShafts(); this.makeFunnel(); this.makeWall(); this.makeBow();
+    this.makeSky(); this.makeClouds(); this.makePrecip(); this.makeParticles(); this.makeDebris(); this.makeShafts(); this.makeFunnel(); this.makeWall(); this.makeBow(); this.makeStorms();
   }
 
   makeSky() {
@@ -56,22 +57,23 @@ export class Fx {
   makeClouds() {
     this.cu = { uTop: { value: new THREE.Color() }, uBot: { value: new THREE.Color() }, uFogCol: this.U.uFogCol, uSun: this.U.uSun, uCamDist: this.U.uCamDist, uFlash: this.U.uFlash, uBoltAt: { value: V() }, uTime: this.U.uTime };
     const mat = (grow) => new THREE.ShaderMaterial({
-      uniforms: { ...this.cu, uFade: { value: 1 }, uDark: { value: 0 } },
+      uniforms: { ...this.cu, uFade: { value: 1 }, uDark: { value: 0 }, uGreen: { value: 0 }, uInk: { value: 0 }, uNear: this.near ||= { value: 1 } },
       vertexShader: 'varying vec3 vW, vN; varying float vD, vH; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normal; vH = color.r; vec4 m = viewMatrix * w; vD = -m.z; gl_Position = projectionMatrix * m; }'.replace('varying', 'attribute vec3 color; varying'),
-      fragmentShader: `varying vec3 vW, vN; varying float vD, vH; uniform vec3 uTop, uBot, uFogCol, uSun, uBoltAt; uniform float uCamDist, uFlash, uFade, uDark, uTime;
+      fragmentShader: `varying vec3 vW, vN; varying float vD, vH; uniform vec3 uTop, uBot, uFogCol, uSun, uBoltAt; uniform float uCamDist, uFlash, uFade, uDark, uTime, uGreen, uInk, uNear;
         float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
         void main(){
           // Clouds between the eye and the valley dissolve so the view stays clear.
-          float a = smoothstep(uCamDist * 1.25 + 12.0, uCamDist * 1.25 + 60.0, vD) * uFade; if (a < ign(gl_FragCoord.xy) + 0.004) discard;
-          float l = 0.55 + 0.45 * max(dot(vN, uSun), 0.0) + 0.12 * vN.y; float h = smoothstep(${BASE - 4}.0, ${BASE + 46}.0, vW.y);
-          vec3 c = mix(uBot, uTop, clamp(h * 0.9 + vH * 0.25 + 0.28 * max(vN.y, 0.0), 0.0, 1.0)) * l; c *= 1.0 - uDark * (1.0 - h) * 0.55;
+          float a = smoothstep(mix(9.0, uCamDist * 1.25 + 12.0, uNear), mix(24.0, uCamDist * 1.25 + 60.0, uNear), vD) * uFade; if (a < ign(gl_FragCoord.xy) * 0.99 + 0.004) discard;
+          float l = 0.55 + 0.45 * max(dot(vN, uSun), 0.0) + 0.12 * vN.y; float h = smoothstep(${BASE - 4}.0 + uInk * 9.0, ${BASE + 46}.0 + uInk * 8.0, vW.y);
+          vec3 c = mix(mix(uBot, vec3(0.105, 0.135, 0.155) * (0.35 + 0.65 * length(uTop)), uInk), uTop, clamp(h * 0.9 + (vH * 0.25 + 0.28 * max(vN.y, 0.0)) * (1.0 - uInk * 0.62 * (1.0 - h)), 0.0, 1.0)) * l; c *= mix(1.0, 0.45 + 1.05 * vH, uInk * (1.0 - 0.75 * h)); c *= 1.0 - uDark * (1.0 - h) * 0.55; c = mix(c, c * vec3(0.72, 1.12, 0.92), uGreen * (1.0 - h));
           float g = uFlash * exp(-distance(vW, uBoltAt) * 0.022); c += vec3(0.75, 0.82, 1.2) * g * 2.2;
-          c = mix(c, uFogCol, clamp(1.0 - exp(-vD * 0.0019), 0.0, 0.8));
+          c = mix(c, uFogCol, clamp(1.0 - exp(-vD * 0.0019), 0.0, 0.8) * (1.0 - 0.45 * uInk));
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     });
+    this.cloudMat = mat;
     const blob = (list, seed) => {
       const B = list.map(([x, y, z, s, sy], k) => { const v = Math.floor(hash2(k, seed) * 255); return [x - s / 2, y, z - s / 2, s, sy || s * 0.7, s, `rgb(${v},${v},${v})`, { bottom: 1 }]; });
       return mesh(B, seed, 0);
@@ -93,15 +95,43 @@ export class Fx {
 
   /** Grey curtains of rain hanging under distant storm cells. */
   makeShafts() {
-    this.shafts = [];
-    for (let i = 0; i < 3; i++) {
-      const g = new THREE.CylinderGeometry(30, 34, BASE + 6, 28, 1, true); g.translate(0, (BASE + 6) / 2, 0);
+    this.shafts = []; const round = () => { const g = new THREE.CylinderGeometry(30, 34, BASE + 6, 28, 1, true); g.translate(0, (BASE + 6) / 2, 0); return g; };
+    for (const [g, rep] of [[round(), 1], [round(), 1], [round(), 1], [round(), 1], [curtain(170, 150, BASE + 2), 3]]) { // three cells, the hail core of a supercell, and a squall's curtain
       const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uNoise: this.U.uNoise, uTime: this.U.uTime, uCamDist: this.U.uCamDist, uK: { value: 0 }, uCol: { value: new THREE.Color('#5d6a70') }, uFlash: this.U.uFlash },
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uNoise: this.U.uNoise, uTime: this.U.uTime, uCamDist: this.U.uCamDist, uK: { value: 0 }, uCol: { value: new THREE.Color('#5d6a70') }, uRep: { value: rep }, uFlash: this.U.uFlash },
         vertexShader: 'varying vec2 vU; varying float vD; varying vec3 vN2; void main(){ vU = uv; vec4 m = modelViewMatrix * vec4(position, 1.0); vD = -m.z; vN2 = normalize(normalMatrix * normal); gl_Position = projectionMatrix * m; }',
-        fragmentShader: 'varying vec2 vU; varying float vD; varying vec3 vN2; uniform sampler2D uNoise; uniform float uTime, uK, uCamDist, uFlash; uniform vec3 uCol; void main(){ float n = texture2D(uNoise, vec2(vU.x * 9.0, vU.y * 0.35 + uTime * 0.35)).b * 0.6 + texture2D(uNoise, vec2(vU.x * 3.0 + 0.3, vU.y * 0.12 + uTime * 0.16)).a * 0.5; float a = smoothstep(0.2, 0.8, n) * uK * 0.55 * smoothstep(0.05, 0.6, abs(vN2.z)) * smoothstep(0.0, 0.12, vU.y) * smoothstep(uCamDist * 1.1 + 8.0, uCamDist * 1.1 + 70.0, vD); gl_FragColor = vec4(uCol * (1.0 + uFlash), a); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
+        fragmentShader: 'varying vec2 vU; varying float vD; varying vec3 vN2; uniform sampler2D uNoise; uniform float uTime, uK, uCamDist, uFlash, uRep; uniform vec3 uCol; void main(){ float n = texture2D(uNoise, vec2(vU.x * 9.0 * uRep, vU.y * 0.35 + uTime * 0.35)).b * 0.6 + texture2D(uNoise, vec2(vU.x * 3.0 * uRep + 0.3, vU.y * 0.12 + uTime * 0.16)).a * 0.5; float a = smoothstep(0.2, 0.8, n) * uK * 0.55 * smoothstep(0.05, 0.6, abs(vN2.z)) * smoothstep(0.0, 0.12, vU.y) * smoothstep(uCamDist * 1.1 + 8.0, uCamDist * 1.1 + 70.0, vD); gl_FragColor = vec4(uCol * (1.0 + uFlash), a); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }',
       }));
       m.visible = false; m.frustumCulled = false; m.renderOrder = 4; this.grp.add(m); this.shafts.push(m);
+    }
+  }
+
+  /** The great storms are built one part at a time, between frames, so that nobody waits for them. */
+  makeStorms() {
+    const grp = () => { const g = new THREE.Group(); g.visible = false; this.grp.add(g); return g; }, add = (to, geo, mat) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; to.add(m); return m; };
+    const S = this.big = grp(), T = this.lineCloud = grp(), sm = S.mat = this.cloudMat(), lm = T.mat = this.cloudMat(); sm.uniforms.uDark.value = 0.7; lm.uniforms.uDark.value = 0.35; sm.uniforms.uInk.value = lm.uniforms.uInk.value = 0.85;
+    const turn = S.turn = new THREE.Group(), low = S.low = new THREE.Group(); for (const g of [turn, low]) { g.position.set(UP[0], 0, UP[1]); S.add(g); }
+    this.lips = [0, 1, 2].map(() => { const g = grp(); g.mat = this.cloudMat(); g.mat.uniforms.uDark.value = 0.35; g.mat.uniforms.uInk.value = 0.7; return g; });
+    this.build = [() => add(S, SUPER.deck(), sm), () => add(turn, SUPER.drum(), sm), () => add(low, SUPER.wall(), sm), () => { const m = add(S, SUPER.tail(), sm); m.position.set(UP[0], 0, UP[1]); }, () => add(S, SUPER.head(), sm), () => add(S, SUPER.anvil(), sm), () => add(S, SUPER.mamma(), sm),
+      () => add(T, shelf(170, 160, 7, 4.4, 1), lm), () => add(T, shelf(170, 160, 7, 4.4, -1), lm), () => add(T, rank(170, 160, 9, 0), lm), () => add(T, rank(170, 160, 9, 1), lm), () => add(T, rank(170, 160, 9, 2), lm), () => { const g = shelf(40, 35, 5, 4); for (const l of this.lips) add(l, g, l.mat); }];
+  }
+  /** Put every storm cloud where the weather says it stands. */
+  updateStorms(gdt, time, cells, hor) {
+    if (this.build.length && (cells.length || this.g.weather.line || (this.w.frame % 12 === 0 && time > 2))) this.build.shift()();
+    this.near.value = smooth(0.2, 0.42, this.w.rig.pitch); // clouds only need to part for an eye that looks down through them
+    const S = this.big, W = this.g.weather, hail = this.shafts[3], main = cells.find(c => c.form === 'super'); S.visible = hail.visible = !!main;
+    const T = this.lineCloud, L = W.line, C = this.shafts[4]; T.visible = C.visible = !!L;
+    this.lips.forEach((l, i) => { const c = cells[i]; l.visible = !!c && c.form !== 'super' && c.p > 0.4; if (!l.visible) return; const t = this.towers[i], k = t.scale.x; l.position.set(c.x, BASE - 2, c.z); l.rotation.y = -c.sys.dir; l.scale.set(k * 1.35, k, k * 1.35); l.mat.uniforms.uFade.value = t.material.uniforms.uFade.value; });
+    if (main) {
+      const k = main.rad / 50 * (0.9 + 0.2 * main.p), tall = 0.85 + main.p * 0.3, f = 1 - smooth(260, 350, Math.hypot(main.x - 64, main.z - 64)), u = S.mat.uniforms, spin = time * 0.05 * (0.6 + main.p);
+      S.position.set(main.x, BASE - 2, main.z); S.rotation.y = -main.sys.dir; S.scale.set(k, k * tall, k * main.hand); S.turn.rotation.y = spin % 6.283; S.low.rotation.y = spin * 4 % 6.283;
+      u.uFade.value = f; u.uGreen.value = clamp(W.now.hail * 0.4 + (main.sys.type === 'thunder' ? 0.15 : 0.45)) * (1 - this.w.night);
+      hail.position.set(main.hail.x, 4, main.hail.z); hail.scale.set(k * 0.36, 1, k * 0.36); hail.material.uniforms.uK.value = f * (main.sys.type === 'thunder' ? 0.45 : 1.1); hail.material.uniforms.uCol.value.copy(hor).lerp(this._pale ||= new THREE.Color('#dfeee6'), 0.5).multiplyScalar(0.95 * (1 - this.w.night * 0.6));
+    }
+    if (L) {
+      const x = 64 + Math.cos(L.dir) * L.a, z = 64 + Math.sin(L.dir) * L.a, tall = 0.8 + 0.35 * L.p; T.position.set(x, BASE - 4, z); T.rotation.y = -L.dir; T.scale.set(1, tall, 1); T.mat.uniforms.uFade.value = L.k; T.mat.uniforms.uGreen.value = 0.3 * L.p * (1 - this.w.night);
+      C.position.set(x, 0, z); C.rotation.y = -L.dir; C.material.uniforms.uK.value = L.k * (0.9 + 0.5 * L.p); C.material.uniforms.uCol.value.copy(hor).multiplyScalar(0.6);
+      if (Math.random() < gdt * 0.5 * L.p * L.k) this.sheet(x - Math.cos(L.dir) * 45 - Math.sin(L.dir) * (Math.random() * 300 - 150), z - Math.sin(L.dir) * 45 + Math.cos(L.dir) * (Math.random() * 300 - 150));
     }
   }
 
@@ -266,17 +296,18 @@ export class Fx {
   updateFunnel(gdt, time) {
     const g = this.g, T = g.weather.twister, m = this.funnel; m.visible = !!T; if (!T) return;
     const M = this._m || (this._m = new THREE.Matrix4()), Q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), base = new THREE.Color('#4a4a48').lerp(this.w.air.hor, 0.35).multiplyScalar(1 - this.w.night * 0.6), dirt = new THREE.Color('#6b5038').multiplyScalar(1 - this.w.night * 0.6);
-    const top = BASE + 4, foot = g.ground(clamp(T.x, 1, N - 2), clamp(T.z, 1, N - 2)), H = top - foot, reach = 0.15 + 0.85 * T.k; // it lowers from the cloud and lifts back into it
+    const way = g.weather.lat < 0 ? 1 : -1; // against the clock north of the equator, with it to the south
+    const top = BASE - 6, foot = g.ground(clamp(T.x, 1, N - 2), clamp(T.z, 1, N - 2)), H = top - foot, reach = 0.15 + 0.85 * T.k; // it lowers from the cloud and lifts back into it
     this.fseed.forEach((q, i) => {
       const y = 1 - (1 - q.u) * reach, rad = T.rad * (0.32 + 0.5 * y + 3.6 * y * y * y) * (0.86 + 0.28 * q.r) * (q.junk && y < 0.25 ? 1.9 : 1);
-      const a = q.a + time * (9 - 5.5 * y), sway = Math.sin(time * 0.9 + y * 4) * 2.2 * y * (1 - y) * 2, lean = -9 * y * (1 - y * 0.4);
+      const a = q.a + time * way * (9 - 5.5 * y), sway = Math.sin(time * 0.9 + y * 4) * 2.2 * y * (1 - y) * 2, lean = -9 * y * (1 - y * 0.4);
       const cx = T.x + Math.cos(T.sys.dir) * lean + sway, cz = T.z + Math.sin(T.sys.dir) * lean + sway * 0.6, s = (0.45 + 1.5 * y) * (0.55 + q.s * 0.7) * (q.junk ? 0.7 : 1);
       e.set(q.junk ? time * 5 + i : 0, -a, 0); Q.setFromEuler(e); M.compose(V(cx + Math.cos(a) * rad, foot + y * H, cz + Math.sin(a) * rad), Q, V(s * 0.8, s * (1.1 + y), s * 2.1)); m.setMatrixAt(i, M);
       m.setColorAt(i, c.copy(base).lerp(dirt, y < 0.3 ? (1 - y / 0.3) * 0.7 : 0).multiplyScalar(0.72 + 0.5 * q.s));
     });
     m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
     if (T.k > 0.6 && T.x > 0 && T.x < N && T.z > 0 && T.z < N) {
-      for (let k = 0; k < 3; k++) { const a = Math.random() * 6.283, r = T.rad * (0.6 + Math.random()); this.puff({ x: T.x + Math.cos(a) * r, y: foot + 0.3, z: T.z + Math.sin(a) * r, vx: -Math.sin(a) * 13, vz: Math.cos(a) * 13, vy: 3 + Math.random() * 7, g: -3, s: 0.35, grow: 0.5, c: k ? '#7a6248' : '#5c7a3a', life: 1.3, wind: 0.1, drag: 0.3 }); }
+      for (let k = 0; k < 3; k++) { const a = Math.random() * 6.283, r = T.rad * (0.6 + Math.random()); this.puff({ x: T.x + Math.cos(a) * r, y: foot + 0.3, z: T.z + Math.sin(a) * r, vx: -Math.sin(a) * 13 * way, vz: Math.cos(a) * 13 * way, vy: 3 + Math.random() * 7, g: -3, s: 0.35, grow: 0.5, c: k ? '#7a6248' : '#5c7a3a', life: 1.3, wind: 0.1, drag: 0.3 }); }
       const d = Math.hypot(T.x - this.w.rig.x, T.z - this.w.rig.z); this.w.shake = Math.max(this.w.shake || 0, 0.16 * clamp(1 - d / 45));
     }
   }
@@ -304,12 +335,13 @@ export class Fx {
     });
     const cells = W.cells || [];
     for (let i = 0; i < 3; i++) {
-      const c = cells[i], t = this.towers[i], sh = this.shafts[i]; t.visible = sh.visible = !!c; if (!c) continue;
+      const c = cells[i], t = this.towers[i], sh = this.shafts[i]; sh.visible = !!c; t.visible = !!c && c.form !== 'super'; if (!c) continue; const o = c.rain || c;
       const far = Math.hypot(c.x - 64, c.z - 64), f = 1 - smooth(230, 330, far), k = c.rad / 50 * (0.85 + 0.3 * c.p) * c.k ** 0.3;
       t.position.set(c.x, BASE - 2, c.z); t.scale.set(k, k * (0.85 + c.p * 0.35), k); t.rotation.y = -c.sys.dir; t.material.uniforms.uFade.value = f; t.material.uniforms.uDark.value = 0.75;
-      sh.position.set(c.x, 4, c.z); sh.scale.set(k, 1, k); sh.material.uniforms.uK.value = f * (0.5 + c.p * 0.6); sh.material.uniforms.uCol.value.copy(S.hor).multiplyScalar(0.62);
+      sh.position.set(o.x, 4, o.z); sh.scale.set(k, 1, k * (c.rain ? 0.78 : 1)); sh.rotation.y = -c.sys.dir; sh.material.uniforms.uK.value = f * (0.5 + c.p * 0.6); sh.material.uniforms.uCol.value.copy(S.hor).multiplyScalar(0.62);
       if (Math.random() < gdt * 0.16 * c.p * f && far < 260) this.sheet(c.x + Math.random() * 40 - 20, c.z + Math.random() * 40 - 20);
     }
+    this.updateStorms(gdt, time, cells, S.hor);
     if (g.weather.demo && Math.random() < gdt * 0.2) this.sheet(64 + Math.random() * 200 - 100, -60);
     // precipitation follows the eye
     const b = clamp(r.dist * 1.7, 30, 110), fx = r.x + Math.sin(r.yaw) * r.dist * 0.3, fz = r.z + Math.cos(r.yaw) * r.dist * 0.3;

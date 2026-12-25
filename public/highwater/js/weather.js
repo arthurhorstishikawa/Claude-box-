@@ -5,6 +5,7 @@
 // simply the same function evaluated ahead with an honest amount of error mixed in.
 import { Rng, clamp, hash2, lerp, smooth, wobble } from './util.js';
 import { SITES, coastOf, latOf, siteOf } from './terrain.js';
+import { dress, lineAt, overhead, squallRain, squallWind, PART } from './storms.js';
 import { flipOf, leanOf, swingOf } from './climate.js';
 
 export const SEASON = 6, YEAR = 24;
@@ -271,7 +272,7 @@ export class Weather {
         case 'frost': o.temp -= k * (7 + 6 * p); o.wind *= 1 - 0.5 * k; break;
         case 'snow': o.snow += k * (0.3 + 0.4 * p); o.wind += k * (4 + 14 * p); o.temp = Math.min(o.temp, -1) - k * 2; break;
         case 'blizzard': o.snow += k * (0.6 + 0.4 * p); o.wind += k * (42 + 46 * p); o.temp = Math.min(o.temp, -3) - k * 5; break;
-        case 'squall': o.wind += k * (58 + 62 * p); o.rain += k * 0.65; o.up += k * 0.25; o.bolt += k * 0.3; o.temp -= k * (5 + 0.55 * Math.max(0, o.temp - 20)); break;
+        case 'squall': { const u = (t - s.t0 - shift) / s.dur; o.wind += squallWind(u) * (58 + 62 * p); o.rain += squallRain(u) * 0.8; } o.up += k * 0.25; o.bolt += k * 0.3; o.temp -= k * (5 + 0.55 * Math.max(0, o.temp - 20)); break;
         case 'twister': o.rain += k * (0.3 + 0.3 * p); o.up += k * 0.25; o.wind += k * (26 + 26 * p); o.bolt += k * (0.4 + 0.4 * p); o.hail += k * k * 1.4 * p; o.temp -= 5 * k; break;
         case 'icestorm': o.temp = Math.min(o.temp, -0.6) - k * 1.2; o.rain += k * (0.3 + 0.3 * p); o.glaze += k * (0.45 + 0.55 * p); o.wind += k * (6 + 18 * p); break;
         case 'dust': o.dust += k * (0.45 + 0.55 * p); o.wind += k * (34 + 40 * p); o.temp += k * 4; break;
@@ -292,22 +293,30 @@ export class Weather {
     const out = [];
     for (const s of this.systems) {
       if (!s.cells || s.ghost || t < s.t0 - 0.35 || t > s.t0 + s.dur + 0.3) continue;
-      const travel = (t - (s.t0 + s.dur * 0.52)) / s.dur * 330;
+      const travel = Weather.travel(s, t), hand = this.lat < 0 ? -1 : 1;
       const cx = Math.cos(s.dir), cz = Math.sin(s.dir);
-      for (const c of s.cells) {
-        const a = travel - c.lag;
-        out.push({ x: 64 + cx * a - cz * c.side, z: 64 + cz * a + cx * c.side, rad: c.rad, k: c.k, p: s.power, sys: s, c });
-      }
+      s.cells.forEach((c, i) => {
+        let a = travel - c.lag, side = c.side;
+        if (s.type === 'twister' && !i) { a = travel - PART.base[0] * c.rad; side = this.track(s, t) - PART.base[1] * hand * c.rad; } // the twister hangs from the storm's own base
+        out.push(dress({ x: 64 + cx * a - cz * side, z: 64 + cz * a + cx * side, rad: c.rad, k: c.k, p: s.power, sys: s, c }, !i, hand));
+      });
     }
     return out;
   }
+
+  /** How far along its way a storm with towers is: 0 as it crosses the middle of the valley. */
+  static travel(s, t) { return (t - (s.t0 + s.dur * 0.52)) / s.dur * 330; }
+  /** How far to the side a twister wanders. */
+  track(s, t) { return s.side + 9 * wobble(clamp(((t - s.t0) / s.dur - 0.3) / 0.45) * 5, s.id * 3.7); }
+  /** What stands over a spot right now: which part of which storm. */
+  over(x, z) { return this.now ? overhead(this.cells || [], this.line, this.now, x, z) : null; }
 
   /** A twister's foot, if one is on the ground: it wanders across the valley in its own time. */
   twisterAt(t) {
     for (const s of this.systems) {
       if (s.type !== 'twister' || s.ghost) continue;
       const u = ((t - s.t0) / s.dur - 0.3) / 0.45; if (u <= 0 || u >= 1) continue;
-      const a = lerp(-78, 78, u), side = s.side + 9 * wobble(u * 5, s.id * 3.7), cx = Math.cos(s.dir), cz = Math.sin(s.dir);
+      const a = Weather.travel(s, t), side = this.track(s, t), cx = Math.cos(s.dir), cz = Math.sin(s.dir);
       return { x: 64 + cx * a - cz * side, z: 64 + cz * a + cx * side, rad: 2.4 + 2.6 * s.power, k: smooth(0, 0.12, u) * (1 - smooth(0.88, 1, u)), p: s.power, sys: s };
     }
     return null;
@@ -329,23 +338,26 @@ export class Weather {
     return (130 + 130 * w.p) * w.k * (d < w.rad ? 1 : Math.exp(-(d - w.rad) / w.rad * 1.1));
   }
 
+  /** How much a supercell's updraft holds up over a spot: 1 right under the rain-free base. */
+  static held(c, x, z) { return c.base ? Math.exp(-((x - c.base.x) ** 2 + (z - c.base.z) ** 2) / (c.rad * c.rad * 0.09)) : 0; }
   /** Rain rate 0..1 at a spot on the map. */
   rainAt(x, z, now, cells) {
     if (!now.rain) return 0;
     if (!cells.length || !(now.storm && now.storm.cells)) return now.rain;
-    let r = now.rain * 0.15;
+    let r = now.rain * 0.15, dry = 0;
     for (const c of cells) {
-      const d2 = ((x - c.x) ** 2 + (z - c.z) ** 2) / (c.rad * c.rad * 0.55);
+      const o = c.rain || c, d2 = ((x - o.x) ** 2 + (z - o.z) ** 2) / (c.rad * c.rad * 0.55);
       if (d2 < 9) r += Math.exp(-d2) * c.k * (0.5 + 0.5 * c.p);
+      dry = Math.max(dry, Weather.held(c, x, z));
     }
-    return Math.min(1, r);
+    return Math.min(1, r) * (1 - 0.85 * dry); // the updraft holds the rain up
   }
   hailAt(x, z, now, cells) {
     if (now.hail < 0.05) return 0;
     let r = 0;
     for (const c of cells) {
-      const d2 = ((x - c.x) ** 2 + (z - c.z) ** 2) / (c.rad * c.rad * 0.34);
-      if (d2 < 9) r = Math.max(r, Math.exp(-d2) * c.k);
+      const o = c.hail || c, d2 = ((x - o.x) ** 2 + (z - o.z) ** 2) / (c.rad * c.rad * 0.34);
+      if (d2 < 9) r = Math.max(r, Math.exp(-d2) * c.k * (1 - 0.85 * Weather.held(c, x, z)));
     }
     return this.demo ? now.hail : now.hail * Math.min(1, r * 1.25);
   }
@@ -374,7 +386,7 @@ export class Weather {
     this.gust = s.wind * Math.max(0.3, g);
     this.dryness = clamp((this.dryness ?? 0.2) + (drying(s.temp, this.arid) * (1 - s.cloud * 0.5) * 1.25 - s.rain * 1.3 - s.snow * 0.6) * dtDays, 0, 1.3);
     if (!this.demo) s.dust *= smooth(0.25, 0.45, this.dryness); // damp ground gives up no dust, whatever the wind
-    this.cells = this.cellsAt(t); this.twister = this.twisterAt(t);
+    this.cells = this.cellsAt(t); this.twister = this.twisterAt(t); this.line = lineAt(this.systems, t);
     return s;
   }
 
