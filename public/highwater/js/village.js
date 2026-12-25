@@ -262,7 +262,7 @@ export class Game {
     this.buildings.splice(this.buildings.indexOf(b), 1);
     for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) if (this.occ[idx(x, z)] === b.id) this.occ[idx(x, z)] = 0;
     for (const p of this.people) { if (p.job === b.id) { p.job = 0; p.at = ''; p.path = null; } if (p.home === b.id) p.home = 0; }
-    if (how === 'taken down') { const c = BUILD[b.kind].cost; for (const k in c) this.gain(k, Math.floor(c[k] * (b.prog < 1 ? 1 : 0.5 * b.hp))); }
+    if (how === 'taken down') { const c = BUILD[b.kind].cost; for (const k in c) this.gain(k, Math.floor(c[k] * (b.prog < 1 ? 1 : 0.5 * b.hp))); if (b.mats) this.gain('cloth', 4); }
     this.refreshGround();
     this.emit('removed', { b, how });
   }
@@ -273,6 +273,7 @@ export class Game {
     else if (what === 'strap' && !b.strap && this.res.iron >= 5 && this.count('smithy')) { this.res.iron -= 5; b.strap = true; }
     else if (what === 'foot' && !b.foot && this.res.stone >= 12) { this.res.stone -= 12; b.foot = true; }
     else if (what === 'mats' && !b.mats && this.res.cloth >= 4) { this.res.cloth -= 4; b.mats = true; }
+    else if (what === 'unmat' && b.mats) { b.mats = false; this.gain('cloth', 4); } // rolled up again, none the worse
     else if (what === 'floor' && this.canRise(b)) {
       const c = floorCost(b); if (!this.afford(c)) return false;
       for (const k in c) this.res[k] -= c[k];
@@ -282,6 +283,9 @@ export class Game {
     this.emit('changed', { b }); return true;
   }
 
+  /** Fields lying under hail mats. */
+  get matted() { return this.buildings.filter(b => b.kind === 'field' && b.mats); }
+  unmatAll() { const L = this.matted; for (const b of L) this.upgrade(b, 'unmat'); return L.length; }
   /** Every roof that can still be roped, and what doing them all costs. */
   unroped() { return this.known.brace ? this.buildings.filter(b => b.prog >= 1 && !b.brace && b.kind !== 'hearth' && b.kind !== 'bridge' && b.kind !== 'market' && ![...LOW, ...WALLS, ...DEEP].includes(b.kind) && !['rod', 'glass', 'ballista', 'tower'].includes(b.kind)) : []; }
   ropeAll() { let n = 0; for (const b of this.unroped()) if (this.upgrade(b, 'brace')) n++; return n; }

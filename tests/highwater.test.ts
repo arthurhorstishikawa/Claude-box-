@@ -186,6 +186,13 @@ describe('Highwater weather', () => {
 });
 
 describe('Highwater village', () => {
+  it('takes hail mats off a field again and gives the cloth back', () => {
+    const g = new Game(42), h = g.terrain.home; let f: any = null; for (let r = 6; r < 20 && !f; r++) for (let a = 0; a < 16 && !f; a++) f = g.place('field', h.x + Math.cos(a) * r, h.z + Math.sin(a) * r);
+    f = g.buildings.find((b: any) => b.kind === 'field'); f.prog = 1; const had = g.res.cloth;
+    expect(g.upgrade(f, 'unmat')).toBe(false); expect(g.upgrade(f, 'mats')).toBe(true); expect(g.res.cloth).toBe(had - 4);
+    expect(g.unmatAll()).toBe(1); expect(f.mats).toBe(false); expect(g.res.cloth).toBe(had); expect(g.upgrade(f, 'unmat')).toBe(false); expect(g.res.cloth).toBe(had);
+    g.upgrade(f, 'mats'); g.remove(f); expect(g.res.cloth).toBe(had);
+  });
   it('starts dry, sows a field, and survives a save and load', () => {
     const g = new Game(42), h = g.terrain.home;
     expect(g.water.h[idx(h.x, h.z)]).toBe(0);
