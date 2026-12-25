@@ -1,6 +1,7 @@
 // Voxel models, each a list of boxes merged into one geometry with baked vertex colours.
 import { hash2, lerp } from './util.js';
 import { BUILD, DEEP } from './defs.js';
+import { STALLS } from './market.js';
 const THREE = window.THREE;
 
 const col = new THREE.Color();
@@ -525,14 +526,23 @@ function boxes(b) {
       for (let k = 0; k < 9; k++) B.push([0.8, 0.2 + k * 0.33, -0.25, 0.06, 0.07, 0.5, C.rope]);
       ropes(q, 1.5, 1.5, h, B); break;
     }
-    case 'market': {
-      for (const [ox, oz, c1] of [[-1.05, -0.7, C.red], [0.95, -0.7, C.teal], [-1.05, 0.75, C.thatch]]) {
-        for (const x of [-0.75, 0.65]) for (const z of [-0.5, 0.4]) B.push([ox + x, 0, oz + z, 0.1, z < 0 ? 1.55 : 1.3, 0.1, C.log]);
-        for (let k = 0; k < 6; k++) if (hash2(k + ox * 7, s, 2) < hp * 1.15) B.push([ox - 0.85 + k * 0.28, 1.4, oz - 0.6, 0.28, 0.08, 1.15, k % 2 ? c1 : C.white, { bottom: 1 }]);
-        B.push([ox - 0.7, 0, oz - 0.1, 1.4, 0.6, 0.45, C.plank]);
-        for (let k = 0; k < 3; k++) B.push([ox - 0.6 + k * 0.45, 0.6, oz - 0.02, 0.28, 0.2, 0.28, [C.thatch, C.green, C.hide][(k + (ox > 0 ? 1 : 0)) % 3]]);
-      }
-      B.push([1.2, 0, 0.5, 0.5, 0.5, 0.5, C.log2], [0.7, 0, 0.8, 0.4, 0.36, 0.4, C.hide2]); break;
+    case 'market': { // a paved square, three stalls along the back and two at the front, with room to walk between
+      for (let k = 0; k < 24; k++) { const x = -2.75 + (k % 6) * 0.93, z = -2.2 + ((k / 6) | 0) * 1.15; if (hash2(k, s, 21) > 0.12) B.push([x + hash2(k, s, 22) * 0.08, 0, z, 0.84, 0.05, 1.04, k % 3 ? '#a39d8e' : '#938d80']); }
+      const cloths = [C.red, C.teal, C.thatch, '#3f6a94', '#8a5a8c'], wares = [['#c98f3a', C.green, '#b8432f'], [C.hide, '#3f6a94', C.red], [C.log2, C.plank, C.log], [C.clay, C.brick, C.clay2], [C.green, C.thatch, '#8a5a8c']];
+      STALLS.forEach(([x, z, f], n) => { // `f` points at the buyers
+        const at = (u, y, v, w, h, d, c, o) => B.push([x + u, y, f > 0 ? z + v : z - v - d, w, h, d, c, o]), col = cloths[n];
+        for (const u of [-0.82, 0.74]) { at(u, 0, -0.98, 0.09, 1.72, 0.09, C.log); at(u, 0, 0.3, 0.09, 1.44, 0.09, C.log); }
+        for (let k = 0; k < 6; k++) if (hash2(k + n * 7, s, 2) < hp * 1.15) { const c = k % 2 ? col : C.white, u = -0.9 + k * 0.3; at(u, 1.72, -1.1, 0.3, 0.07, 0.56, c, { bottom: 1 }); at(u, 1.6, -0.56, 0.3, 0.08, 0.52, c, { bottom: 1 }); at(u, 1.46, -0.06, 0.3, 0.08, 0.5, c, { bottom: 1 }); at(u, 1.3, 0.42, 0.3, 0.2, 0.04, c); }
+        at(-0.72, 0.5, -0.22, 1.44, 0.07, 0.46, C.plank2); at(-0.72, 0, 0.17, 1.44, 0.5, 0.05, C.plank); for (const u of [-0.7, 0.62]) at(u, 0, -0.18, 0.08, 0.5, 0.08, C.log2);
+        for (let k = 0; k < 3; k++) { const c = wares[n][k], u = -0.62 + k * 0.44; at(u, 0.57, -0.14, 0.36, 0.1, 0.3, C.log2); for (let q = 0; q < 4; q++) at(u + 0.03 + (q % 2) * 0.16, 0.65, -0.11 + (q >> 1) * 0.13, 0.13, 0.09 + hash2(q + k * 5, n, s) * 0.08, 0.11, c); }
+      });
+      B.push([-0.42, 0, 1.75, 0.42, 0.42, 0.42, C.log2], [0.08, 0, 1.9, 0.36, 0.34, 0.36, C.hide2], [2.62, 0, -0.35, 0.3, 0.44, 0.3, C.clay], [2.66, 0, 0.1, 0.24, 0.34, 0.24, C.clay2], [-2.9, 0, -0.3, 0.3, 0.3, 0.6, C.plank]); break;
+    }
+    case 'mint': { // a small, stout house with barred windows, and a sign like a great coin over the door
+      const o = stilts(q, B), w = reach(2.4), d = 2.2; courses(w, d, 1.35, o, C.stone, C.stone2, B, 0.225); const [y, W, D] = up(b, B, w, d, o + 1.35, 'brick', C.brick, C.brick2, C.tile), t = gable(W, D, y, hp, C.tile, C.tile2, B, s, 0.25, 0.22);
+      for (const x of [-0.98, 0.6]) { pane(B, x, o + 0.55, d / 2 - 0.02, 0.38, 0.36, 0, false); for (let k = 0; k < 3; k++) B.push([x + 0.05 + k * 0.12, o + 0.53, d / 2 + 0.06, 0.035, 0.4, 0.03, C.iron]); }
+      for (const [k, r] of [[0, 0.2], [1, 0.15]]) B.push([-r, o + 1.38 - r * 0.45, d / 2 + 0.06 + k * 0.03, r * 2, r * 0.9, 0.05, '#e3b341'], [-r * 0.45, o + 1.38 - r, d / 2 + 0.06 + k * 0.03, r * 0.9, r * 2, 0.05, '#e3b341'], [-r * 0.78, o + 1.38 - r * 0.78, d / 2 + 0.061 + k * 0.03, r * 1.56, r * 1.56, 0.05, k ? '#f3cf6a' : '#e3b341']);
+      B.push([-0.95, y - 0.05, -0.5, 0.4, t - y + 0.7, 0.4, C.brick2], [1.02, 0, 1.12, 0.32, 0.3, 0.26, C.log2], [1.05, 0.3, 1.15, 0.26, 0.06, 0.2, C.iron]); ropes(q, W, D, t, B); break;
     }
     case 'well': { // a ring of stones, a windlass with its crank, a bucket, and a small shingled roof
       for (let r = 0; r < 2; r++) for (let k = 0; k < 10; k++) { const a = (k + r * 0.5) / 10 * 6.283; B.push([Math.cos(a) * 0.4 - 0.13, r * 0.25, Math.sin(a) * 0.4 - 0.13, 0.26, 0.255, 0.26, (k + r) % 3 ? C.stone : C.stone2]); }

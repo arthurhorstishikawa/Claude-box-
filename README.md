@@ -170,6 +170,10 @@ JavaScript with a vendored three.js, so it needs no build step.
   cut off at the height reached, inside scaffolding.
 - **Flatten** (`level.js`): pick a height, drag a box, and folk dig or fill every free square to match, half a
   pace at a time. Earth dug is earth to fill with (2 loads per half pace); rock is slow and gives stone.
+- **Market and coin** (`market.js`): on dry, calm days, while somebody keeps the market, people carry their wares to its five stalls,
+  others go round them, and each deal needs a buyer and a seller standing face to face. Before Coinage is learned a swap only works
+  if each wants what the other has. After it, buyers pay from their purses at prices that follow scarcity and the coin in circulation,
+  the store pays wages and gets coin back when people buy from it, and caravans and the mint bring in new coin.
 - **Rows** (`rows.js`): houses and roofed workshops set wall to wall along a street join. `b.row` holds who stands at the left and
   right end; `models.js` builds out to the plot edge there and trims eaves, windows and log ends. A shared
   wall saves firewood and steadies both in wind, and fire can cross it.

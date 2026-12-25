@@ -214,6 +214,7 @@ export class Fx {
     this.g = g; this.logs = []; this.ps = []; this.bolts.forEach(b => this.grp.remove(b.m)); this.bolts = []; this.queue = [];
     g.on((t, d) => {
       if (t === 'bolt') this.bolt(d);
+      if (t === 'deal') for (let k = 0; k < (d.coin ? 5 : 3); k++) this.puff({ x: d.x, y: d.y + 1.5, z: d.z, vx: Math.random() * 0.8 - 0.4, vy: 1.6 + Math.random(), vz: Math.random() * 0.8 - 0.4, g: -3, s: 0.07, c: d.coin ? '#ffd35a' : '#e6dcc0', glow: d.coin ? 0.8 : 0.1, life: 1, wind: 0.1 });
       if (t === 'float') this.float(d.t.x + 0.5, d.t.z + 0.5, 0);
       if (t === 'treefall' && !d.cut) for (let k = 0; k < 8; k++) this.puff({ x: d.t.x + 0.5, y: g.ground(d.t.x, d.t.z) + 2, z: d.t.z + 0.5, vx: Math.random() * 4 - 2, vy: Math.random() * 3, vz: Math.random() * 4 - 2, g: -6, s: 0.14, c: '#6f9a3f', life: 1.5, wind: 0.7 });
       if (t === 'wrecked' || (t === 'damaged' && d.cause !== 'flood')) {
@@ -369,7 +370,7 @@ export class Fx {
       if (U() > wet) this.puff({ x: h.x, y: g.hearth.y + 0.5, z: h.z + 0.4, vy: 1.4, vx: U() * 0.4 - 0.2, vz: U() * 0.4 - 0.2, s: 0.13, grow: 0.11, c: '#77767a', life: 2.8, drag: 0.5, wind: 0.9 });
       this.puff({ x: h.x + U() * 0.4 - 0.2, y: g.hearth.y + 0.25, z: h.z + 0.4 + U() * 0.4 - 0.2, vy: 1.6, s: 0.2, grow: -0.25, c: U() > 0.5 ? '#ffb347' : '#ff7a2a', glow: 1, life: 0.55, wind: 0.35 });
       const homes = g.buildings.filter(b => (BUILD[b.kind].house > 3 || b.kind === 'healer') && b.prog >= 1);
-      for (const b of g.buildings) if (b.lit > 0.2 && b.prog >= 1 && U() < 0.75) { const bath = b.kind === 'bath', tall = b.kind === 'furnace' || bath ? 2.95 : 2.05; if (bath && U() < 0.6) continue; const [X, Z] = turned(b, bath ? 0.8 : b.kind === 'smithy' ? -0.7 : 0, bath ? -0.5 : -0.2); this.puff({ x: X, y: b.y + tall, z: Z, vy: 1.3, vx: U() * 0.3 - 0.15, s: 0.16, grow: 0.12, c: b.kind === 'kiln' ? '#8d8a88' : '#4d4a4a', life: 3, wind: 1, drag: 0.5 }); if (b.kind === 'furnace' && U() < 0.6) this.puff({ x: X, y: b.y + tall, z: Z, vy: 1.8 + U(), vx: U() - 0.5, s: 0.07, grow: -0.05, c: '#ffab4a', glow: 1, life: 0.9, wind: 0.8 }); }
+      for (const b of g.buildings) if (b.lit > 0.2 && b.prog >= 1 && U() < 0.75) { const bath = b.kind === 'bath', tall = b.kind === 'furnace' || bath ? 2.95 : b.kind === 'mint' ? 3.2 : 2.05; if (bath && U() < 0.6) continue; const [X, Z] = turned(b, bath ? 0.8 : b.kind === 'smithy' ? -0.7 : b.kind === 'mint' ? -0.75 : 0, bath ? -0.5 : -0.2); this.puff({ x: X, y: b.y + tall, z: Z, vy: 1.3, vx: U() * 0.3 - 0.15, s: 0.16, grow: 0.12, c: b.kind === 'kiln' ? '#8d8a88' : '#4d4a4a', life: 3, wind: 1, drag: 0.5 }); if (b.kind === 'furnace' && U() < 0.6) this.puff({ x: X, y: b.y + tall, z: Z, vy: 1.8 + U(), vx: U() - 0.5, s: 0.07, grow: -0.05, c: '#ffab4a', glow: 1, life: 0.9, wind: 0.8 }); }
       if (homes.length && (night || g.weather.now.temp < 9)) { const b = homes[(U() * homes.length) | 0]; const [X, Z] = turned(b, 0.7, -0.3); this.puff({ x: X, y: g.floor(b) + 3.2, z: Z, vy: 0.9, s: 0.12, grow: 0.07, c: '#86868a', life: 2.6, wind: 0.9, drag: 0.5 }); }
       for (const f of g.fires) for (let k = 0; k < 3; k++) {
         const y = g.ground(f.x, f.z), hy = f.b ? 1.6 : 1.4;

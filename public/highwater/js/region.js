@@ -10,6 +10,7 @@ import { bandSize, isPost, landed, ledgerRaid } from './war.js';
 import { catchIn, taint } from './smoke.js';
 import { DAY, Game } from './village.js';
 import { mendAway } from './forest.js';
+import { EASE } from './market.js';
 import { toil } from './heat.js';
 import { drive, threshed } from './power.js';
 import { allot, cutEarly, ration, standing } from './work.js';
@@ -160,7 +161,7 @@ export class Realm {
   deliver(l) {
     const T = this.town(l.to) || this.home, A = this.town(l.from), here = T.id === this.here, what = l.people ? `${l.people.length} people` : Object.entries(l.res).map(([k, n]) => `${n} ${k}`).join(', ');
     if (l.people) for (const p of l.people) here ? this.join(this.game, p) : this.join(T.snap, p, T);
-    else for (const k in l.res) if (here) this.game.gain(k, l.res[k]); else T.snap.res[k] = Math.max(T.snap.res[k], Math.min(90 + this.sum(T.snap, 'cap'), T.snap.res[k] + l.res[k]));
+    else for (const k in l.res) if (here) this.game.gain(k, l.res[k]); else if (k === 'coin') T.snap.res.coin = (T.snap.res.coin || 0) + l.res.coin; else T.snap.res[k] = Math.max(T.snap.res[k], Math.min(90 + this.sum(T.snap, 'cap'), T.snap.res[k] + l.res[k]));
     if (here) { this.game.assignJobs(); this.game.say(`${what} came from ${A?.name || 'the road'}`, 'good'); } else { this.jobs(T.snap); this.dirty.add(T.id); this.game.say(`${what} reached ${T.name}`, 'good'); }
   }
   join(d, p, T, how = '') {
@@ -214,9 +215,9 @@ export class Realm {
     // hands and what they make
     const at = new Map(), kind = new Map(d.buildings.map(b => [b.id, b.kind])); let free = 0; for (const p of d.people) if (p.job) at.set(p.job, (at.get(p.job) || 0) + worth(p, kind.get(p.job), T.t)); else if (grown(p, T.t)) free++;
     const pop = d.people.length, mouths = appetite(d.people, T.t), lean = R.food < pop * 4; if (lean) for (const b of d.buildings) if (at.has(b.id) && !['field', 'fold', 'fisher', 'glass', 'orchard'].includes(b.kind)) { free += at.get(b.id); at.delete(b.id); } // hungry villages drop everything and forage
-    const cap = 90 + this.sum(d, 'cap'), gain = (k, n) => { R[k] = Math.min(Math.max(cap, R[k]), R[k] + n); };
+    const cap = 90 + this.sum(d, 'cap'), gain = (k, n) => { R[k] = k === 'coin' ? R[k] + n : Math.min(Math.max(cap, R[k]), R[k] + n); };
     d.sharp = Math.max(0, (d.sharp || 0) - dt);
-    const tools = (d.known.tools ? 1.25 : 1) * (1 + 0.08 * (d.known.craft || 0)) * (d.sharp > 0 ? 1.2 : 1), bad = clamp(1 - Math.max(0, gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45, 0.15, 1), work = DUTY * (d.ease || 1) * tools * (0.65 + d.spirit * 0.5) * dt * toil(now.temp - 3);
+    const tools = (d.known.tools ? 1.25 : 1) * (1 + 0.08 * (d.known.craft || 0)) * (d.sharp > 0 ? 1.2 : 1) * (1 + (d.paid || 0)) * (1 + EASE * (d.bustle || 0)), bad = clamp(1 - Math.max(0, gust - 40) / 80 - now.rain * 0.3 - now.snow * 0.35 - now.dust * 0.45, 0.15, 1), work = DUTY * (d.ease || 1) * tools * (0.65 + d.spirit * 0.5) * dt * toil(now.temp - 3);
     if (d.nets) { const by = new Map(d.buildings.map(b => [b.id, b])); drive(d.nets, k => by.get(k), b => (b.prog < 1 || (q > (b.fq ?? 999) && !b.stilts) ? 0 : BUILD[b.kind].slots ? Math.min(1, at.get(b.id) || 0) : b.kind === 'thresher' ? 1 : 0), 1); }
     const wet = d.buildings.some(b => (b.kind === 'well' || (b.kind === 'cistern' && b.water > 0.1)) && b.prog >= 1); let saw = 0, bread = 0, heal = 0, keep = 0, warm = 0, beds = 0;
     for (const b of d.buildings) {
@@ -242,7 +243,7 @@ export class Realm {
     R.food -= (mouths - Math.min(mouths, bread) / 3) * 0.78 * dt * ration(R.food / Math.max(0.1, mouths * 0.78)); const kept = clamp(keep / Math.max(1, R.food)); R.food -= Math.max(0, R.food) * (1 - 0.7 * kept) * dt * (d.known.smoke ? 0.006 : 0.018) * spoil(now.temp, d.buildings);
     const burn = pop * Math.max(0, 7 - now.temp) * 0.017 * dt * (1 - (beds ? warm / Math.max(beds, pop) : 0)), cold = burn > 0 && R.wood < burn; R.wood = Math.max(0, R.wood - burn);
     const starving = R.food <= 0; if (starving) R.food = 0;
-    d.spirit = clamp(d.spirit + (0.62 + (R.food > pop * 4 ? 0.12 : R.food < pop ? -0.3 : 0) - Math.max(0, pop - beds) / Math.max(1, pop) * 0.4 - (cold ? 0.2 : 0) + cheer(d.buildings, now.temp) - d.spirit) * dt * 0.5);
+    d.spirit = clamp(d.spirit + (0.62 + (R.food > pop * 4 ? 0.12 : R.food < pop ? -0.3 : 0) - Math.max(0, pop - beds) / Math.max(1, pop) * 0.4 - (cold ? 0.2 : 0) + cheer(d.buildings, now.temp) + 0.08 * (d.bustle || 0) - d.spirit) * dt * 0.5);
     T.want = starving || cold ? (T.want || 0) + dt : 0;
     if (starving && !T.cried) { T.cried = true; this.tell(T, 'we have no food left', 'bad'); } else if (R.food > pop * 2) T.cried = false;
     if (T.want > 0.8 && pop > 4 && r.chance(dt * 1.6)) { /* but a stubborn few always hold on */ this.lose(T, d, r, 'left, cold and hungry'); if (!T.snap) return; }

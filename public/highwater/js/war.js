@@ -141,6 +141,7 @@ export function stepRaid(g, dt) {
     u.moving = false; u.at = 'loot'; u.grab = (u.grab || 0) + dt; if (u.grab < 2.6) return;
     const k = ['iron', 'food', 'cloth', 'wood'].filter(q => R.cap[q] > (R.taken[q] || 0) + 1).sort((a, c) => (R.cap[c] - (R.taken[c] || 0)) - (R.cap[a] - (R.taken[a] || 0)))[0];
     if (k) { const n = Math.floor(Math.min(g.res[k], R.cap[k] - (R.taken[k] || 0), k === 'iron' ? 4 : k === 'cloth' ? 6 : 12)); if (n > 0) { g.res[k] -= n; R.taken[k] = (R.taken[k] || 0) + n; u.load = { [k]: n }; } }
+    if (g.res.coin >= 12) { const n = Math.min(30, Math.ceil(g.res.coin * 0.12)); g.res.coin -= n; R.taken.coin = (R.taken.coin || 0) + n; u.load = { ...u.load, coin: n }; } // and coins into a pocket
     // a torch only takes in dry weather
     if (R.burned < R.n / 10 && g.stats.raids > 1 && g.weather.now.rain < 0.05 && g.rng.chance(0.04 + 0.3 * g.weather.dryness)) { const t = near(g.buildings.filter(q => q.prog >= 1 && BUILD[q.kind].house && !q.fire).map(q => ({ ...g.center(q), b: q })), u.x, u.z)[0]; if (t) { g.ignite({ b: t.b, x: t.x, z: t.z }); R.burned++; } }
     u.mode = 'out'; u.path = null;

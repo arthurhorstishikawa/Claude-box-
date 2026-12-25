@@ -5,7 +5,7 @@ import { grown, worth } from './people.js';
 import { clamp, smooth } from './util.js';
 
 export const FOOD = ['field', 'fold', 'fisher', 'glass', 'orchard'], POSTS = ['guard', 'tower', 'ballista'];
-const MAKES = { quarry: 'stone', claypit: 'clay', mine: 'ore', weaver: 'cloth', kiln: 'brick', furnace: 'iron' };
+const MAKES = { quarry: 'stone', claypit: 'clay', mine: 'ore', weaver: 'cloth', kiln: 'brick', furnace: 'iron', mint: 'coin' };
 /** Below this nobody is sent: there is no use for them there now. */
 export const IDLE = 0.3;
 
