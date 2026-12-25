@@ -5,7 +5,7 @@ import { clamp, hash2, lerp, smooth } from './util.js';
 import { mesh, part } from './models.js';
 import { BIG } from './weather.js';
 import { BUILD } from './defs.js';
-import { SUPER, UP, curtain, rank, shelf } from './stormcloud.js';
+import { SUPER, UP, curtain, shelf, squall } from './stormcloud.js';
 const THREE = window.THREE;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const BASE = 46; // cloud base height
@@ -63,7 +63,7 @@ export class Fx {
         float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
         void main(){
           // Clouds between the eye and the valley dissolve so the view stays clear.
-          float a = smoothstep(mix(9.0, uCamDist * 1.25 + 12.0, uNear), mix(24.0, uCamDist * 1.25 + 60.0, uNear), vD) * uFade; if (a < ign(gl_FragCoord.xy) * 0.99 + 0.004) discard;
+          float a = smoothstep(mix(14.0, uCamDist * 1.25 + 12.0, uNear), mix(38.0, uCamDist * 1.25 + 60.0, uNear), vD) * uFade; if (a < ign(gl_FragCoord.xy) * 0.99 + 0.004) discard;
           float l = 0.55 + 0.45 * max(dot(vN, uSun), 0.0) + 0.12 * vN.y; float h = smoothstep(${BASE - 4}.0 + uInk * 9.0, ${BASE + 46}.0 + uInk * 8.0, vW.y);
           vec3 c = mix(mix(uBot, vec3(0.105, 0.135, 0.155) * (0.35 + 0.65 * length(uTop)), uInk), uTop, clamp(h * 0.9 + (vH * 0.25 + 0.28 * max(vN.y, 0.0)) * (1.0 - uInk * 0.62 * (1.0 - h)), 0.0, 1.0)) * l; c *= mix(1.0, 0.45 + 1.05 * vH, uInk * (1.0 - 0.75 * h)); c *= 1.0 - uDark * (1.0 - h) * 0.55; c = mix(c, c * vec3(0.72, 1.12, 0.92), uGreen * (1.0 - h));
           float g = uFlash * exp(-distance(vW, uBoltAt) * 0.022); c += vec3(0.75, 0.82, 1.2) * g * 2.2;
@@ -96,7 +96,7 @@ export class Fx {
   /** Grey curtains of rain hanging under distant storm cells. */
   makeShafts() {
     this.shafts = []; const round = () => { const g = new THREE.CylinderGeometry(30, 34, BASE + 6, 28, 1, true); g.translate(0, (BASE + 6) / 2, 0); return g; };
-    for (const [g, rep] of [[round(), 1], [round(), 1], [round(), 1], [round(), 1], [curtain(170, 150, BASE + 2), 3]]) { // three cells, the hail core of a supercell, and a squall's curtain
+    for (const [g, rep] of [[round(), 1], [round(), 1], [round(), 1], [round(), 1], [curtain(BASE + 2), 6]]) { // three cells, the hail core of a supercell, and a squall's curtain
       const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uNoise: this.U.uNoise, uTime: this.U.uTime, uCamDist: this.U.uCamDist, uK: { value: 0 }, uCol: { value: new THREE.Color('#5d6a70') }, uRep: { value: rep }, uFlash: this.U.uFlash },
         vertexShader: 'varying vec2 vU; varying float vD; varying vec3 vN2; void main(){ vU = uv; vec4 m = modelViewMatrix * vec4(position, 1.0); vD = -m.z; vN2 = normalize(normalMatrix * normal); gl_Position = projectionMatrix * m; }',
@@ -113,7 +113,7 @@ export class Fx {
     const turn = S.turn = new THREE.Group(), low = S.low = new THREE.Group(); for (const g of [turn, low]) { g.position.set(UP[0], 0, UP[1]); S.add(g); }
     this.lips = [0, 1, 2].map(() => { const g = grp(); g.mat = this.cloudMat(); g.mat.uniforms.uDark.value = 0.35; g.mat.uniforms.uInk.value = 0.7; return g; });
     this.build = [() => add(S, SUPER.deck(), sm), () => add(turn, SUPER.drum(), sm), () => add(low, SUPER.wall(), sm), () => { const m = add(S, SUPER.tail(), sm); m.position.set(UP[0], 0, UP[1]); }, () => add(S, SUPER.head(), sm), () => add(S, SUPER.anvil(), sm), () => add(S, SUPER.mamma(), sm),
-      () => add(T, shelf(170, 160, 7, 4.4, 1), lm), () => add(T, shelf(170, 160, 7, 4.4, -1), lm), () => add(T, rank(170, 160, 9, 0), lm), () => add(T, rank(170, 160, 9, 1), lm), () => add(T, rank(170, 160, 9, 2), lm), () => { const g = shelf(40, 35, 5, 4); for (const l of this.lips) add(l, g, l.mat); }];
+      ...[0, 1, 2, 3, 4].map(k => () => add(T, squall(k), lm)), () => { const g = shelf(40, 35, 5, 4); for (const l of this.lips) add(l, g, l.mat); }];
   }
   /** Put every storm cloud where the weather says it stands. */
   updateStorms(gdt, time, cells, hor) {
@@ -129,7 +129,7 @@ export class Fx {
       hail.position.set(main.hail.x, 4, main.hail.z); hail.scale.set(k * 0.36, 1, k * 0.36); hail.material.uniforms.uK.value = f * (main.sys.type === 'thunder' ? 0.45 : 1.1); hail.material.uniforms.uCol.value.copy(hor).lerp(this._pale ||= new THREE.Color('#dfeee6'), 0.5).multiplyScalar(0.95 * (1 - this.w.night * 0.6));
     }
     if (L) {
-      const x = 64 + Math.cos(L.dir) * L.a, z = 64 + Math.sin(L.dir) * L.a, tall = 0.8 + 0.35 * L.p; T.position.set(x, BASE - 4, z); T.rotation.y = -L.dir; T.scale.set(1, tall, 1); T.mat.uniforms.uFade.value = L.k; T.mat.uniforms.uGreen.value = 0.3 * L.p * (1 - this.w.night);
+      const x = 64 + Math.cos(L.dir) * L.a, z = 64 + Math.sin(L.dir) * L.a, tall = 0.8 + 0.35 * L.p; T.position.set(x, BASE, z); T.rotation.y = -L.dir; T.scale.set(1, tall, 1); T.mat.uniforms.uFade.value = L.k; T.mat.uniforms.uGreen.value = 0.3 * L.p * (1 - this.w.night);
       C.position.set(x, 0, z); C.rotation.y = -L.dir; C.material.uniforms.uK.value = L.k * (0.9 + 0.5 * L.p); C.material.uniforms.uCol.value.copy(hor).multiplyScalar(0.6);
       if (Math.random() < gdt * 0.5 * L.p * L.k) this.sheet(x - Math.cos(L.dir) * 45 - Math.sin(L.dir) * (Math.random() * 300 - 150), z - Math.sin(L.dir) * 45 + Math.cos(L.dir) * (Math.random() * 300 - 150));
     }

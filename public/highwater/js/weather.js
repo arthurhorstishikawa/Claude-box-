@@ -257,6 +257,7 @@ export class Weather {
       // the glass falls before the storm does
       const lead = smooth(s.t0 + shift - 0.6, s.t0 + shift + s.dur * 0.4, t) * (1 - smooth(s.t0 + shift + s.dur * 0.6, s.t0 + shift + s.dur + 0.3, t));
       if (!['heat', 'frost', 'icejam'].includes(type)) o.pressure -= lead * (8 + 24 * p); else o.pressure += lead * 9;
+      if (type === 'squall') o.cloud = Math.max(o.cloud, lerp(o.cloud, 0.82, smooth(-0.3, -0.06, t - s.t0 - shift) * (1 - smooth(s.dur, s.dur + 0.15, t - s.t0 - shift)))); // its anvil shades the land well before the wind
       if (k <= 0) continue;
       if (k * p > o.stormK) { o.stormK = k * p; o.storm = s; }
       const near = smooth(0, 0.35, k);

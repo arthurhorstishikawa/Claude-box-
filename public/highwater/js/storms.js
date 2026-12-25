@@ -20,7 +20,7 @@ export function inside(c, x, z) { const a = Math.cos(c.sys.dir), b = Math.sin(c.
 
 /** A squall comes as one long line. How far its front still has to come (negative) or has gone past. */
 export function lineAt(systems, t) {
-  for (const s of systems) { if (s.type !== 'squall' || s.ghost) continue; const a = (t - s.t0 - 0.05 * s.dur) * 900; if (a > -250 && a < 230) return { a, dir: s.dir, p: s.power, sys: s, k: smooth(-250, -190, a) * (1 - smooth(150, 230, a)) }; }
+  for (const s of systems) { if (s.type !== 'squall' || s.ghost) continue; const a = (t - s.t0 - 0.05 * s.dur) * 620; if (a > -250 && a < 230) return { a, dir: s.dir, p: s.power, sys: s, k: smooth(-250, -190, a) * (1 - smooth(150, 230, a)) }; }
   return null;
 }
 /** In a squall the wind strikes first, under the shelf cloud; the rain follows, hard and then thinning. */

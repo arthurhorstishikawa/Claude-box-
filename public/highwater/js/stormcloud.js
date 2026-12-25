@@ -42,24 +42,40 @@ export const SUPER = {
   mamma() { const L = []; for (let i = 0; i < 62; i++) { const x = 18 + R(i, 6, 21) * 72, z = (R(i, 6, 22) * 2 - 1) * (22 + x * 0.3), s = 6 + R(i, 6, 23) * 4; L.push([x, 74.5, z, s, 5, 0.55], [x, 71.4, z, s * 0.62, 3.6, 0.75]); } return boil(L, 87); },
 };
 
-/** A shelf cloud along an arc: smooth tiers stepping up and back from a low lip, with a torn dark mouth beneath. */
-export function shelf(bend, half, seed, gap = 6, side = 0) {
+/** A shelf cloud along an arc: low layers leaning back from a lip, with a torn dark mouth beneath. */
+export function shelf(bend, half, seed, gap = 6) {
   const L = [], reach = Math.asin(Math.min(0.97, half / bend)), at = (q, r) => [Math.cos(q) * (bend + r) - bend, Math.sin(q) * (bend + r)], n = Math.round(reach * 2 * bend / gap);
-  const tiers = [[0, -19, 3.4, 1], [-2.6, -15.8, 2.6, 0.12], [-4.4, -13.4, 3.6, 0.9], [-8.4, -10, 2.8, 0.1], [-10.8, -7.4, 4.2, 0.8], [-16, -3.4, 3, 0.1], [-19, -0.6, 5, 0.7]];
+  const tiers = [[0, -9, 4, 0.34], [-2.5, -6.2, 4, 0.24], [-6, -3.4, 4.4, 0.42], [-11, -0.4, 5, 0.36]];
   for (let i = 0; i <= n; i++) {
     const q = -reach + i / n * reach * 2, end = 1 - Math.pow(Math.abs(q / reach), 4), wave = Math.sin(i * 0.33 + seed) * 1.1 + Math.sin(i * 0.11) * 1.6;
-    if (end < 0.12 || q * side < 0) continue; for (const [r, y, h, v] of tiers) { const [x, z] = at(q, (r + wave) * (0.5 + 0.5 * end)); L.push([x, y + (1 - end) * 9, z, gap * 1.45, h, v]); }
-    if (i % 2) { const [x, z] = at(q, -21 - R(i, seed, 31) * 14); L.push([x, -9 + R(i, seed, 32) * 5, z, 9 + R(i, seed, 33) * 4, 5, 0.08]); }
+    if (end < 0.12 ) continue; for (const [r, y, h, v] of tiers) { const [x, z] = at(q, (r + wave) * (0.5 + 0.5 * end)); L.push([x, y + (1 - end) * 6 + R(i, r + 40, seed) * 1.2, z, gap * 1.5 + 2, h, v + (R(i, r + 41, seed) - 0.5) * 0.14]); }
+    if (i % 2) { const [x, z] = at(q, -21 - R(i, seed, 31) * 14); L.push([x, -5 + R(i, seed, 32) * 4, z, 9 + R(i, seed, 33) * 4, 5, 0.08]); }
   }
   return boil(L, seed);
 }
-/** The wall of storms that follows the shelf in a squall, in three parts: the wall itself, the towers, and their one long anvil. */
-export function rank(bend, half, seed, part) {
-  const L = [], reach = Math.asin(Math.min(0.97, half / bend)), at = (q, r) => [Math.cos(q) * (bend + r) - bend, Math.sin(q) * (bend + r)];
-  const n = Math.round(reach * 2 * bend / 9); if (part === 0) for (let i = 0; i <= n; i++) { const q = -reach + i / n * reach * 2; for (let y = 0; y < 3; y++) { const [x, z] = at(q, -25 - y * 5 - R(i, y, 41) * 4); L.push([x, -1 + y * 7, z, 12 + R(i, y, 42) * 3, 8, 0.12 + y * 0.12 + 0.1 * R(i, y, 43)]); } } // the unbroken wall just behind the shelf
-  if (part === 1) for (let k = 0; k < 13; k++) { const q = (k / 12 * 2 - 1) * reach * 0.95, tall = 40 + R(k, seed, 46) * 22; for (let i = 0; i < 20; i++) { const u = i / 19, [x, z] = at(q + (R(i, k, 47) - 0.5) * 0.15 * (1 - u * 0.4), -46 + (R(i, k, 48) - 0.5) * 24); L.push([x - u * 5, 12 + u * tall, z, 10 + R(i, k, 49) * 6, 8, 0.45 + 0.55 * R(i, k, 50)]); } }
-  if (part === 2) for (let i = 0; i < 130; i++) { const [x, z] = at((R(i, seed, 51) * 2 - 1) * reach, 14 - R(i, seed, 52) * 85); L.push([x, 66 + R(i, seed, 53) * 4, z, 17 + R(i, seed, 54) * 7, 4.5, 0.7 + 0.3 * R(i, seed, 55)]); } // one long anvil over them all
-  return boil(L, seed);
+/** How a squall line lies: bowed, wandering, and never quite the same height. `s` runs along it from the middle. */
+const BOW = 620, wave = (s, k) => Math.sin(s * 0.021 + k) * 0.6 + Math.sin(s * 0.053 + k * 2.3) * 0.3 + Math.sin(s * 0.117 + k * 4.1) * 0.16;
+export const lie = s => -s * s / BOW + wave(s, 1.3) * 11;
+/** Steps along the line: fine in the middle, where it passes overhead, and coarser towards the far ends. */
+const along = (reach, gap) => { const S = [0]; for (let s = 0; s < reach;) { s += gap * (1 + s / 110); S.push(s, -s); } return S.map(s => [s, gap * (1 + Math.abs(s) / 110)]); };
+/**
+ * The squall line in parts. 0 and 1: the shelf cloud, one leaning wedge of cloud whose faint layers pinch out and
+ * run together, with torn scud under it. 2: the dark mass behind. 3: the heads boiling out of that. 4: the anvil over all.
+ */
+export function squall(part) {
+  const L = [], reach = 340;
+  if (part < 2) for (const [s, g] of along(reach, 3.6)) {
+    if (part ? s < 0 : s >= 0) continue; const x0 = lie(s), low = -13 + wave(s, 5) * 3, i = Math.round(s * 7);
+    for (let k = 0; k < 9; k++) { // up the leaning face: steep at the lip, then laid back
+      const u = k / 8, y = low + u * 24, back = Math.pow(u, 1.4) * 31 + wave(s * 1.6, 9 + k * 0.8) * 2.6 * (0.4 + u) + (R(i, k, 25) - 0.5) * 1.6, band = Math.sin(u * 12 + wave(s, 3) * 3), v = 0.33 + 0.2 * band * (1 - 0.55 * u) + 0.14 * u + (R(i, k, 21) - 0.5) * 0.12;
+      L.push([x0 - back - 4, y + (R(i, k, 22) - 0.5) * 1.2, s, g * 1.25 + 2.2 + u * 2, 5.2, v]);
+    }
+    if (R(i, 1, 23) < 0.6) L.push([x0 - 10 - R(i, 2, 23) * 16, low - 1 + R(i, 3, 23) * 6, s, 5 + R(i, 4, 23) * 5, 3.5 + R(i, 5, 23) * 2.5, 0.04 + 0.1 * R(i, 6, 23)]);
+  }
+  if (part === 2) for (const [s, g] of along(reach, 8)) for (let k = 0; k < 4; k++) { const i = Math.round(s * 7); L.push([lie(s) - 34 - k * 11 - R(i, k, 31) * 7, 0 + k * 6 + R(i, k, 32) * 5, s, g * 1.3 + 7, 13, 0.18 + k * 0.07 + 0.14 * R(i, k, 33)]); }
+  if (part === 3) for (let k = 0; k < 17; k++) { const c = (k / 16 * 2 - 1) * reach * 0.94 + (R(k, 1, 41) - 0.5) * 22, tall = 32 + R(k, 2, 41) * 26, w = 15 + R(k, 3, 41) * 7; for (let i = 0; i < 20; i++) { const u = i / 19, a = R(i, k, 42) * TAU, r = w * (1 - u * 0.35) * (0.35 + 0.65 * R(i, k, 43)); L.push([lie(c) - 58 + Math.cos(a) * r * 0.8 + u * 7, 16 + u * tall, c + Math.sin(a) * r, 12 + R(i, k, 44) * 6, 10, 0.4 + 0.3 * u + 0.3 * R(i, k, 45)]); } }
+  if (part === 4) for (let j = -22; j <= 22; j++) for (let k = 0; k < 6; k++) { const s = j * 15, g = 11, i = j, u = k / 5; L.push([lie(s) - 78 + u * 96 + (R(i, k, 51) - 0.5) * 9, 66 + u * 4 + R(i, k, 52) * 2.5, s + (R(i, k, 53) - 0.5) * 8, g * 1.15 + 15, 7.5 - u * 4.5, 0.62 + 0.3 * R(i, k, 54)]); }
+  return boil(L, 90 + part);
 }
-/** A curtain of rain along the same arc. */
-export function curtain(bend, half, top) { const reach = Math.asin(Math.min(0.97, half / bend)), g = new THREE.CylinderGeometry(bend - 30, bend - 26, top, 48, 1, true, Math.PI / 2 - reach, reach * 2); g.translate(-bend, top / 2, 0); return g; }
+/** Its curtain of rain, hanging along the same line. */
+export function curtain(top) { const P = [], U = [], Nn = [], I = [], n = 70; for (let i = 0; i <= n; i++) { const s = (i / n * 2 - 1) * 330, x = lie(s) - 30; for (const y of [0, 1]) { P.push(x, y * top, s); U.push(i / n, y); Nn.push(1, 0, 0); } if (i) { const b = i * 2; I.push(b - 2, b, b - 1, b - 1, b, b + 1); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setIndex(I); return g; }

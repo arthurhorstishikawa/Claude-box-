@@ -25,7 +25,7 @@ describe('Highwater storm structure', () => {
   });
   it('strikes with wind first in a squall, then rain, as the shelf cloud passes', () => {
     const { at } = storm('squall', 0.8); let wind = 0, rain = 0; for (let u = 0; u < 0.5; u += 0.005) { const n = at(u).now; if (!wind && n.wind > 60) wind = u; if (!rain && n.rain > 0.4) rain = u; }
-    expect(wind).toBeGreaterThan(0); expect(rain).toBeGreaterThan(wind); expect(at(-0.1).over(64, 64).part).toBe('shelf'); expect(at(0.1).line.a).toBeGreaterThan(0);
+    expect(wind).toBeGreaterThan(0); expect(rain).toBeGreaterThan(wind); expect(at(-0.4).over(64, 64).part).toBe('shelf'); expect(at(0.1).line.a).toBeGreaterThan(0);
   });
   it('leaves weak thunderstorms as plain thunderheads', () => { const w = storm('thunder', 0.4).at(0.5); expect(w.cells[0].form).toBe('multi'); expect(w.cells[0].base).toBeUndefined(); });
 });
