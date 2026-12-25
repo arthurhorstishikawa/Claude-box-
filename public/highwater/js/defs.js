@@ -94,7 +94,7 @@ export const TALL = ['hut', 'cob', 'pile', 'warehouse', 'school', 'round', 'long
 export const DEEP = ['quarry', 'claypit', 'mine', 'kiln', 'furnace'];
 export const rooms = (b, k) => (BUILD[b.kind][k] || 0) * (1 + (b.lv || 0));
 export const crew = b => (BUILD[b.kind].slots || 0) + (b.lv || 0);
-/** Shared walls with the houses next door. */
+/** Walls shared with the buildings next door. */
 export const mates = b => (b.row ? (b.row[0] ? 1 : 0) + (b.row[1] ? 1 : 0) : 0);
 /** Share of firewood a house saves: thick walls, and walls that face a neighbour instead of the wind. */
 export const warmOf = b => Math.min(0.75, (BUILD[b.kind].warm || 0) + 0.09 * mates(b));

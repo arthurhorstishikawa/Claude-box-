@@ -679,12 +679,13 @@ const W = this.g.terrain.woods; this.treeGeos = W.map(k => forest()[k]); this.tr
     const g = this.g; this.frame++;
     if (g.terrainDirty.size) {
       const cs = new Set(); for (const i of g.terrainDirty) { const x = i % N, z = (i / N) | 0; for (const [a, b] of [[x, z], [x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]) if (a >= 0 && b >= 0 && a < N && b < N) cs.add(((b / CH) | 0) * (N / CH) + ((a / CH) | 0)); }
+      for (const i of g.terrainDirty) if (g.terrain.lip[i] <= 1) this.banksDirty = true;
       g.terrainDirty.clear();
       for (const c of cs) { this.chunks[c].geometry.dispose(); this.chunks[c].geometry = this.chunkGeo(c % (N / CH), (c / (N / CH)) | 0); }
       this.shadowDirty = this.grassDirty = true;
     }
     if (g.treesDirty && (this.frame % 2 === 0)) { g.treesDirty = false; this.updateTrees(); }
-    if (this.grassDirty && this.frame % 20 === 0) { this.grassDirty = false; this.updateGrass(); }
+    if (this.grassDirty && this.frame % 20 === 0) { this.grassDirty = false; this.updateGrass(); if (this.banksDirty) { this.banksDirty = false; this.root.remove(this.reeds, this.rocks); this.reeds.dispose(); this.rocks.geometry.dispose(); this.rocks.dispose(); this.buildBanks(); } }
     if (Math.floor(g.t * 6) !== this.treeTick) { this.treeTick = Math.floor(g.t * 6); g.treesDirty = true; }
     if (this.frame % (this.water.geometry.drawRange.count > 36000 ? 3 : 2) === 0) this.updateWater(); // a wide flood is a lot of water to shape
     if (this.frame % 8 === 0) this.updateData();

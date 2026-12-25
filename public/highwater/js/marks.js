@@ -3,7 +3,7 @@ import { N, KIND } from './terrain.js';
 const THREE = window.THREE;
 
 /** The colour of each kind of ground work, the same on its button as on the ground. */
-export const MARK = { levee: '#ffc93c', ditch: '#35e0e6', path: '#ff7ac8', pave: '#b9a5ff', plant: '#86ee5a', shaft: '#ff9a3c', clear: '#ff5a4a' };
+export const MARK = { levee: '#ffc93c', ditch: '#35e0e6', path: '#ff7ac8', pave: '#b9a5ff', plant: '#86ee5a', shaft: '#ff9a3c', clear: '#ff5a4a', level: '#ffffff' };
 const KINDS = Object.keys(MARK);
 
 /** Which kind of work lies finished on a square, if any. Trails worn by feet are nobody's plan, so they do not count. */
@@ -16,9 +16,10 @@ export function laidAt(g, i) {
 export function tally(g, kind) { let done = 0, todo = 0; for (let i = 0; i < N * N; i++) if (laidAt(g, i) === kind) done++; for (const w of g.works) if (w.mode === kind) todo++; return { done, todo }; }
 
 /** Every square to mark: [square, kind, planned?, open sides], sides being west, east, north, south. */
-export function marks(g, all) {
+export function marks(g, all, plan) {
   const at = new Map(); if (all) for (let i = 0; i < N * N; i++) { const k = laidAt(g, i); if (k) at.set(i, KINDS.indexOf(k) * 2); }
   for (const w of g.works) at.set(w.i, KINDS.indexOf(w.mode) * 2 + 1);
+  if (plan) for (const i of plan.cells) at.set(i, KINDS.indexOf('level') * 2 + 1);
   const out = []; for (const [i, v] of at) { const x = i % N; out.push([i, v >> 1, v & 1, [x > 0 && at.get(i - 1) === v ? 0 : 1, x < N - 1 && at.get(i + 1) === v ? 0 : 1, at.get(i - N) === v ? 0 : 1, at.get(i + N) === v ? 0 : 1]]); }
   return out;
 }
@@ -40,18 +41,21 @@ export class Marks {
     const g = this.geo = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 2, 1, 0, 3, 2]); this.room(256);
     const u = this.u = { uT: { value: 0 }, uPick: { value: -1 }, uFar: { value: 0 }, uCols: { value: KINDS.map(k => { const c = new THREE.Color().setStyle(MARK[k], THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b); }) } }; // straight to the screen, so they read the same by night
     const mk = (see, o) => { const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { ...u, uSee: { value: see } }, vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...o })); m.frustumCulled = false; m.renderOrder = 8; m.visible = false; root.add(m); return m; };
+    this.slab = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#dff4ff', transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide })); // where the ground will be: hills poke through it, hollows lie under it
+    this.rim = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([x, z]) => new THREE.Vector3(x, 0, z))), new THREE.LineBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true })); for (const m of [this.slab, this.rim]) { m.visible = false; m.frustumCulled = false; m.renderOrder = 7; root.add(m); }
     this.top = mk(1, {}); this.through = mk(0.42, { depthFunc: THREE.GreaterDepth }); this.wait = 0; this.n = 0;
   }
   room(n) { this.cap = n; for (const k of ['aSide', 'aAt']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(k, a); } this.geo._maxInstanceCount = undefined; }
   /** `mode` is what the player is laying out or placing, or null in ordinary play. */
   update(dt, g, mode, dist) {
-    this.u.uT.value = (this.u.uT.value + dt) % 1000; const all = !!mode, key = `${all}|${g.works.length}|${g.works.at(-1)?.i}|${g.works[0]?.i}`; this.wait -= dt;
+    this.u.uT.value = (this.u.uT.value + dt) % 1000; const all = !!mode, plan = mode?.what === 'level' && mode.box ? mode.plan : null, key = `${plan ? mode.box + '@' + mode.to + ':' + plan.cells.length : ''}|${all}|${g.works.length}|${g.works.at(-1)?.i}|${g.works[0]?.i}`; this.wait -= dt;
     this.u.uPick.value = mode?.kind === 'dig' && mode.what !== 'clear' ? KINDS.indexOf(mode.what) : -1; if (mode?.what === 'save') this.u.uPick.value = 99; this.u.uFar.value = Math.min(1, Math.max(0, (dist - 24) / 50));
     if (key !== this.key || (this.wait <= 0 && (all || this.n))) {
-      this.key = key; this.wait = 0.4; const L = marks(g, all); this.n = L.length; if (L.length > this.cap) { this.geo.dispose(); this.room(L.length * 2); }
+      this.key = key; this.wait = 0.4; const L = marks(g, all, plan); this.n = L.length; if (L.length > this.cap) { this.geo.dispose(); this.room(L.length * 2); }
       const S = this.geo.attributes.aSide, A = this.geo.attributes.aAt; L.forEach(([i, k, p, s], n) => { S.array.set(s, n * 4); A.array.set([i % N, Math.max(g.terrain.bed[i], g.water.h[i] > 0.02 ? g.terrain.bed[i] + g.water.h[i] : -99) + 0.07, (i / N) | 0, k * 2 + p], n * 4); });
       S.needsUpdate = A.needsUpdate = true; this.geo.instanceCount = L.length;
     }
+    for (const m of [this.slab, this.rim]) if ((m.visible = !!plan)) { const [a, b, c, d] = mode.box; m.position.set((a + c + 1) / 2, mode.to + 0.05, (b + d + 1) / 2); m.scale.set(c - a + 1, 1, d - b + 1); }
     this.top.visible = this.n > 0; this.through.visible = this.n > 0 && all;
   }
 }

@@ -168,7 +168,9 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Floors** (`up` in `models.js`): new floors stand on the house, in its own walls, on a beam with joist ends
   showing. Timber houses over four storeys get stone lower down. A half-built house is the finished model
   cut off at the height reached, inside scaffolding.
-- **Rows** (`rows.js`): houses set wall to wall along a street join. `b.row` holds who stands at the left and
+- **Flatten** (`level.js`): pick a height, drag a box, and folk dig or fill every free square to match, half a
+  pace at a time. Earth dug is earth to fill with (2 loads per half pace); rock is slow and gives stone.
+- **Rows** (`rows.js`): houses and roofed workshops set wall to wall along a street join. `b.row` holds who stands at the left and
   right end; `models.js` builds out to the plot edge there and trims eaves, windows and log ends. A shared
   wall saves firewood and steadies both in wind, and fire can cross it.
 - **Drying** (`Water.evaporate`, `Water.drain`): floods run back to the river, soak in, and dry with warmth and

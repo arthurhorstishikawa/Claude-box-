@@ -14,6 +14,7 @@ import { canopy, carry, errand, keepAt, keepBest, kept, leaveStump, packTrees, r
 import { BEASTS, healScars, lieFallow, mendSoil, muck, reaped, sicken, slideRisk, slopes, sow, tend, TIRED, watchHills } from './land.js';
 import { warmOf, DEEP, LOW, WALLS, WHEELS, BUILD, faces, FOLK, GOODS, LORE, NAMES, RATE, RECIPE, RES, TALL, craftCost, crew, eraName, eraPop, floorCost, hailproof, resist, rooms, unlearned } from './defs.js';
 import { joins, rowOf, tieRows } from './rows.js';
+import { layer, order, ready, short } from './level.js';
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
 import { DRAW, GIVES, drive, nets, threshed } from './power.js';
 import { bathed, bees, breadOf, cheer, crafts, spoil, wheelRun, wheelStuck } from './crafts.js';
@@ -327,6 +328,7 @@ export class Game {
     const tired = this.tiredFields(); if (tired.length) add(tired.length > 1 ? `${tired.length} fields are worn out. Rest some` : 'A field is worn out. Rest it', false, tired[0]);
     for (const b of this.buildings) if (b.kind === 'fold' && b.how === 'hunger' && b.herd) add(`The ${BEASTS[b.beast].many} are starving`, true, b);
     if (this.soak > 0.42) { const b = this.buildings.filter(q => q.prog >= 1 && q.kind !== 'bridge' && q.kind !== 'field').map(q => [slideRisk(this, q), q]).sort((a, c) => c[0] - a[0])[0]; if (b && b[0] > 0.45) add(`The wet hill above the ${name(b[1])} may slip`, true, b[1]); }
+    if (this.works.some(w => w.mode === 'level') && this.works.every(w => !ready(this, w))) add(`Levelling waits for ${this.earthShort} more earth. Dig a ditch, or level higher ground`);
     const S = this.standing(), empty = this.buildings.filter(b => b.prog >= 1 && BUILD[b.kind].slots && b.want > 0 && !this.assigned(b) && weigh(b, 0, S) >= IDLE); if (empty.length) add(empty.length > 1 ? `Too few hands: ${empty.length} workplaces stand empty` : `Nobody works the ${name(empty[0])}`, false, empty[0]);
     const ropes = this.unroped().length; if (ropes && this.res.wood >= 8 && this.res.stone >= 2 && (this.season === 1 || W.warnings(this.t, this.skill).some(u => ['gale', 'squall', 'blizzard'].includes(u.as)))) add(`${ropes} roofs are not roped`, false, null, 'ropes');
     const full = RES.filter(k => this.res[k] >= this.capacity - 1); if (full.length) add(`Stores are full of ${full.join(' and ')}`, false, null, 'store');
@@ -407,8 +409,12 @@ export class Game {
   stand(b) { let grown = 0, young = 0; for (const t of this.trees) if (t.alive && !t.fall && !t.keep && Math.hypot(t.x - b.x, t.z - b.z) < 26) { if (t.size > 0.6) grown++; else young++; } return { grown, young }; }
   /** Saplings are cut from whatever grows nearest. */
   treeKind(x, z) { let best = 0, bd = 1e9; for (const t of this.trees) if (t.alive) { const d = (t.x - x) ** 2 + (t.z - z) ** 2; if (d < bd) { bd = d; best = t.type; } } return best; }
+  /** Bring a box of ground to one height. Returns how many squares were marked. */
+  levelOff(box, to) { return order(this, box, to); }
+  get earthShort() { return short(this); }
+  /** One stint of ground work is done. False if the same square still wants more. */
   finishWork(w) {
-    const T = this.terrain, W = this.water, i = w.i;
+    const T = this.terrain, W = this.water, i = w.i; if (w.mode === 'level') return layer(this, w);
     if (w.mode === 'plant') { if (this.canPlant(w.x, w.z)) { const t = makeTree(w.x, w.z, w.type ?? this.treeKind(w.x, w.z), 0.2); this.trees.push(t); this.treeAt.set(i, t); this.treesDirty = true; this.stats.planted = (this.stats.planted || 0) + 1; this.refreshGround(); } return; }
     if (w.mode === 'shaft') { if (w.owed) this.res.wood = Math.max(0, this.res.wood - 1); this.shaft.add(i); this.shaftV++; this.stats.shaft = Math.max(this.stats.shaft || 0, this.shaft.size); return; }
     if (w.mode === 'clear' && this.shaft.delete(i)) { this.shaftV++; this.gain('wood', 1); return; }
@@ -687,7 +693,7 @@ export class Game {
       else p.job = 0;
     }
     const site = this.buildings.find(b => b.first && (b.prog < 1 || b.hp < 0.98)) || this.buildings.find(b => b.prog < 1) || this.buildings.find(b => b.hp < 0.92 && b.kind !== 'field' && this.res.wood >= 1 && this.floodIn(b) < 0.1);
-    const jobs = this.works.filter(w => !w.by || !this.people.some(q => q.id === w.who && q.job === w.by)), works = jobs.length ? jobs[p.id % Math.min(jobs.length, 6)] : null; // woodcutters see to their own saplings
+    const jobs = this.works.filter(w => ready(this, w) && (!w.by || !this.people.some(q => q.id === w.who && q.job === w.by))), works = jobs.length ? jobs[p.id % Math.min(jobs.length, 6)] : null; // woodcutters see to their own saplings
     if (works && (!site || p.id % 2)) return { key: 'dig' + works.i, x: works.x + 0.5, z: works.z + 0.5, act: 'dig', near: 1.6, work: works, tool: 'hoe' };
     if (site) { return { key: 'site' + site.id, x: site.x + (site.kind === 'bridge' ? 0 : p.id % site.w) + 0.5, z: site.z + site.d - 0.5, target: site.id, act: 'build', near: site.kind === 'bridge' ? 3 : 0.7, b: site, tool: 'hammer' }; }
     if (wants && !hungry) { const e = errand(this, p); if (e) return e; }
@@ -1100,7 +1106,7 @@ export class Game {
         }
       } else if (p.at === 'dig' && p.goal.work) {
         const w = p.goal.work;
-        if (this.works.includes(w)) { w.left -= dt * tools * mood * toil(now.temp) * (this.bell ? 0 : 1); if (w.left <= 0) { this.works.splice(this.works.indexOf(w), 1); this.finishWork(w); this.emit('dug', w); } }
+        if (this.works.includes(w)) { w.left -= dt * tools * mood * toil(now.temp) * (this.bell ? 0 : 1); if (w.left <= 0 && this.finishWork(w) !== false) { this.works.splice(this.works.indexOf(w), 1); this.emit('dug', w); } }
       } else if (p.at === 'forage') { this.gain('food', 1.15 * season * open * dt); if (r.chance(dt * 0.5)) this.gain('wood', 1); }
       else if (p.at === 'fill' || p.at === 'pour') carry(this, p, dt);
       else if (p.at === 'douse') { /* counted in updateFires */ }
