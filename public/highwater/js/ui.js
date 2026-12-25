@@ -8,8 +8,7 @@ import { KINDS, ends, layLine, lineCost, lineTo, words } from './rails.js';
 import { called, calendar, fest, nextFest, taleOf, telling, unmarked } from './tales.js';
 import { LAWS, NEED, barred, has, restDay, room as lawRoom, vote } from './laws.js';
 import { HOSE, burns } from './engines.js';
-import { CELL, COALS, COLD, GIVE, PIPES, RACK, REACH, SPAN, TAKES, airing, gridOf, isNode, scope, volted, why } from './grid.js';
-import { paint, readout } from './radar.js';
+import { CELL, COALS, COLD, GIVE, PIPES, RACK, REACH, SPAN, TAKES, airing, gridOf, isNode, volted, why } from './grid.js';
 import { EASE, FAIR, KEEP, WAGES, WARES, WARE_NAME, priceOf } from './market.js';
 import { DOES, DRAW, GIVES } from './power.js';
 import { aim, chance, defence, force, landed, marchOut, marchers, payOff, soldiers, whither } from './war.js';
@@ -25,7 +24,7 @@ import { GROWN, OLD, TRADES, TRAITS, TRADE, ageOf, best, childrenOf, grown, old,
 import { icon, iconImage } from './icons.js';
 
 /** Things with no roof to raise, rope or strap. */
-const FLAT = [...LOW, ...DEEP, 'pylon', 'hydro', 'plant', 'cell', 'radio', 'radar', 'watertower', 'coldstore', 'dryer', 'dome', 'engine', 'dynamo', 'balloon', 'boathouse', 'bridge', 'hearth', 'market', 'sky', 'rod', 'glass', 'hive', 'windpump', 'tower', 'ballista', 'harbour', 'lighthouse', 'station', 'telegraph', ...WALLS];
+const FLAT = [...LOW, ...DEEP, 'pylon', 'hydro', 'plant', 'cell', 'radio', 'watertower', 'coldstore', 'dryer', 'dome', 'engine', 'dynamo', 'balloon', 'boathouse', 'bridge', 'hearth', 'market', 'sky', 'rod', 'glass', 'hive', 'windpump', 'tower', 'ballista', 'harbour', 'lighthouse', 'station', 'telegraph', ...WALLS];
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hours = d => { const h = d * 24; return h < 1 ? 'any moment' : h < 30 ? `in ${Math.round(h)} h` : `in ${(d).toFixed(1)} days`; };
@@ -198,7 +197,7 @@ export class UI {
     if (soft && this.mapDrag) return; // nor a map
     if (soft && document.activeElement?.closest?.('#sbody input')) return; // never snatch a field from under someone's fingers
     const v = this[{ build: 'vBuild', people: 'vTribe', trade: 'vTrade', lore: 'vLore', sky: 'vSky', book: 'vBook', towns: 'vTowns', town: 'vTown', found: 'vFound', guard: 'vGuard', laws: 'vLaws', building: 'vBuilding', person: 'vPerson', folk: 'vFolk', tales: 'vTales' }[this.open]]; if (!v) return;
-    const [t, h] = v.call(this); $('#shead h2').textContent = t; if (h !== this._body || !soft) { this._body = h; $('#sbody').innerHTML = h; } if (this.open === 'sky') this.drawChart(); if (this.open === 'sky' || this.open === 'building') this.drawScope(); if (this.open === 'book') this.drawDays(); if (this.open === 'towns' || this.open === 'found') this.drawMaps();
+    const [t, h] = v.call(this); $('#shead h2').textContent = t; if (h !== this._body || !soft) { this._body = h; $('#sbody').innerHTML = h; } if (this.open === 'sky') this.drawChart(); if (this.open === 'book') this.drawDays(); if (this.open === 'towns' || this.open === 'found') this.drawMaps();
   }
 
   vBuild() {
@@ -275,18 +274,12 @@ export class UI {
     return [c[1], `
       ${over ? `<div class="panel"><h3>The storm in sight</h3><p>${over.text}</p><button class="btn" data-act="lookstorm">Look at it</button></div>` : ''}
       <div class="panel"><p>${this.signs()}${W.arid ? ' Desert lies to the west, and dust comes off it when the ground dries.' : ''}</p><div class="line"><span>River</span><b>${st >= 0 ? `${(st * 2).toFixed(1)} m over the bank` : `${(-st * 2).toFixed(1)} m below the bank`}</b></div><div class="line"><span>Ground</span><b>${this.ground()}</b></div><div class="line"><span>Air</span><b>${this.air()}</b></div><div class="line"><span>Likely crest in three days</span><b>${cs >= 0 ? `${(cs * 2).toFixed(1)} m over` : `${(-cs * 2).toFixed(1)} m below`}</b></div></div>
-      ${scope(g) ? this.scopeRows() : ''}${this.tideRows()}
+      ${this.tideRows()}
       <div class="panel"><h3>Next three days</h3><canvas id="chart"></canvas><div class="key"><span><i style="background:#8fd3e8"></i>rain</span><span><i style="background:#f3efe2"></i>wind</span><span><i style="background:#ff5b3d"></i>river level, shaded where unsure</span><span><i style="background:#a08050"></i>river bank</span></div></div>
       <div class="panel"><h3>What the watchers see</h3>${w.length ? w.map(u => { const s = severity(u.as, u.p), clear = u.on || g.skill > 0 || u.eta < 0.2, b = [], sp = u.err * 0.9; if (s.wind > 50) b.push(`${Math.round(s.wind * (1 - sp) / 5) * 5} to ${Math.round(s.wind * (1.1 + sp) / 5) * 5} km/h`); if (s.hail > 0.7) b.push(`hail to ${Math.max(1, s.hail * (1 + sp)).toFixed(0)} cm`); return `<div class="warn">${icon(clear ? u.as : 'cloud')}<div><em>${clear ? SYS[u.as].name + (!u.on && u.chance < 0.62 ? `, or ${SYS[u.alt].name.toLowerCase()}` : '') : 'Something unsettled'}</em><p>${clear ? (u.on ? '' : `About ${odds(u.chance)} in 10. `) + (b.length ? b.join(', ') + '. ' : '') + tip[u.as] + (u.s.front > 0.2 && u.as === u.s.type ? ' It drives a wall of dust ahead of it.' : '') : 'Too far off to read. A sky watch would tell you more.'}</p></div><b>${u.on ? 'Now' : when(u)}</b></div>`; }).join('') : `<p>Nothing within sight${g.skill === 0 ? ', though without a sky watch you barely see half a day ahead' : ''}.</p>`}<p>Watchers are often wrong. Far-off storms can change their kind, come early or late, or never come. Squalls and twisters give almost no warning.</p></div>
       <div class="panel"><h3>Weather book</h3>${this.bookLines()}<button class="btn" data-act="book">Open the weather book</button></div>
       <div class="panel"><h3>Flood reading</h3><p>${canRun ? 'Runs the coming river over your land as it stands now, banks and ditches included, and plays it on the map.' : 'With a sky watch and the lore of river reading, you can watch a coming flood before it comes. Until then, blue shading while you build shows where floods have reached before.'}</p><button class="btn go" data-act="flood" ${canRun && !this.app.floodBusy ? '' : 'disabled'}>${this.app.floodBusy ? 'Reading the river' : 'Show the coming flood'}</button></div>`];
   }
-  /** The radar's screen, with each storm named under it. */
-  scopeRows(bare) {
-    const g = this.g, L = readout(g.weather, g.t); if (L.length) g.stats.scoped = (g.stats.scoped || 0) || 1;
-    return `${bare ? '' : '<div class="panel"><h3>Radar</h3>'}<canvas id="scope" role="img" aria-label="Radar picture of the storms around the valley"></canvas>${L.length ? L.map(o => `<p>${o.text}.</p>`).join('') : '<p>The sky is clear all around.</p>'}<div class="key"><span><i style="background:#3f9a5a"></i>light</span><span><i style="background:#e6d34a"></i>heavy</span><span><i style="background:#dd4433"></i>violent, or hail</span><span><i style="background:#cfe6f1"></i>snow</span></div>${bare ? '' : '</div>'}`;
-  }
-  drawScope() { const c = $('#scope'), g = this.g; if (!c) return; const q = this.canvas(c); if (q) paint(q[0], Math.min(q[1], q[2]), g.weather, g.t); }
   drawChart() {
     const c = $('#chart'); if (!c) return; const q = this.canvas(c); if (!q) return; const [x, w, h] = q, f = this.fc, n = f.length, top = h * 0.56; this.paintSky(x, w, h, 0, top, false);
     x.fillStyle = '#0e2422'; x.fillRect(0, top + 3, w, h); const Y = s => top + 3 + (h - top - 20) * (0.42 - s * 0.42), X = i => i / (n - 1) * w;
@@ -414,7 +407,6 @@ export class UI {
       case 'watertower': return [`${line('Water in the tank', pc(b.water), b.water || 0, '#8fd3e8')}<p>${b.iced ? `<b>The pipes are frozen.</b> They thaw above −2°.` : b.dry ? '<b>The river and the wells are too low to pump.</b>' : (b.water || 0) < 0.05 ? '<b>Empty.</b> It needs a shaft or electricity to pump.' : 'Clean water at every door, and hydrants within 26 paces.'} The pipes freeze below ${String(PIPES).replace('-', '−')}°.</p>`];
       case 'coldstore': return [`${line('Cold', pc(b.cool), b.cool || 0, '#bfe6f4')}<p>${(b.cool || 0) > COLD ? 'Cold inside. Food here hardly spoils, and there is something cold to drink in the heat.' : '<b>Warm inside.</b> Food spoils as it would anywhere.'}</p>`];
       case 'radio': return [`<p>${!volted(b) ? '<b>Silent.</b>' : !crew ? '<b>Nobody at the microphone.</b>' : '<b>On the air.</b> Boats and caravans get warning of storms, people run when the siren sounds, and there is music in the evenings.'}${g.stats.called ? ` Boats called home so far: <b>${g.stats.called}</b>.` : ''}</p>`];
-      case 'radar': return [volted(b) ? this.scopeRows(true) : '<p><b>The screen is dark.</b></p>'];
       case 'sluice': return [`<p>${b.shut ? '<b>Shut.</b> No water passes.' : '<b>Open.</b> Water flows freely.'} ${b.mode ? 'You are working it by hand.' : 'It drops by itself when the water nears the top of the banks.'}</p>`];
       case 'balloon': return [`<p>${g.t - (b.flown ?? -9) < 1.3 ? '<b>Fresh word from the high winds.</b> Forecasts are at their surest.' : '<b>No balloon has flown lately.</b>'} ${b.idle || 'Good weather to let one up.'}${g.count('sky') ? '' : ' It needs a sky watch to read it.'}</p>`];
       case 'firehall': return [`<p>${!crew ? '<b>No fire hands.</b>' : now.temp < -8 ? '<b>Water freezes in the hoses in this frost.</b>' : 'Ready.'} They reach any fire within ${HOSE} paces.</p>`];

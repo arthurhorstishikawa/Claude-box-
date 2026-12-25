@@ -291,7 +291,7 @@ export class Realm {
       case 'dam': { // the steward opens the gates in good time, but there are floods no gate can pass
         if (b.gap) { b.power = b.lake = 0; if (n && q < 30 && Object.keys(REBUILD).every(m => d.res[m] >= REBUILD[m] + 10)) { for (const m in REBUILD) d.res[m] -= REBUILD[m]; b.gap = null; b.up = false; b.base = b.hp = 1; } return true; }
         b.lake = clamp((b.lake || 0) + (q > 5 ? 0.9 : -0.04) * dt); b.power = n ? eff * smooth(0.12, 0.35, b.lake) : 0; b.load ??= 1; b.sill ??= b.crest - 1; if (q > 78) { b.base -= (q - 78) * (n ? 0.06 : 0.2) * dt; if (b.base <= 0) { b.gap = [Math.max(b.x, b.g0 - 4), Math.min(b.x + b.w - 1, b.g1 + 4)]; b.base = 0.05; (d.hitDam = true); } } return true; }
-    } return ['pylon', 'hydro', 'cell', 'watertower', 'coldstore', 'radio', 'radar', 'lighthouse', 'seawall', 'station', 'telegraph', 'memorial', 'dynamo', 'sluice', 'balloon', 'firehall', 'boathouse', 'dome', 'windpump', 'hall', 'warehouse', 'raft', 'cob', 'thresher'].includes(b.kind);
+    } return ['pylon', 'hydro', 'cell', 'watertower', 'coldstore', 'radio', 'lighthouse', 'seawall', 'station', 'telegraph', 'memorial', 'dynamo', 'sluice', 'balloon', 'firehall', 'boathouse', 'dome', 'windpump', 'hall', 'warehouse', 'raft', 'cob', 'thresher'].includes(b.kind);
   }
 
   /** Pairs, births, birthdays and old age, away from your eyes. */

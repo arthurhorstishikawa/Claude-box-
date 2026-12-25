@@ -12,7 +12,7 @@ export function stoke(res, coal) { if (res.coal >= coal) { res.coal -= coal; ret
 export const REACH = { dynamo: 24, pylon: 24, plant: 30, hydro: 14, cell: 14 }, SPAN = 36;
 export const isNode = b => REACH[b.kind] !== undefined;
 /** What each gives at its best, what each machine takes, and in which order they are served. */
-export const GIVE = { dynamo: 8, hydro: 5, plant: 24 }, TAKES = { watertower: 1.5, coldstore: 2, radio: 1, radar: 2 }, ORDER = ['watertower', 'coldstore', 'radio', 'radar'];
+export const GIVE = { dynamo: 8, hydro: 5, plant: 24 }, TAKES = { watertower: 1.5, coldstore: 2, radio: 1 }, ORDER = ['watertower', 'coldstore', 'radio'];
 /** A lamp and a fan, for each building joined; what a battery holds in a day's worth of power, and how fast it can give it back. */
 export const LAMP = 0.1, FAN = 0.16, CELL = 2.5, FLOW = 5, HOT = 29;
 const up = b => b.prog >= 1, mid = b => [b.x + b.w / 2, b.z + b.d / 2], apart = (a, b) => { const [x, z] = mid(a), [u, v] = mid(b); return Math.hypot(x - u, z - v); };
@@ -102,7 +102,6 @@ export const piped = list => list.some(b => b.kind === 'watertower' && up(b) && 
 export const COLD = 0.35; // a store is cold enough above this
 export const chilled = list => list.some(b => b.kind === 'coldstore' && up(b) && b.cool > COLD && !(b.flood > 0.1));
 export const onAir = g => g.buildings.some(b => b.kind === 'radio' && up(b) && volted(b) && g.assigned(b) > 0);
-export const scope = g => g.buildings.find(b => b.kind === 'radar' && up(b) && volted(b));
 
 /** How a tank fills and empties: pumped by a shaft or by electricity, drawn on by everyone. */
 export const tank = (water, pump, mouths, temp, dt) => (temp < PIPES ? water : clamp((water || 0) + (pump * 2.6 - 0.006 * mouths) * dt));
@@ -128,10 +127,6 @@ export function works(g, b, dt, eff) {
     }
     case 'coldstore': { const was = b.cool || 0; b.cool = b.flood > 0.1 ? 0 : chill(b.cool, b.volt, now.temp, dt); if (was > COLD && b.cool <= COLD) g.say('The cold store has warmed up. Food is spoiling faster.', 'bad', c); return true; }
     case 'radio': return true;
-    case 'radar': { // it sees what is there, not what might be, so nothing within its range can surprise anyone
-      const live = volted(b); if (live && !b.seen) { b.seen = true; g.say('The radar is turning. Storms cannot hide from it.', 'good', c); }
-      if (live) for (const s of g.weather.systems) if (!s.ghost && !s.swept && s.t0 - g.t < 0.4 && s.t0 + s.dur > g.t) { s.swept = true; g.weather.assure(s); } return true;
-    }
   }
   return false;
 }

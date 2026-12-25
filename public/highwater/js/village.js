@@ -338,7 +338,7 @@ export class Game {
   get matted() { return this.buildings.filter(b => b.kind === 'field' && b.mats); }
   unmatAll() { const L = this.matted; for (const b of L) this.upgrade(b, 'unmat'); return L.length; }
   /** Every roof that can still be roped, and what doing them all costs. */
-  unroped() { return this.known.brace ? this.buildings.filter(b => b.prog >= 1 && !b.brace && b.kind !== 'hearth' && b.kind !== 'bridge' && b.kind !== 'market' && !['dome', 'pylon', 'hydro', 'plant', 'cell', 'radio', 'radar', 'watertower', 'coldstore', 'engine', 'dynamo', 'balloon', 'boathouse', 'harbour', 'lighthouse', 'station', 'telegraph'].includes(b.kind) && ![...LOW, ...WALLS, ...DEEP].includes(b.kind) && !['rod', 'glass', 'hive', 'windpump', 'ballista', 'tower'].includes(b.kind)) : []; }
+  unroped() { return this.known.brace ? this.buildings.filter(b => b.prog >= 1 && !b.brace && b.kind !== 'hearth' && b.kind !== 'bridge' && b.kind !== 'market' && !['dome', 'pylon', 'hydro', 'plant', 'cell', 'radio', 'watertower', 'coldstore', 'engine', 'dynamo', 'balloon', 'boathouse', 'harbour', 'lighthouse', 'station', 'telegraph'].includes(b.kind) && ![...LOW, ...WALLS, ...DEEP].includes(b.kind) && !['rod', 'glass', 'hive', 'windpump', 'ballista', 'tower'].includes(b.kind)) : []; }
   ropeAll() { let n = 0; for (const b of this.unroped()) if (this.upgrade(b, 'brace')) n++; return n; }
   /** What needs a decision, worst first. Each says where to look. */
   needs() {
@@ -1441,7 +1441,7 @@ export class Game {
       { text: 'Keep three festivals', hint: 'They come by themselves when there is food and fair weather. See Tribe.', done: () => (g.stats.fests || 0) >= 3 },
       { text: 'Light the village after dark', hint: 'A power house on a turning shaft. Ice storms will bring its lines down.', done: () => (g.lit || 0) > 0.3 },
       { text: 'Run the lamps on the river', hint: 'Learn river turbines, and set one at the bank near your homes. Batteries carry it through low water.', done: () => (g.grids || []).some(q => q.lamps > 2 && q.lamp > 0.9 && g.buildings.some(b => q.ids.includes(b.id) && b.kind === 'hydro' && b.make > 0.2)) },
-      { text: 'Watch a storm on radar', hint: 'Radio first, then storm radar. Its screen is in the sky panel.', done: () => (g.stats.scoped || 0) > 0 },
+      { text: 'Go on the air', hint: 'Learn radio, then give the mast electricity and somebody to speak.', done: () => !!g.siren },
       { text: 'Stand on the great ice', hint: 'Keep going north, or south, until nothing melts.', done: () => (g.stats.ices || 0) > 0 },
     ];
   }

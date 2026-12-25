@@ -197,8 +197,7 @@ JavaScript with a vendored three.js, so it needs no build step.
   Floods can be seen coming down from the hills, and whatever leaves the valley travels on to the villages below.
 - **Electricity** (`grid.js`, lines in `fixtures.js`, shapes in `works.js`): power houses, river turbines and coal-fired stations feed lines that join
   themselves up wherever they reach, and batteries carry the surplus into the dark. The turbines follow the real river, and the stations need it for cooling. In a shortage
-  the water pumps are served first and the lamps last. It runs the water tower, the cold store, the radio, fans in a heat wave and the radar.
-- **The radar** (`radar.js`): draws the storms the weather model really holds, where they are now, and never one that is only feared.
+  the water pumps are served first and the lamps last. It runs the water tower, the cold store, the radio and fans in a heat wave. Radio is as modern as the game gets.
 - **Rows** (`rows.js`): houses and roofed workshops set wall to wall along a street join. `b.row` holds who stands at the left and
   right end; `models.js` builds out to the plot edge there and trims eaves, windows and log ends. A shared
   wall saves firewood and steadies both in wind, and fire can cross it.

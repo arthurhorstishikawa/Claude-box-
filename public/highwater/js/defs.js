@@ -89,7 +89,6 @@ export const BUILD = {
   cell:     { name: 'Battery house', w: 2, d: 2, cost: { iron: 18, brick: 14, clay: 10 }, work: 2, resist: 140, hail: 12, rot: 1.2, fire: 1.2, era: 3, lore: 'cell', desc: 'Stores what is made to spare by day, for the dark hours and for low water. Floodwater drains it.' },
   coldstore:{ name: 'Cold store', w: 3, d: 3, cost: { brick: 34, iron: 14, wood: 12 }, work: 2.4, cap: 160, resist: 134, hail: 12, rot: 0.4, fire: 0.3, era: 3, lore: 'cool', desc: 'Holds 160 more, and food hardly spoils while it has electricity. In a long power cut it warms up.' },
   radio:    { name: 'Radio mast', w: 2, d: 2, cost: { iron: 18, wood: 16, brick: 8 }, work: 2.2, slots: 1, resist: 146, hail: 12, era: 3, lore: 'radio', desc: 'Calls the fishing boats home before a storm breaks, warns caravans in time, and sounds a siren so people run for shelter. Music in the evenings lifts spirits.' },
-  radar:    { name: 'Storm radar', w: 3, d: 3, cost: { iron: 34, brick: 24, wood: 10 }, work: 3.4, resist: 138, hail: 12, era: 4, lore: 'radar', desc: 'Shows every storm around the valley as it moves, on a screen in the sky panel. Even squalls and twisters are seen half a day off. It needs steady electricity.' },
   memorial: { name: 'Memorial stone', w: 1, d: 1, cost: { stone: 18 }, work: 0.8, resist: 900, hail: 99, fire: 0, desc: 'Cut with the story of your worst storm, and the names of those it took. People find comfort in it.' },
   bridge:   { name: 'Bridge', w: 1, d: 2, cost: { wood: 44, stone: 12 }, work: 2, resist: 140, hail: 9, near: 'river', desc: 'Crosses the river, opening the road east. A big flood can carry it off.' },
 };
@@ -98,7 +97,7 @@ export const GROUPS = {
   Food: ['field', 'orchard', 'fold', 'fisher', 'harbour', 'hive', 'store', 'granary', 'mill', 'watermill', 'glass', 'dryer', 'coldstore', 'warehouse'],
   Work: ['lumber', 'sawmill', 'quarry', 'weaver', 'claypit', 'kiln', 'mine', 'colliery', 'furnace', 'smithy', 'thresher', 'engine', 'dam'],
   Power: ['dynamo', 'pylon', 'hydro', 'plant', 'cell'],
-  Weather: ['sky', 'balloon', 'telegraph', 'radio', 'radar', 'sluice', 'seawall', 'lighthouse', 'firehall', 'boathouse', 'well', 'cistern', 'watertower', 'cellar', 'windpump', 'icehouse', 'rod'],
+  Weather: ['sky', 'balloon', 'telegraph', 'radio', 'sluice', 'seawall', 'lighthouse', 'firehall', 'boathouse', 'well', 'cistern', 'watertower', 'cellar', 'windpump', 'icehouse', 'rod'],
   Folk: ['market', 'mint', 'healer', 'bath', 'tavern', 'hall', 'school', 'memorial', 'bridge', 'station'],
   Guard: ['guard', 'tower', 'wall', 'rampart', 'ballista', 'armoury'],
 };
@@ -173,7 +172,6 @@ export const LORE = {
   cell:    { name: 'Batteries', cost: 11, after: 'spark', desc: 'Lets you build battery houses, to keep power for dark hours and low water.' },
   cool:    { name: 'Cooling', cost: 12, after: 'spark', desc: 'Lets you build a cold store, and puts a fan in every home with electricity: heat waves harm half as many there.' },
   radio:   { name: 'Radio', cost: 13, after: 'spark', desc: 'Lets you build a radio mast, to call boats and caravans in from a storm.' },
-  radar:   { name: 'Storm radar', cost: 18, after: 'radio', desc: 'Lets you build a radar that shows storms as they come, and leaves them nowhere to hide.' },
   coin:    { name: 'Coinage', cost: 9, desc: 'Coins instead of swaps: people nearly always find what they want at the market, work can be paid, and other villages buy and sell for coin. Lets you build a mint.' },
   stone:   { name: 'Stone-faced banks', cost: 9, desc: 'Levees wear away three times slower.' },
   tools:   { name: 'Iron tools', cost: 11, desc: 'All work goes a quarter faster.' },
@@ -191,10 +189,10 @@ export const RATE = { food: 1, wood: 1.15, stone: 2.1, cloth: 3.4, clay: 1, ore:
 
 export const NAMES = 'Ama Bero Cael Dua Esk Fenn Goa Hild Issa Joru Kest Lio Mara Neth Orin Pell Quill Runa Sorrel Tam Una Vey Wren Yara Zeb Ash Brim Cory Dell Elm Finch Gale Haze Iva Juni Kit Lark Moss Nell Oda Pike Rue Sage Tarn Ulla Vale Wick Yew Zora Bram Coll Dara Ede Flint Gorse Heath'.split(' ');
 /** What the top and the middle of an odd building are called. */
-export const PARTS = { pylon: ['Lines', 'Pole'], watertower: ['Tank', 'Legs'], radar: ['Dish', 'Walls'], radio: ['Mast', 'Walls'], dryer: ['Cover', 'Racks'] };
+export const PARTS = { pylon: ['Lines', 'Pole'], watertower: ['Tank', 'Legs'], radio: ['Mast', 'Walls'], dryer: ['Cover', 'Racks'] };
 /** Buildings and lore that are no more, and what a village that had them is given instead. */
-const GONE = { turbine: { iron: 24, wood: 12, cloth: 4 }, solar: { iron: 16, brick: 12, stone: 6 } }, HEIR = { vane: 'hydro', solar: 'plant' };
+const GONE = { turbine: { iron: 24, wood: 12, cloth: 4 }, solar: { iron: 16, brick: 12, stone: 6 }, radar: { iron: 34, brick: 24, wood: 10 } }, HEIR = { vane: 'hydro', solar: 'plant' };
 export function retire(d) {
-  if (!d?.buildings) return d; for (const k in HEIR) if (d.known?.[k]) { d.known[HEIR[k]] = d.known[k]; delete d.known[k]; } if (!d.buildings.some(b => GONE[b.kind])) return d;
+  if (!d?.buildings) return d; for (const k in HEIR) if (d.known?.[k]) { d.known[HEIR[k]] = d.known[k]; delete d.known[k]; } if (d.known?.radar) { delete d.known.radar; d.lore = (d.lore || 0) + 18; } if (!d.buildings.some(b => GONE[b.kind])) return d;
   for (const b of d.buildings) for (const r in GONE[b.kind] || {}) d.res[r] = (d.res[r] || 0) + GONE[b.kind][r]; d.buildings = d.buildings.filter(b => !GONE[b.kind]); return d;
 }
