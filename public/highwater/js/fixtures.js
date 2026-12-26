@@ -180,7 +180,7 @@ export class Fixtures {
               !isNode(b) &&
               !LOW.includes(b.kind) &&
               !WALLS.includes(b.kind) &&
-              !['bridge', 'rod', 'hive', 'dryer'].includes(b.kind) &&
+              !['link', 'bridge', 'rod', 'hive', 'dryer'].includes(b.kind) &&
               D(s, b) < REACH[s.kind],
           )
           .map(b => {

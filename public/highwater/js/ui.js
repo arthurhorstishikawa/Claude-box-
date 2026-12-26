@@ -52,6 +52,7 @@ import { icon, iconImage } from './icons.js';
 import { callIn, frailOnes, sendAway, tripWords } from './trips.js';
 import { ALBUM } from './press.js';
 import { FROM, answer, fame } from './moves.js';
+import { FAR, holds, join, linksOf, near } from './spans.js';
 import { ALARMS, hoursLeft } from './gauge.js';
 
 /** Things with no roof to raise, rope or strap. */
@@ -85,6 +86,7 @@ const FLAT = [
   'station',
   'telegraph',
   'gauge',
+  'link',
   ...WALLS,
 ];
 const $ = s => document.querySelector(s);
@@ -1261,6 +1263,12 @@ export class UI {
         `<p>${b.over > 0 ? '<b>Water is running over the wall and eating at its foot. Open the gates!</b>' : b.stuck ? '<b>Nobody is there to work the gates.</b>' : soon && b.mode !== 'open' ? '<b>Great rain is coming. Open the gates now, and the empty lake will hold most of it.</b>' : b.lake > 0.95 ? 'The lake is full. What comes in goes out.' : b.lake > 0.12 ? 'The lake is filling. It waters fields within 50 paces and keeps wells up.' : 'The lake has only begun to fill.'}</p>`,
       ];
     }
+    if (b.kind === 'link') {
+      const E = [b.a, b.b].map(k => BUILD[g.byId(k)?.kind]?.name.toLowerCase() || 'house');
+      return [
+        `<p>Joins the ${E[0]} and the ${E[1]}. ${b.prog < 1 ? 'Then each has room for more people, and both stand firmer and warmer.' : 'It gives both more room, and helps them hold against wind and cold.'} People walk freely beneath it. If either house loses its upper floor, it falls.</p>`,
+      ];
+    }
     if (b.kind === 'station') return this.stationRows();
     if (b.kind === 'press') {
       const e = g.paper?.L.at(-1);
@@ -1706,7 +1714,7 @@ export class UI {
               : [
                   [PARTS[b.kind]?.[0] || (WALLS.includes(b.kind) ? 'Top' : 'Roof'), b.roof],
                   [PARTS[b.kind]?.[1] || 'Walls', b.wall],
-                  ['Footings', b.base],
+                  ...(b.kind === 'link' ? [] : [['Footings', b.base]]),
                 ]
         )
           .map(
@@ -1848,7 +1856,7 @@ export class UI {
         `<p>Stands wind to <b>${resist(b)} km/h</b>${b.kind === 'mill' && !b.furl ? `, or <b>${resist({ ...b, furl: true })}</b> with sails furled` : ''}${hailproof(b) < 9 ? `, hail to <b>${hailproof(b)} cm</b>` : ''}. Trees upwind here cut the wind by <b>${Math.round(g.shelterAt(c.x, c.z) * 100)}%</b>.</p>`,
       );
     const r = g.floodRisk(b);
-    if (r !== null && !['bridge', 'dam', 'seawall'].includes(b.kind) && b.kind !== 'sluice')
+    if (r !== null && !['bridge', 'dam', 'seawall', 'link'].includes(b.kind) && b.kind !== 'sluice')
       rows.push(
         `<p>${b.stilts ? 'Raised above most floods.' : r > 0.9 ? 'Floods here in most wet years.' : r > 0.6 ? 'A big flood would reach it.' : r > 0.3 ? 'Only a great flood would reach it.' : 'High and dry.'}</p>`,
       );
@@ -1884,6 +1892,23 @@ export class UI {
         U('mats', 'Hail mats, 4 cloth', g.res.cloth >= 4);
         if (g.bare.length > 1) up.push(this.matButton());
       }
+      if (g.era >= 1 && holds(b.kind)) {
+        const L = near(g, b),
+          can = L.filter(e => !e.f.why).slice(0, 3),
+          mine = linksOf(g, b);
+        for (const l of mine)
+          up.push(
+            `<p>A bridge room ${l.prog < 1 ? 'is being built' : 'joins it'} to the ${BUILD[g.byId(l.a === b.id ? l.b : l.a)?.kind]?.name.toLowerCase() || 'next house'}.</p>`,
+          );
+        for (const e of can)
+          up.push(
+            `<button class="btn" data-act="span" data-k="${e.b.id}" ${g.afford(BUILD.link.cost) ? '' : 'disabled'}>Bridge room ${e.f.rot ? (e.b.z < b.z ? 'north' : 'south') : e.b.x < b.x ? 'west' : 'east'} to the ${BUILD[e.b.kind].name.toLowerCase()}, ${e.f.gap} pace${e.f.gap > 1 ? 's' : ''}${cost(BUILD.link.cost, g.res)}</button>`,
+          );
+        if (!can.length && !mine.length)
+          up.push(
+            `<p>${L.length ? `No bridge room to the ${BUILD[L[0].b.kind].name.toLowerCase()} yet: ${L[0].f.why}.` : `A bridge room can join it to another home up to ${FAR} paces away. Both need two floors.`}</p>`,
+          );
+      }
       if (b.mats) {
         U('unmat', 'Take off the hail mats, 4 cloth back', true);
         const n = g.matted.length;
@@ -1893,6 +1918,7 @@ export class UI {
     if (
       b.prog >= 1 &&
       ![
+        'link',
         'bridge',
         'sluice',
         'mine',
@@ -1915,7 +1941,7 @@ export class UI {
           `<p>${q > 0.15 ? `Trees shade it, taking up to <b>${Math.max(1, Math.round((d.house ? 3 : 6) * q))}°</b> off the heat.` : 'No trees shade it from this heat. Plant some with Ground.'}</p>`,
         );
     }
-    if (b.kind !== 'bridge' && b.kind !== 'dam' && g.slideRisk(b) > 0.45)
+    if (b.kind !== 'link' && b.kind !== 'bridge' && b.kind !== 'dam' && g.slideRisk(b) > 0.45)
       rows.push(`<p><b>A bare slope stands over it.</b> Plant trees there with Ground, or long rain may bring it down.</p>`);
     if (b.kind === 'sluice' && b.prog >= 1)
       up.push(
@@ -2757,6 +2783,14 @@ export class UI {
       answer(g, app.realm, d.k);
       s.play(d.k === 'none' ? 'tap' : 'place');
       return;
+    }
+    if (a === 'span') {
+      const why = join(g, this.data, g.byId(+d.k));
+      if (why) {
+        this.toast(why, 'warn');
+        s.play('no');
+      } else s.play('place');
+      this.render();
     }
     if (a === 'matall') {
       const n = g.matAll();

@@ -23,8 +23,21 @@ export const eraPop = e => ERA_POP[e] ?? Math.round((260 * Math.pow(1.35, e - ER
 // w,d footprint in cells · resist: wind (km/h) the roof shrugs off · hailproof: cm of hail
 // warm: share of firewood its people save · rot: how fast floodwater eats the walls · fire: how readily it burns
 /** Whether a building has a front, so that it matters which way it is turned. */
-export const faces = k => !['field', 'orchard', 'bridge', 'dam', 'seawall', 'hearth'].includes(k) && !WALLS.includes(k);
+export const faces = k => !['field', 'orchard', 'bridge', 'dam', 'seawall', 'hearth', 'link'].includes(k) && !WALLS.includes(k);
 export const BUILD = {
+  link: {
+    name: 'Bridge room',
+    w: 3,
+    d: 2,
+    cost: { wood: 24, stone: 4 },
+    work: 0.9,
+    resist: 104,
+    hail: 5,
+    fire: 0.8,
+    era: 1,
+    hidden: true,
+    desc: 'A room that hangs between two houses, from upper floor to upper floor.',
+  },
   hearth: {
     name: 'Hearth',
     w: 3,
@@ -1187,15 +1200,16 @@ export const TALL = [
 ];
 /** Worked downward or outward, so a floor more changes nothing about the wind. */
 export const DEEP = ['quarry', 'claypit', 'earthpit', 'mine', 'colliery', 'kiln', 'furnace'];
-export const rooms = (b, k) => (BUILD[b.kind][k] || 0) * (1 + (b.lv || 0));
+export const rooms = (b, k) => (BUILD[b.kind][k] || 0) * (1 + (b.lv || 0)) + (k === 'house' ? b.extra || 0 : 0);
 export const crew = b => (BUILD[b.kind].slots || 0) + (b.lv || 0);
 /** Walls shared with the buildings next door. */
 export const mates = b => (b.row ? (b.row[0] ? 1 : 0) + (b.row[1] ? 1 : 0) : 0);
 /** Share of firewood a house saves: thick walls, and walls that face a neighbour instead of the wind. */
-export const warmOf = b => Math.min(0.75, (BUILD[b.kind].warm || 0) + 0.09 * mates(b));
+export const warmOf = b => Math.min(0.75, (BUILD[b.kind].warm || 0) + 0.09 * mates(b) + 0.04 * (b.tied || 0));
 export const resist = b =>
   BUILD[b.kind].resist +
   5 * mates(b) +
+  4 * Math.min(2, b.tied || 0) +
   (b.brace ? 32 : 0) +
   (b.strap ? 26 : 0) +
   (b.code ? 14 : 0) +

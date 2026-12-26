@@ -941,7 +941,8 @@ export class World {
     m.position.set(b.x + b.w / 2, b.y, b.z + b.d / 2);
     m.rotation.y = b.kind === 'bridge' || b.kind === 'dam' ? 0 : (b.rot * Math.PI) / 2;
     // undermined footings: the whole frame leans and sinks at one corner
-    const lean = b.kind === 'field' || b.kind === 'bridge' || b.kind === 'dam' ? 0 : (1 - (b.base ?? 1)) * 0.2;
+    const lean =
+      b.kind === 'field' || b.kind === 'link' || b.kind === 'bridge' || b.kind === 'dam' ? 0 : (1 - (b.base ?? 1)) * 0.2;
     m.rotation.z = lean * (b.id % 2 ? 1 : -1);
     m.rotation.x = lean * 0.6 * (b.id % 3 ? 1 : -1);
     m.position.y = b.y - lean * 1.6;

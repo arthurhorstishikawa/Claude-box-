@@ -115,6 +115,7 @@ import { clear, damFault, damSpan, damStone, deckAt, shape, sluiceway, stored } 
 import { fleet, salt, sea, seaside, wallUp } from './coast.js';
 import { boarding, stroll } from './trips.js';
 import { FROM, trudge } from './moves.js';
+import { linksOf, tieLinks } from './spans.js';
 import { HEED, heeded } from './press.js';
 import { read as readPost } from './gauge.js';
 import { berth, railTo, reroute, fire as stokeTrain, depart, office, HASTE, HAUL } from './rails.js';
@@ -591,6 +592,10 @@ export class Game {
           r.why = 'Something stands here';
           return r;
         }
+        if (this.under?.has(i) && kind !== 'bridge') {
+          r.why = 'A bridge room hangs over this';
+          return r;
+        }
         if (rails.has(i)) {
           r.why = 'The railway runs here';
           return r;
@@ -855,6 +860,7 @@ export class Game {
     return best;
   }
   turn(b) {
+    if (b.w !== b.d && linksOf(this, b).length) return 'A bridge room holds it in place';
     if (b.w !== b.d) {
       const w = b.d,
         d = b.w,
@@ -1010,6 +1016,7 @@ export class Game {
             !b.brace &&
             b.kind !== 'hearth' &&
             b.kind !== 'bridge' &&
+            b.kind !== 'link' &&
             b.kind !== 'market' &&
             ![
               'dome',
@@ -2950,7 +2957,7 @@ export class Game {
       b.flood = wet;
       if (b.kind === 'bridge') {
         if (wet > 0) hit('base', (0.25 + this.water.speed(idx((b.x + b.w / 2) | 0, b.z)) * 0.35) * wet * 3 * dt, 'flood');
-      } else if (!LOW.includes(b.kind)) {
+      } else if (!LOW.includes(b.kind) && b.kind !== 'link') {
         // still water rots the walls; a current digs the footings out from under them
         let v = 0,
           deep = 0;
@@ -4332,6 +4339,7 @@ export class Game {
       this.rowV = this.shaftV;
       this.rowN = 12;
       tieRows(this, N);
+      tieLinks(this);
     }
     const now = W.update(this.t, dd, this.real);
     for (const e of note(this.book, this.t, dd, now, W.gust, W.discharge)) {

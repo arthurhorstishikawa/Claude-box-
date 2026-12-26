@@ -129,7 +129,11 @@ const POLE = k => k === 'dynamo' || k === 'pylon' || k === 'plant',
   FED = k => k === 'dynamo' || k === 'plant';
 export const joinAt = (a, b) => (POLE(a.kind) && POLE(b.kind) ? SPAN : Math.max(REACH[a.kind], REACH[b.kind]));
 const LIT = b =>
-  up(b) && !isNode(b) && BUILD[b.kind].resist < 400 && !['bridge', 'hive', 'sluice'].includes(b.kind) && !BUILD[b.kind].flat;
+  up(b) &&
+  !isNode(b) &&
+  BUILD[b.kind].resist < 400 &&
+  !['link', 'bridge', 'hive', 'sluice'].includes(b.kind) &&
+  !BUILD[b.kind].flat;
 
 /** Share it out for one step. */
 export function share(g, dt) {

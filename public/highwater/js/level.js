@@ -14,7 +14,7 @@ export function bar(g, i) {
   const x = i % N,
     z = (i / N) | 0;
   if (!inside(x, z) || x < 3 || z < 3 || x > N - 4 || z > N - 4) return 'edge';
-  if (g.occ[i]) return 'built';
+  if (g.occ[i] || g.under?.has(i)) return 'built';
   if (g.shaft.has(i)) return 'shaft';
   if (g.terrain.kind[i] === KIND.BED || g.water.h[i] > 0.4) return 'river';
   return g.treeAt.get(i)?.keep ? 'kept' : '';

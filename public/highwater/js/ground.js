@@ -7,7 +7,7 @@ const THREE = window.THREE;
 
 const M = 2,
   S = N * M; // two dots to a pace, so that shade keeps close to the wall
-const FLAT = new Set(['field', 'bridge', 'dam', 'seawall', 'quarry', 'claypit', 'earthpit', 'fold']),
+const FLAT = new Set(['link', 'field', 'bridge', 'dam', 'seawall', 'quarry', 'claypit', 'earthpit', 'fold']),
   BRIGHT = { tavern: 1.2, lighthouse: 1.2, market: 0.7, school: 0.7, healer: 0.8, smithy: 0.9, furnace: 1.1, kiln: 0.9 };
 
 /** Spread a picture softly by `r` dots each way: two passes along and two down, in time that does not grow with r. */

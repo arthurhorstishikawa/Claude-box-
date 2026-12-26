@@ -923,7 +923,7 @@ export class Outland {
         G = [];
       for (const b of L) {
         G.push([building({ ...b, water: 0 }), b.x + b.w / 2, b.y ?? 6, b.z + b.d / 2, b.rot || 0]);
-        if (b.lo < b.y - 0.05 && b.kind !== 'bridge')
+        if (b.lo < b.y - 0.05 && b.kind !== 'bridge' && b.kind !== 'link')
           G.push([
             mesh([[-b.w / 2, b.lo - b.y - 0.2, -b.d / 2, b.w, b.y - b.lo + 0.2, b.d, '#8b8577']], 3),
             b.x + b.w / 2,

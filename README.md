@@ -197,6 +197,7 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **The paper and the album** (`press.js`, `camera.js`): a printing house sets a page each morning from the village's own log and forecast. A
   photographer keeps small toned pictures of real storms, taken from the game's own view and saved with the world.
 - **The river post** (`gauge.js`): reads the real water beside it, says how fast it is rising, rings the bell at a chosen height and marks each crest.
+- **Bridge rooms** (`spans.js`): a room hung between the upper floors of two houses up to five paces apart. The ground below stays open, and it falls if either house does.
 - **Moving house** (`moves.js`): families move to big villages from the neighbours, who lose them, and from far lands on the globe, each with a reason.
   When there are more people than homes the player decides. Unhappy people leave, and the homeless move between your own towns.
 - **Goals** (`goalAt` in `village.js`): the first ten teach the game. They can be skipped from the first card or the goal box, and only the first town has them.

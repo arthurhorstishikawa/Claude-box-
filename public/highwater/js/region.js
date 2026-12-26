@@ -24,6 +24,7 @@ import { HASTE, LOAD, depart, fire, freight, mirror, railTo, tendLines, wireNews
 import { recall } from './coast.js';
 import { callIn, trips } from './trips.js';
 import { answer, moves } from './moves.js';
+import { countLinks } from './spans.js';
 import { printing } from './press.js';
 import { below } from './reaches.js';
 import { COALS, away, cooling, piped } from './grid.js';
@@ -1226,7 +1227,7 @@ export class Realm {
       const was = b.hp,
         x = b.x + b.w / 2,
         z = b.z + b.d / 2,
-        deep = (D.floats ? 0.2 : 1) * Math.max(0, (q - (b.fq ?? 999)) / 30) - (b.stilts ? 1.15 : 0);
+        deep = (b.kind === 'link' ? 0 : D.floats ? 0.2 : 1) * Math.max(0, (q - (b.fq ?? 999)) / 30) - (b.stilts ? 1.15 : 0);
       if (b.kind === 'bridge') {
         if (q > 58) b.base -= (q - 58) * 0.012 * dt * 3;
       } else if (!LOW.includes(b.kind)) {
@@ -1260,7 +1261,7 @@ export class Realm {
           hit.lost.push('a floor of a ' + D.name.toLowerCase());
         } else {
           d.buildings.splice(d.buildings.indexOf(b), 1);
-          (T.gone ||= []).push(b);
+          if (b.kind !== 'link') (T.gone ||= []).push(b);
           hit.lost.push(D.name.toLowerCase());
           for (const p of d.people) {
             if (p.job === b.id) p.job = 0;
@@ -1279,6 +1280,7 @@ export class Realm {
         d.res.wood = Math.max(0, d.res.wood - n * (D.cost.wood || 6) * 0.45);
       }
     }
+    for (const l of countLinks(d.buildings)) d.buildings.splice(d.buildings.indexOf(l), 1);
     // word comes once the sky has cleared
     if (now.stormK < 0.1 && gust < 45 && q < 30 && (hit.dmg > 0.35 || hit.lost.length)) {
       const what =

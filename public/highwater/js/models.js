@@ -816,6 +816,7 @@ function boxes(b) {
     for (const q of L) top = Math.max(top, q[1] + q[4]);
     const cut = P * (top + 0.15);
     for (const q of L) if (q[1] + q[4] * 0.5 < cut) B.push(q);
+    if (b.kind === 'link') return B;
     B.push([-w / 2, 0, -d / 2, w, 0.05, d, C.soil2]);
     if (top > 1.3 && !DEEP.includes(b.kind)) {
       const h = Math.min(top - 0.2, cut + 0.95),
@@ -1590,6 +1591,36 @@ function boxes(b) {
           [-0.34, clamp(m.v, 0.06, 2.5) - 0.03, 0.09, 0.56, 0.07, 0.05, '#2f6f9c'],
           [-0.36, clamp(m.v, 0.06, 2.5) - 0.09, 0.09, 0.14, 0.19, 0.06, C.white],
         );
+      break;
+    }
+    case 'link': {
+      // y counts from the upper floor it opens on to; the ends run on inside both houses
+      const L = w0 + 1.9,
+        d = 1.5,
+        h = 0.98,
+        how = b.look || 'log',
+        [c1, c2] = how === 'brick' ? [C.brick, C.brick2] : how === 'cob' ? ['#d9c39a', '#cdb68b'] : [C.log, C.plank],
+        [r1, r2] = how === 'brick' ? [C.tile, C.tile2] : ['#a8894e', '#8f7440'];
+      for (const z of [-0.62, 0.44]) B.push([-L / 2, -0.2, z, L, 0.2, 0.18, C.log]); // two great beams carry it
+      for (let k = 0, n = Math.round(L / 0.42); k < n; k++)
+        B.push([-L / 2 + (k * L) / n, 0, -d / 2 - 0.08, L / n - 0.02, 0.1, d + 0.16, k % 2 ? C.log2 : C.plank, { bottom: 1 }]);
+      if (how === 'log') frame(L, d, h, 0.1, c1, c2, B, false);
+      else courses(L, d, h, 0.1, c1, c2, B, how === 'cob' ? 0.32 : 0.24, false);
+      const n = Math.max(1, Math.round(w0 / 1.1));
+      for (let k = 0; k < n; k++) {
+        const x = -w0 / 2 + ((k + 0.5) * w0) / n - 0.17;
+        lite(B, x, 0.38, d / 2, 0, w0 / n > 1);
+        B.push(
+          [x, 0.38, -d / 2 - 0.03, 0.32, 0.38, 0.04, C.glow, { glow: 1 }],
+          [x - 0.05, 0.32, -d / 2 - 0.08, 0.42, 0.05, 0.09, C.log2],
+        );
+      }
+      // braces from the house walls up to the beams
+      for (const e of [-1, 1])
+        for (const z of [-0.6, 0.46])
+          for (let k = 0; k < 4; k++)
+            B.push([e * (w0 / 2 + 0.22 - k * 0.12) - 0.07, -0.68 + k * 0.13, z, 0.14, 0.15, 0.14, C.log2]);
+      gable(L, d, h + 0.1, hp, r1, r2, B, s, 0.2, 0.16);
       break;
     }
     case 'school': {
