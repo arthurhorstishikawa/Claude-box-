@@ -128,6 +128,160 @@ civilization industrialize — and watch the climate respond.
   raise it again when there is headroom. Light metering for the eye reads back the frame
   without stalling the GPU.
 
+## Highwater
+
+`public/highwater/` holds a separate mobile game, served at `/highwater/`: lead a tribe through
+storms and floods, trade with three neighbouring villages and grow without limit. It is plain
+JavaScript with a vendored three.js, so it needs no build step.
+
+- **Flooding** is a shallow-water solver (local-inertia, 128 x 128 cells) with exact mass
+  conservation, soil that soaks and saturates, silt, scouring levees and an upstream catchment
+  (`js/water.js`, `js/weather.js`).
+- **Weather** includes hail, squalls, twisters, ice storms, dust storms, dry lightning and
+  river ice jams. Forecasts carry honest odds: storms can arrive early, change kind or never come.
+  Storms need real causes (warm afternoons, dry ground, near-freezing air), and some years run
+  hotter or colder than others.
+- **The weather book** (`js/almanac.js`) records daily highs, lows, rain and gusts, keeps all-time
+  records and compares years. After two full years it guesses at the next summer or winter.
+- **Buildings** have a roof, walls and footings that fail separately.
+  Windmills run on the wind, cisterns save rain for drought and fire, and storm cellars shelter
+  people from anything but a flood.
+- **Industry**: clay pits, kilns, mines, furnaces and a smithy make brick and iron for sturdier
+  homes, roof straps, lightning rods and glasshouses. Rain slows kilns and drowns mines, dry
+  winds carry sparks, and the river drives the sawmill.
+- **People** (`js/people.js`): everyone has an age, a nature, trades that improve with practice, a
+  partner, parents, children and a short story. A person ages ten years to each valley year.
+  Children play and eat less, the old bring lore, and heat, cold and hunger are hardest on both.
+- **A new start each time**: the first valley is drawn at random, from river valley, high valley, low
+  country, dry country or deep forest, between 6 and 53 degrees north, and the world is laid out round it.
+- **One sky** (`weather.js`, `region.js`): the oldest settlement makes the weather and its neighbours get
+  what reaches them of it, hours earlier or later and as their own air allows. Far lands have their own.
+  Settlements already in a storm light signal fires for the one it will reach next.
+- **Building on what is known** (`defs.js`, `crafts.js`): some buildings need a piece of lore first, set
+  by `lore` in `BUILD` and checked both in the Build sheet and when placing. `crafts.js` holds the rules
+  for orchards, hives, water mills, wind pumps, ice houses, bathhouses, schools and moored houses, and
+  settlements under a steward use the same ones.
+- **Who works where** (`work.js`): every place at every workplace is weighed by what the village needs
+  today (days of food, firewood, season, full stores, missing goods), and the weightiest are filled first,
+  so a second farmer never keeps a mine empty. It is worked out again through the day, for villages under a
+  steward too. `b.top` fills a place before all others; `p.set` marks someone the player placed by hand.
+- **Floors** (`up` in `models.js`): new floors stand on the house, in its own walls, on a beam with joist ends
+  showing. Timber houses over four storeys get stone lower down. A half-built house is the finished model
+  cut off at the height reached, inside scaffolding.
+- **Flatten** (`level.js`): pick a height, drag a box, and folk dig or fill every free square to match, half a
+  pace at a time. Earth dug is earth to fill with (2 loads per half pace); rock is slow and gives stone.
+- **Market and coin** (`market.js`): on dry, calm days, while somebody keeps the market, people carry their wares to its five stalls,
+  others go round them, and each deal needs a buyer and a seller standing face to face. Before Coinage is learned a swap only works
+  if each wants what the other has. After it, buyers pay from their purses at prices that follow scarcity and the coin in circulation,
+  the store pays wages and gets coin back when people buy from it, and caravans and the mint bring in new coin.
+- **Steam and light** (`engines.js`, drawn by `fixtures.js`): an engine house turns shafts in any weather on coal, or on wood at three to one.
+  A power house on the shaft lights everything within 24 paces, so lit workshops work longer days. Ice and gales bring the lines down.
+  Also here: weather balloons (one more step of forecast skill), fire hands, rowers who fetch people out of the river, and the tavern.
+- **Floodgates** (`gate` in `engines.js`): a gate raises the bed of its ditch square, so the water simulation itself is what it holds back.
+  Water standing on the square is pushed to its neighbours, never lost. The flood forecast takes a gate left to itself to be shut.
+- **Laws** (`laws.js`): from a hamlet on, the council can pass or lift one law a day. Each of the fourteen has a gain and a cost, and every
+  grown person votes by their own work, nature and worries. A law can be passed against the vote, at a cost in spirit.
+- **Speed**: `linked` settles whether a place can be reached before any route is searched for. The shaders look at the shadow map five times
+  and only go on to sixteen at an edge, the hearth's light costs nothing by day, and the ground and sky are drawn last. `adapt` in
+  `render.js` thins grass and shadow updates before it lowers sharpness, and goes back up when there is room.
+- **Neighbours** (`folk.js`, `crowds.js`): the three nearby villages stand on real ground, with houses, fields and people
+  laid out from the world's seed. They live through their own weather, and what it does to them shows.
+- **Dams** (`dams.js`): a wall across the valley raises the ground, and the flood solver fills the lake behind it. Gates,
+  a keeper, a turbine for the shafts, water for dry fields. Water running over the top eats the wall until it bursts.
+- **The sea** (`coast.js`, drawn in `shore.js`): some valleys lie on a coast. Tides and storm surges set the water level at the
+  valley's lower edge and come up over the land. Harbours, fishing boats, lighthouses and sea walls.
+- **Railways and the telegraph** (`rails.js`, drawn in `tracks.js`): lines cross real ground, so snow, floods and fallen trees
+  block them. The wire brings word of storms that stand over the other end.
+- **People on trains** (`trips.js`): on fair mornings a train brings visitors, who walk about, spend a little and leave by the next one. Children,
+  the old and the hurt can be sent down the line before a storm and come home when it has passed.
+- **The paper and the album** (`press.js`, `camera.js`): a printing house sets a page each morning from the village's own log and forecast. A
+  photographer keeps small toned pictures of real storms, taken from the game's own view and saved with the world.
+- **The river post** (`gauge.js`): reads the real water beside it, says how fast it is rising, rings the bell at a chosen height and marks each crest.
+- **Bridge rooms** (`spans.js`): a room hung between the upper floors of two houses up to five paces apart. The ground below stays open, and it falls if either house does.
+- **Moving house** (`moves.js`): families move to big villages from the neighbours, who lose them, and from far lands on the globe, each with a reason.
+  When there are more people than homes the player decides. Unhappy people leave, and the homeless move between your own towns.
+- **Inviting people** (`moves.js`): one of your own walks to a neighbour or a distant land and brings back whoever says yes. How many depends on life here and there.
+- **Births** (`people.js`): births for every 100 people by year, how many couples could have a child, and what holds them back.
+- **Goals** (`goalAt` in `village.js`): the first ten teach the game. They can be skipped from the first card or the goal box, and only the first town has them.
+- **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.
+- **The river beyond** (`reaches.js`): outside the valley the river runs through one line of boxes on each side, not a grid.
+  Floods can be seen coming down from the hills, and whatever leaves the valley travels on to the villages below.
+- **How things sit on the ground** (`ground.js`): soft shade under walls and trees and window light on the grass at night, painted into one small
+  picture that is redone only when something is built, felled or grown.
+- **The character of the air** (`airs.js`): damp and dry air and how warm it feels, rain that comes in waves, showers and sun behind a cold
+  front, a ring around the sun before a warm one, mist and white frost at dawn. All worked out from the time alone, so forecasts agree with it.
+- **Fronts** (`fronts.js`): every few days new air comes in. A cold front can drop the temperature by 10° in a few hours, and what it sets off
+  depends on the air it meets: squalls, thunder or hail in heat, rain when mild, snow in frost, dust over parched ground, or only the chill.
+- **Extremes** (`extremes.js`): once in several years a heatwave, a cold front or a great rain comes far beyond the common run. Each needs its
+  season, never two close together, and from far off it looks like the ordinary kind.
+- **House prices** (`rents.js`): with coinage you paint ground cheap, fair or dear. Grown people pay rent from their purses into the store,
+  weigh it against what the place is worth (floods, slides, smoke, distance, roads) and move once a day if somewhere suits them better.
+- **Taking cover** (`shelter.js`): when the bell rings each person picks the best roof they can reach (cellar, home, then any solid roof with room)
+  and keeps to it. A way that proves shut is shunned for a while and another roof tried; with none in reach they climb to high ground.
+- **Earth pits** (`level.js`): a digger adds 5 to 8 a day to the same store of earth that ditches fill, and the land does not change. It stops at 60
+  for each pit, plus whatever levelling still lacks. Hard frost and standing water stop them.
+- **Electricity** (`grid.js`, lines in `fixtures.js`, shapes in `works.js`): power houses, river turbines and coal-fired stations feed lines that join
+  themselves up wherever they reach, and batteries carry the surplus into the dark. The turbines follow the real river, and the stations need it for cooling. In a shortage
+  the water pumps are served first and the lamps last. It runs the water tower, the radio and fans in a heat wave. Radio is as modern as the game gets.
+- **Rows** (`rows.js`): houses and roofed workshops set wall to wall along a street join. `b.row` holds who stands at the left and
+  right end; `models.js` builds out to the plot edge there and trims eaves, windows and log ends. A shared
+  wall saves firewood and steadies both in wind, and fire can cross it.
+- **Drying** (`Water.evaporate`, `Water.drain`): floods run back to the river, soak in, and dry with warmth and
+  wind. Soil drains to 55%, so pools sink away, except on low ground by the river, in high water or frost.
+- **Power shafts** (`power.js`, `shafts.js`): shafts laid from a windmill or water mill drive looms,
+  saws, bellows, hammers and pumps. A line shares what the mill gives, loses 1% a pace, and stops with
+  the wind or the river. Gales and floods bring parts of it down. Water wheels hang in the stream itself,
+  joined to the mill by an axle (`Game.hang`).
+  A bare waterwheel (`wheel`) has no mill and no crew: it drives workshops that touch it, or any on its shaft.
+- **Replanting** (`forest.js`): woodcutters set a sapling of the same kind where each tree stood, clear of
+  homes and laid roads, unless told not to. Plant in Ground marks every stump at once.
+- **Ground marks** (`marks.js`): work laid out but not yet dug always shows on the ground in its own
+  colour. While Ground is open, finished levees, ditches, paths and roads are outlined too, through trees
+  and by night. Clear calls off work nobody has started and gives back its earth or stone.
+- **Storm structure** (`storms.js`, `stormcloud.js`): strong storms are supercells with a turning
+  updraft, anvil, mammatus, flanking line, wall cloud and a rain-free base. Rain falls ahead of the
+  updraft, hail beside it, and twisters hang from the base, mirrored south of the equator. Squalls
+  roll in behind a shelf cloud, wind first and rain after.
+- **Woods that suffer and mend** (`forest.js`): storms snap branches, fire scorches, drought browns and
+  standing water drowns; crowns regrow and broadleaves sprout from stump and root. Trees marked under
+  Ground, Save are spared the axe, and free hands carry them water from river, well or cistern.
+- **Great heat** (`heat.js`): outdoor work slows, the old and small suffer first, and everyone rests in
+  the shade at midday. Trees and thick walls cool, flocks need water close by, and once in several
+  years a heatwave sits over the land for days.
+- **Living land** (`land.js`): harvests tire the soil, and river mud, manure or a rest under clover
+  restore it. Folds hold sheep, goats or cattle that graze, eat hay in winter, breed in spring and
+  drown in floods. Floodwater fouls the drinking water and brings fever, which cisterns, wells, a
+  healer and boiled water hold down. Steep bare slopes slip after days of rain and bury what lies
+  below; planted trees hold them.
+- **Paths and roads**: open ground is slow and wet ground slower. Trodden paths are free but turn to
+  mud, paving costs stone and holds in any weather. Feet passing
+  the same way for days wear a trail of their own, and grass takes back what nobody walks. Walking, hauling to the nearest store and
+  raiders all use them, and fast floodwater carries them off.
+- **Raids and the guard** (`js/war.js`): raiders are people on the same ground as yours. They wade,
+  bog down, drown and lose their nerve in hail, cannot cross a river in flood, and only torch what
+  is dry. Guards drill, towers and great bows shoot as well as the air allows, walls must be
+  broken, friendly villages send spears, and a band can be paid off or its camp marched on.
+- **Smoke and mine water** (`js/smoke.js`) are kept to true scale: a village cannot change the
+  weather or the climate, but its chimneys can foul its own valley in still, cold air, and its
+  mines the fishing downstream. Wind, rain and a full river clear both.
+- **Settlements** (`js/region.js`): settlers can found any number of new villages in five kinds of
+  valley, each with its own terrain, river and climate. You play one at a time; stewards run the
+  rest by a cheaper daily model with the same storms, and goods and people can be sent between them.
+  The kind of valley is part of the seed, so terrain, flood maps and saves always agree.
+- **The world** (`js/globe.js`, `js/wilds.js`, `js/outland.js`) has no edge. Any point of it is worked
+  out from the world's number: seas, mountain ranges, ice and valleys, five degrees of latitude to a
+  land, with climate and seasons to match (reversed in the south). Each land has a character of its
+  own: ground, colours, plants, animals and a landmark. Ground is streamed around the camera a few
+  milliseconds a frame. Lands nobody has seen lie under cloud, and the camera cannot enter them
+  until scouts, sent from the map in Towns, come home. Villages are built inside their own
+  128 x 128 valley; the country between can be looked at but not built on.
+  A valley is a piece of its land, not a map laid over it: ground, rock, sand, colours, woods and
+  undergrowth come from the same rules (`Shape` in `js/terrain.js`) inside and outside, and the
+  land's character is part of the seed.
+- **The sky** shows rainbows opposite a low sun after rain, and northern lights on clear dark nights.
+
+Tests: `npx vitest run tests/highwater`.
+
 ## Scenarios
 
 The Solar System today, Earth & Moon, TRAPPIST-1, a Proxima b eyeball world, twin suns,
