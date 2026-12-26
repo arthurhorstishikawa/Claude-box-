@@ -200,6 +200,8 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Bridge rooms** (`spans.js`): a room hung between the upper floors of two houses up to five paces apart. The ground below stays open, and it falls if either house does.
 - **Moving house** (`moves.js`): families move to big villages from the neighbours, who lose them, and from far lands on the globe, each with a reason.
   When there are more people than homes the player decides. Unhappy people leave, and the homeless move between your own towns.
+- **Inviting people** (`moves.js`): one of your own walks to a neighbour or a distant land and brings back whoever says yes. How many depends on life here and there.
+- **Births** (`people.js`): births for every 100 people by year, how many couples could have a child, and what holds them back.
 - **Goals** (`goalAt` in `village.js`): the first ten teach the game. They can be skipped from the first card or the goal box, and only the first town has them.
 - **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.
 - **The river beyond** (`reaches.js`): outside the valley the river runs through one line of boxes on each side, not a grid.

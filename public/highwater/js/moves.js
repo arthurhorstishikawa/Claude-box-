@@ -5,7 +5,7 @@ import { FOLK } from './defs.js';
 import { homesOf } from './folk.js';
 import { has } from './laws.js';
 import { PACE, grown, mourn, remember } from './people.js';
-import { depart, office, platform, railTo } from './rails.js';
+import { HASTE, depart, fire as stokeTrain, office, platform, railTo } from './rails.js';
 import { pull } from './rents.js';
 import { N } from './terrain.js';
 import { clamp } from './util.js';
@@ -48,6 +48,7 @@ const WHY = {
   drought: 'Their wells and fields dried up',
   hunger: 'Their stores are empty',
   better: 'They have heard life is better here',
+  asked: 'Your envoy asked them to come',
 };
 function neighbour(g, realm) {
   const L = [];
@@ -242,6 +243,7 @@ function leave(g, realm) {
     p.dead = true;
     mourn(g.people, p, g.t, 'who left');
   }
+  g.tally('left', L.length);
   g.stats.movedOut = (g.stats.movedOut || 0) + L.length;
   g.say(
     `${L.map(p => p.name).join(' and ')} left ${name ? `to live in ${name}` : 'for good'}. ${g.starving ? 'There was nothing to eat here' : homeless > 0.25 ? 'There was no home for them here' : 'They had lost hope here'}`,
@@ -266,6 +268,107 @@ function resettle(g, realm) {
   }
 }
 
+// ---------------------------------------------------------------- asking people to come
+export const REST = 7; // days before the same place will hear you out again
+/** What an envoy carries: food to live on, and more for those who walk back. */
+export const callCost = n => ({ food: 6 + 3 * n });
+/** The most you can ask for: homes stand empty for them, and one voice only reaches so far. */
+export const mostCalled = g => clamp(g.housing - g.pop, 0, 4 + 4 * g.era);
+/** How likely each of them is to say yes, 0 to 1: how life is here, how it is there, and what they think of you. */
+export function appeal(g, realm, to) {
+  const f = g.folk.find(q => q.id === to),
+    V = realm.villages?.[to],
+    hard = V && (V.mood !== 'fine' || V.plenty < 0.3);
+  return clamp(0.05 + 0.75 * fame(g).v + (f ? (f.rel - 0.4) * 0.35 + (hard ? 0.25 : -0.12) : 0), 0.03, 0.95);
+}
+/** Why no envoy can go there now, or ''. */
+export function cannotCall(g, to, n) {
+  if (has(g, 'closed')) return 'Your gates are closed by law';
+  if (g.caravans.some(c => c.call)) return 'Your envoy is still on the road';
+  if (mostCalled(g) < 1) return 'No home stands empty for them';
+  const wait = (g.calls?.[to] ?? -99) + REST - g.t;
+  if (wait > 0) return `Asked lately. Ask again in ${Math.ceil(wait)} day${wait > 1 ? 's' : ''}`;
+  if (g.res.food < callCost(n).food) return 'Not enough food for the road';
+  return '';
+}
+/** Send one of your own to ask up to `n` people to come and live here. `to` is a neighbour, or 'far'. Returns why not, or ''. */
+export function call(g, realm, to, n) {
+  n = clamp(n, 1, Math.max(1, mostCalled(g)));
+  const no = cannotCall(g, to, n);
+  if (no) return no;
+  const V = realm.villages?.[to] || (to !== 'far' && realm.village(to));
+  if (V && V.pop < 18) return 'Too few live there to spare anyone';
+  const free = g.people
+    .filter(p => !p.trip && !p.away && !p.sea && !p.dead && p.hp > 0.6 && grown(p, g.t))
+    .sort(
+      (a, b) =>
+        (a.job ? 1 : 0) - (b.job ? 1 : 0) ||
+        (b.trait === 'kind') - (a.trait === 'kind') ||
+        (b.trait === 'quick') - (a.trait === 'quick'),
+    );
+  if (free.length < 3) return 'Nobody can be spared';
+  const P = V ? null : faraway(g, realm);
+  if (!V && !P) return 'Your people know of nobody out there';
+  const way = P ? [P.side, 'west', 'south', 'east'].find(s => g.terrain.exits[s] && g.exitTo(s)) : whither(g, to).side,
+    st = V && railTo(g, to) && stokeTrain(g) && office(g, 'rail'),
+    e = st ? [st.x + 2.5, st.z + st.d - 0.5] : way && g.exitTo(way);
+  if (!e) return way === 'east' ? 'No way across the river. Build a bridge.' : 'The road is cut off';
+  g.res.food -= callCost(n).food;
+  (g.calls ||= {})[to] = g.t;
+  const p = free[0],
+    c = {
+      id: g.nextId++,
+      to: V ? to : '',
+      phase: 'out',
+      ex: e[0],
+      ez: e[1],
+      back: 0,
+      rail: st ? st.id : 0,
+      load: null,
+      held: 0,
+      call: { n, who: p.name, P },
+    };
+  if (P) c.far = { name: P.name, side: way, days: 1.6 + 0.4 * P.far };
+  g.caravans.push(c);
+  Object.assign(p, { trip: c.id, job: 0, at: '', path: null, goalKey: '' });
+  g.say(`${p.name} sets out for ${P ? P.name : whither(g, to).name}, to ask people to come and live here`, 'info', p);
+  return '';
+}
+/** The envoy is back, with whoever said yes. */
+function bring(g, realm, c) {
+  const { n, who, P, at } = c.call,
+    V = c.to && realm.village(c.to),
+    name = P?.name || whither(g, c.to).name,
+    f = V && g.folk.find(q => q.id === c.to),
+    a = appeal(g, realm, c.to || 'far'),
+    said = Math.min(V ? Math.max(0, V.pop - 14) : 99, Math.round(n * clamp(a + g.rng.range(-0.25, 0.2))));
+  delete c.call.at;
+  c.call.done = said;
+  if (has(g, 'closed') || said < 1) {
+    const bad = fame(g).bad[0];
+    g.say(
+      `${who} is back from ${name} alone. ${bad ? `People there have heard of ${bad} here` : 'Nobody there wished to leave'}`,
+      'warn',
+    );
+    return;
+  }
+  const flee = V && V.mood !== 'fine';
+  if (f && !flee) f.rel = clamp(f.rel - 0.01 * said); // no village likes to be emptied
+  const M = {
+    from: c.to || undefined,
+    name,
+    why: flee ? WHY[V.mood] : P ? P.why : WHY.asked,
+    flee,
+    skill: P?.skill || TRADES[c.to],
+    side: P ? c.far.side : whither(g, c.to).side,
+  };
+  g.stats.invited = (g.stats.invited || 0) + said;
+  gather(g, M, said, at[0], at[1]);
+  g.movers = M;
+  g.say(`${who} is back from ${name} with ${said} of the ${n} hoped for`, 'good');
+  arrive(g, realm, M);
+}
+
 /** Called every hundredth of a day or so. */
 export function moves(g, realm) {
   g.drawn = true;
@@ -283,6 +386,8 @@ export function moves(g, realm) {
     } else if (M.phase === 'off' && (g.t > M.till || M.who.every(w => w.inside))) g.movers = null;
     return;
   }
+  const home = g.caravans.find(c => c.call?.at);
+  if (home) return bring(g, realm, home);
   if (g.t < (g.moveT ??= g.t + 0.8)) return;
   const calm = now.wind < 60 && !g.bell && !g.isNight && !landed(g) && !g.refuge;
   if (!calm) {

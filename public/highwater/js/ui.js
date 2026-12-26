@@ -48,11 +48,26 @@ import { MARKS, WILDS, latText } from './globe.js';
 import { BELL, BIG, HORIZON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf, called as skyName } from './weather.js';
 import { RECORDS, dateOf, mean, outlook, tags, versus, whole } from './almanac.js';
 import { clamp, lerp, noise2 } from './util.js';
-import { GROWN, OLD, TRADES, TRAITS, ageOf, best, childrenOf, grown, old, skillWord, stage, worth } from './people.js';
+import {
+  GROWN,
+  OLD,
+  TRADES,
+  TRAITS,
+  ageOf,
+  best,
+  birthRate,
+  childrenOf,
+  cradle,
+  grown,
+  old,
+  skillWord,
+  stage,
+  worth,
+} from './people.js';
 import { icon, iconImage } from './icons.js';
 import { callIn, frailOnes, sendAway, tripWords } from './trips.js';
 import { ALBUM } from './press.js';
-import { FROM, answer, fame } from './moves.js';
+import { FROM, answer, appeal, call, callCost, cannotCall, fame, mostCalled } from './moves.js';
 import { FAR, holds, join, linksOf, near } from './spans.js';
 import { ALARMS, hoursLeft } from './gauge.js';
 
@@ -696,8 +711,8 @@ export class UI {
       L = g.movings || [],
       list = a => a.join(', ').replace(/, ([^,]*)$/, ' and $1');
     if (g.era < FROM)
-      return `<div class="panel"><h3>Moving here</h3><p>Wanderers find you now and then. Once this is a village of ${eraPop(FROM)}, families will move here from other places.</p></div>`;
-    return `<div class="panel"><h3>Moving here</h3>${meter(f.v, '#a5d66a')}<p>${f.good.length ? `People are drawn by ${list(f.good)}. ` : ''}${f.bad.length ? `They are put off by ${list(f.bad)}. ` : ''}${g.laws?.includes('closed') ? '<b>Your gates are closed.</b>' : ''}</p>${g.movers?.phase === 'wait' ? `<button class="btn go" data-act="asked">${g.movers.who.length} people wait for an answer</button>` : ''}${L.map(q => `<div class="line"><span>${esc(q.name)}<small> ${esc(q.why.replace(/^./, c => c.toLowerCase()))}</small></span><b>${q.n}</b></div>`).join('')}</div>`;
+      return `<div class="panel"><h3>Moving here</h3><p>Wanderers find you now and then. Once this is a village of ${eraPop(FROM)}, families will move here from other places. You need not wait: send someone to ask.</p><button class="btn go" data-act="invite">Invite people</button></div>`;
+    return `<div class="panel"><h3>Moving here</h3>${meter(f.v, '#a5d66a')}<p>${f.good.length ? `People are drawn by ${list(f.good)}. ` : ''}${f.bad.length ? `They are put off by ${list(f.bad)}. ` : ''}${g.laws?.includes('closed') ? '<b>Your gates are closed.</b>' : ''}</p>${g.movers?.phase === 'wait' ? `<button class="btn go" data-act="asked">${g.movers.who.length} people wait for an answer</button>` : ''}${L.map(q => `<div class="line"><span>${esc(q.name)}<small> ${esc(q.why.replace(/^./, c => c.toLowerCase()))}</small></span><b>${q.n}</b></div>`).join('')}<button class="btn go" data-act="invite">Invite people</button></div>`;
   }
   request(q) {
     const f = FOLK.find(v => v.id === q.id);
@@ -804,6 +819,8 @@ export class UI {
           building: 'vBuilding',
           person: 'vPerson',
           folk: 'vFolk',
+          births: 'vBirths',
+          invite: 'vInvite',
           tales: 'vTales',
           paper: 'vPaper',
           album: 'vAlbum',
@@ -1008,7 +1025,7 @@ export class UI {
     return [
       'Trade',
       `${m ? '' : '<div class="panel"><p><b>You need a market to send caravans.</b> Meanwhile, here is what your neighbours would swap.</p></div>'}${m ? (b => `<div class="panel"><div class="line"><h3>Your market</h3><b>${b?.shut ? 'Shut' : 'Open'}</b></div><p>${b?.shut || `Deals struck today: <b>${g.fairs?.done || 0}</b>.`}</p><div class="row"><button class="btn" data-act="mymarket">Go to the market</button></div></div>`)(g.buildings.find(q => q.kind === 'market' && q.prog >= 1)) : ''}
-      ${g.caravans.length ? `<div class="panel"><h3>On the road</h3>${g.caravans.map(c => `<div class="line"><span>${c.war ? 'War party, ' : ''}${esc(whither(g, c.to).name)}</span><b>${c.phase === 'out' ? 'Setting out' : c.phase === 'home' ? 'Nearly home' : `Back ${hours(Math.max(0.05, c.back - g.t))}`}</b></div>`).join('')}</div>` : ''}
+      ${g.caravans.length ? `<div class="panel"><h3>On the road</h3>${g.caravans.map(c => `<div class="line"><span>${c.war ? 'War party, ' : c.call ? 'Envoy, ' : ''}${esc((c.far || whither(g, c.to)).name)}</span><b>${c.phase === 'out' ? 'Setting out' : c.phase === 'home' ? 'Nearly home' : `Back ${hours(Math.max(0.05, c.back - g.t))}`}</b></div>`).join('')}</div>` : ''}
       ${g.folk
         .filter(f => !f.gone)
         .map(f => {
@@ -2059,7 +2076,117 @@ export class UI {
     const top = Math.max(1, ...bins),
       y = (g.stats.census || []).find(e => e.y === yearOf(t)) || { born: 0, died: 0, came: 0 };
     return `<div class="panel"><h3>People</h3><div class="ages" role="img" aria-label="People by age: ${bins.map((b, k) => `${b} aged ${k * 10}${k === 8 ? ' and over' : ` to ${k * 10 + 9}`}`).join(', ')}">${bins.map((b, k) => `<div><b>${b || ''}</b><i style="height:${Math.round((b / top) * 44)}px"></i><span>${k * 10}${k === 8 ? '+' : ''}</span></div>`).join('')}</div>
-      <p><b>${n.child}</b> children, <b>${n.adult}</b> grown, <b>${n.elder}</b> old. This year ${y.born} born, ${y.came} came, ${y.died} died.</p><button class="btn" data-act="folk">Everyone</button></div>`;
+      <p><b>${n.child}</b> children, <b>${n.adult}</b> grown, <b>${n.elder}</b> old. This year ${y.born} born, ${y.came} came, ${y.died} died${y.left ? `, ${y.left} left` : ''}.</p><div class="row"><button class="btn" data-act="births">Births</button><button class="btn" data-act="folk">Everyone</button></div></div>`;
+  }
+  /** How many the envoy is to ask for. */
+  asking() {
+    return clamp(this.askFor || 4, 1, Math.max(1, mostCalled(this.g)));
+  }
+  /** Send someone out to ask people to come and live here. */
+  vInvite() {
+    const g = this.g,
+      R = this.app.realm,
+      n = this.asking(),
+      most = mostCalled(g),
+      f = fame(g),
+      list = a => a.join(', ').replace(/, ([^,]*)$/, ' and $1'),
+      out = g.caravans.find(c => c.call),
+      word = a =>
+        a > 0.75
+          ? 'Most would come'
+          : a > 0.5
+            ? 'About half would come'
+            : a > 0.28
+              ? 'A few would come'
+              : 'Hardly anyone would come',
+      row = (id, name, text, far) => {
+        const why = cannotCall(g, id, n);
+        return `<div class="panel"><div class="line"><h3>${esc(name)}</h3><b>${far}</b></div><p>${text}</p><p><b>${word(appeal(g, R, id))}</b>, from what they have heard.</p><button class="btn ${why ? '' : 'go'}" data-act="call" data-k="${id}" ${why ? 'disabled' : ''}>${why || `Send someone to ask ${n}`}</button></div>`;
+      };
+    return [
+      'Invite people',
+      `${out ? `<div class="panel"><div class="line"><span><b>${esc(out.call.who)}</b>, to ${esc((out.far || whither(g, out.to)).name)}</span><b>${out.phase === 'out' ? 'Setting out' : out.phase === 'home' ? 'Nearly home' : `Back ${hours(Math.max(0.05, out.back - g.t))}`}</b></div></div>` : ''}
+      <div class="panel"><p>One of your people walks there, tells of life here, and brings back whoever says yes.</p><div class="line"><span>Ask for</span><div class="step"><button data-act="asknum" data-n="-1" aria-label="Ask for fewer" ${n <= 1 ? 'disabled' : ''}>−</button><b>${n}</b><button data-act="asknum" data-n="1" aria-label="Ask for more" ${n >= most ? 'disabled' : ''}>+</button></div></div><div class="line"><span>Food for the road</span>${cost(callCost(n), g.res)}</div><div class="line"><span>Empty homes for</span><b>${Math.max(0, g.housing - g.pop)}</b></div></div>
+      <div class="panel"><h3>What people hear of you</h3>${meter(f.v, '#a5d66a')}<p>${f.good.length ? `They like ${list(f.good)}. ` : ''}${f.bad.length ? `They are put off by ${list(f.bad)}.` : ''}</p></div>
+      ${g.folk
+        .filter(q => !q.gone)
+        .map(q => {
+          const V = R.village(q.id),
+            W = whither(g, q.id);
+          return row(q.id, W.name, `${V.pop} people. ${MOOD[V.mood]} ${plentyWord(V.plenty)}`, `${days(W.days)} there and back`);
+        })
+        .join('')}
+      ${row('far', 'Distant lands', 'Families past the neighbours, whose harvests failed or whose wells ran dry. A longer walk, and nobody nearby is the poorer for it.', '2 to 5 days')}
+      <button class="btn" data-act="people">Back to the tribe</button>`,
+    ];
+  }
+  /** Births year by year, what helps them and what holds them back. */
+  vBirths() {
+    const g = this.g,
+      R = this.app.realm,
+      t = g.t,
+      L = g.stats.census || [],
+      now = yearOf(t),
+      c = cradle(g.people, g.lot),
+      kids = g.people.filter(p => !grown(p, t)).length,
+      show = L.slice(-14),
+      top = Math.max(4, ...show.map(e => birthRate(e) ?? 0)),
+      at = show.find(e => e.y === this.birthAt) || show.at(-1),
+      say = v => (v === null ? 'not counted' : v < 10 ? v.toFixed(1) : Math.round(v)),
+      cell = v => (v === null ? '–' : v < 10 ? v.toFixed(1) : Math.round(v)),
+      why = {
+        room: 'No home has room for a child. <b>Build homes.</b>',
+        food: 'Food is too short to raise children. <b>Store at least 3 days of it.</b>',
+        spirit: 'People have too little hope to start a family. <b>Lift their spirits above 42.</b>',
+      },
+      held = [
+        [c.able, 'Could have a child now'],
+        [c.nursing, 'Have a baby to raise first'],
+        [c.full, 'Have four children at home'],
+        [c.away, 'One of them is on the road'],
+        [c.unwell, 'One of them is hurt or sick'],
+        [c.old, 'Past the age for it'],
+      ].filter(q => q[0]),
+      rate = birthRate(L.find(e => e.y === now)),
+      others = R.towns.filter(T => T.id !== R.here && T.snap);
+    return [
+      'Births',
+      `<div class="panel"><div class="line"><span>Births for every 100 people, this year</span><b>${rate === null ? 'Too soon to say' : say(rate)}</b></div><div class="line"><span>Children now</span><b>${kids} of ${g.pop}</b></div><div class="line"><span>Expected in the next year</span><b>${c.stop.length ? 'None' : `About ${Math.round(c.hope)}`}</b></div>${c.stop.map(k => `<p>${why[k]}</p>`).join('')}</div>
+      <div class="panel"><h3>Births for every 100 people, by year</h3>${
+        show.length
+          ? `<p aria-live="polite">Year ${at.y + 1}${at.y === now ? ', so far' : ''}: <b>${say(birthRate(at))}</b> for every 100. ${at.born} born, ${at.died} died.</p><div class="births" role="group" aria-label="Births by year">${show.map(e => `<button data-act="birthyear" data-k="${e.y}" aria-pressed="${e === at}" aria-label="Year ${e.y + 1}: ${say(birthRate(e))} births for every 100 people"><i style="height:${Math.round(((birthRate(e) ?? 0) / top) * 84)}px"></i><span>${e.y + 1}</span></button>`).join('')}</div>`
+          : '<p>The first year has only begun.</p>'
+      }</div>
+      <div class="panel"><h3>Couples</h3><div class="line"><span>Sharing a hearth</span><b>${c.pairs}</b></div>${held.map(([n, k]) => `<div class="line"><span>${k}</span><b>${n}</b></div>`).join('')}<div class="line"><span>Of an age to pair, and single</span><b>${c.single}</b></div></div>
+      ${
+        g.babies?.length
+          ? `<div class="panel"><h3>Born lately</h3>${g.babies
+              .map(b => {
+                const p = g.people.find(q => q.id === b.id && q.name === b.name),
+                  text = `<b>${esc(b.name)}</b><small> to ${esc(b.par.join(' and '))}, ${dateOf(b.t, g.weather.flip)}</small>`;
+                return p
+                  ? `<button class="need plain" data-act="person" data-i="${p.id}"><span>${text}</span>${icon('arrow')}</button>`
+                  : `<div class="line"><span>${text}</span></div>`;
+              })
+              .join('')}</div>`
+          : ''
+      }
+      ${
+        L.length
+          ? `<div class="panel"><h3>Year by year</h3><table class="years"><thead><tr><th>Year</th><th>Per 100</th><th>Born</th><th>Died</th><th>Came</th><th>Left</th></tr></thead><tbody>${[
+              ...L,
+            ]
+              .reverse()
+              .map(
+                e =>
+                  `<tr><th scope="row">${e.y + 1}${e.y === now ? ' so far' : ''}</th><td>${cell(birthRate(e))}</td><td>${e.born}</td><td>${e.died}</td><td>${e.came}</td><td>${e.left || 0}</td></tr>`,
+              )
+              .join('')}</tbody></table></div>`
+          : ''
+      }
+      ${others.length ? `<div class="panel"><h3>Your other settlements, this year</h3>${others.map(T => ((e, r) => `<div class="line"><span>${esc(T.name)}<small> ${e?.born || 0} born, ${e?.died || 0} died</small></span><b>${r === null ? 'Too soon to say' : `${cell(r)} per 100`}</b></div>`)(...(e => [e, birthRate(e)])((T.snap.stats.census || []).find(e => e.y === yearOf(T.t))))).join('')}</div>` : ''}
+      <button class="btn" data-act="people">Back to the tribe</button>`,
+    ];
   }
   role(p) {
     const g = this.g,
@@ -2140,9 +2267,9 @@ export class UI {
           : p.sea
             ? '<b>Out at sea.</b>'
             : p.trip
-              ? g.caravans.find(c => c.id === p.trip)?.war
-                ? 'On the march.'
-                : 'Carrying goods.'
+              ? (c => (c?.war ? 'On the march.' : c?.call ? 'Asking people to come and live here.' : 'Carrying goods.'))(
+                  g.caravans.find(c => c.id === p.trip),
+                )
               : s === 'baby'
                 ? 'Too small to leave the house.'
                 : p.visit
@@ -2209,7 +2336,7 @@ export class UI {
       ${R.towns.map(row).join('')}${FOLK.filter(f => R.knows(...SEATS[f.id]) && R.village(f.id))
         .map(
           f =>
-            `<div class="panel town"><div class="line"><h3>${f.name}</h3><b>${days(whither(g, f.id).days)} away</b></div><p>Neighbours. ${f.kind}.</p>${this.folkLine(R.village(f.id))}<div class="row"><button class="btn" data-act="seefolk" data-k="${f.id}">Look at ${f.name}</button><button class="btn" data-act="totrade">Trade</button></div></div>`,
+            `<div class="panel town"><div class="line"><h3>${f.name}</h3><b>${days(whither(g, f.id).days)} away</b></div><p>Neighbours. ${f.kind}.</p>${this.folkLine(R.village(f.id))}<div class="row"><button class="btn" data-act="seefolk" data-k="${f.id}">Look at ${f.name}</button><button class="btn" data-act="totrade">Trade</button><button class="btn" data-act="invite">Invite</button></div></div>`,
         )
         .join('')}`,
     ];
@@ -2722,6 +2849,29 @@ export class UI {
       g.assignJobs();
       s.play('tap');
       this.render();
+    }
+    if (a === 'births' || a === 'invite') {
+      s.play('tap');
+      this.show(a);
+      return;
+    }
+    if (a === 'birthyear') {
+      this.birthAt = +d.k;
+      this.render();
+      return;
+    }
+    if (a === 'asknum') {
+      this.askFor = clamp((this.askFor || 4) + +d.n, 1, Math.max(1, mostCalled(g)));
+      s.play('tap');
+      this.render();
+      return;
+    }
+    if (a === 'call') {
+      const why = call(g, app.realm, d.k, this.asking());
+      if (why) this.toast(why, 'warn');
+      s.play(why ? 'no' : 'place');
+      this.render();
+      return;
     }
     if (a === 'folk') {
       s.play('tap');

@@ -146,6 +146,9 @@ const kin = (a, b) =>
   (a.par && (a.par.includes(b.name) || (b.par && a.par.some(n => b.par.includes(n))))) || (b.par && b.par.includes(a.name));
 export const childrenOf = (p, people) => people.filter(q => q.par?.includes(p.name));
 
+const FERTILE = 0.13, // chance of a child in a day, for a couple with nothing in the way
+  NURSE = 1.6, // the age a child reaches before the next can come
+  CHEER = 0.42; // spirits below this, and nobody dares
 /** Pairs, births, growing up and old age. `at` says how life is; returns what happened, for the caller to carry out and tell. */
 export function lives(people, dt, r, at) {
   const t = at.t,
@@ -201,7 +204,7 @@ export function lives(people, dt, r, at) {
       p.id < m.id &&
       room > 0 &&
       at.fed &&
-      at.spirit > 0.42 &&
+      at.spirit > CHEER &&
       a < 44 &&
       ageOf(m, t) < 44 &&
       Math.min(p.hp, m.hp) > 0.6 &&
@@ -209,14 +212,56 @@ export function lives(people, dt, r, at) {
       !m.trip
     ) {
       const young = people.filter(q => q.par?.includes(p.name) && !grown(q, t));
-      if (young.length > 3 || young.some(q => ageOf(q, t) < 1.6)) continue;
-      if (r.chance(dt * 0.13)) {
+      if (young.length > 3 || young.some(q => ageOf(q, t) < NURSE)) continue;
+      if (r.chance(dt * FERTILE)) {
         room--;
         out.push({ type: 'born', p, o: m });
       }
     }
   }
   return out;
+}
+// ---------------------------------------------------------------- the count of births
+/** This year's line in the count: births, deaths, comings and goings, and how many days people have lived in it. */
+export function yearLine(stats, t) {
+  const y = Math.floor(t / YEAR),
+    c = (stats.census ||= []);
+  let e = c.at(-1);
+  if (!e || e.y !== y) {
+    c.push((e = { y, born: 0, died: 0, came: 0, left: 0, pd: 0 }));
+    if (c.length > 30) c.shift();
+  }
+  return e;
+}
+/** Births in a year for each hundred people, or null where too little has been counted to say. */
+export const birthRate = e => (e?.pd > 60 ? (e.born * YEAR * 100) / e.pd : null);
+/** Who could have children now, what stands in the way, and about how many births to expect in a year. */
+export function cradle(people, at) {
+  const by = new Map(people.map(p => [p.name, p])),
+    kids = new Map();
+  for (const q of people) if (q.par && !grown(q, at.t)) for (const n of q.par) kids.set(n, [...(kids.get(n) || []), q]);
+  const c = { pairs: 0, able: 0, nursing: 0, full: 0, away: 0, unwell: 0, old: 0, single: 0 };
+  for (const p of people) {
+    const a = ageOf(p, at.t),
+      m = p.mate && by.get(p.mate);
+    if (!p.mate && a >= 17 && a < 44) c.single++;
+    if (!m || m.mate !== p.name || p.id > m.id) continue;
+    c.pairs++;
+    const young = kids.get(p.name) || [];
+    if (a >= 44 || ageOf(m, at.t) >= 44) c.old++;
+    else if (young.length > 3) c.full++;
+    else if (young.some(q => ageOf(q, at.t) < NURSE)) c.nursing++;
+    else if (p.away || p.trip || m.away || m.trip) c.away++;
+    else if (Math.min(p.hp, m.hp) <= 0.6) c.unwell++;
+    else c.able++;
+  }
+  const stop = [];
+  if (at.room <= 0) stop.push('room');
+  if (!at.fed) stop.push('food');
+  if (at.spirit <= CHEER) stop.push('spirit');
+  const gap = 1 / FERTILE + NURSE / PACE, // days from one child to the next
+    hope = ((c.able + c.nursing + c.away) * YEAR) / gap;
+  return { ...c, stop, hope: stop.length ? 0 : Math.min(at.room, hope) };
 }
 /** Those left behind. */
 export function mourn(people, p, t, how) {

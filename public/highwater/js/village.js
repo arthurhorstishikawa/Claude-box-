@@ -26,6 +26,7 @@ import {
   remember,
   settle,
   worth,
+  yearLine,
 } from './people.js';
 import { feltAt, hasWater, noonRest, restSpot, shadeOn, swelter, toil, watered } from './heat.js';
 import {
@@ -1522,15 +1523,8 @@ export class Game {
   }
   /** Yearly count of who came and went. */
   tally(k, n = 1) {
-    const y = Math.floor(this.t / YEAR),
-      c = (this.stats.census ||= []);
-    let e = c[c.length - 1];
-    if (!e || e.y !== y) {
-      e = { y, born: 0, died: 0, came: 0 };
-      c.push(e);
-      if (c.length > 30) c.shift();
-    }
-    e[k] += n;
+    const e = yearLine(this.stats, this.t);
+    e[k] = (e[k] || 0) + n;
   }
   /** Small news: said aloud in a village, only written down in a town. */
   murmur(text, tone, at) {
@@ -1540,19 +1534,21 @@ export class Game {
       this.log.length = Math.min(this.log.length, 40);
     }
   }
+  /** How life is here, for those who might have children. */
+  get lot() {
+    return { t: this.t, room: this.housing - this.pop, fed: this.res.food > this.pop * 2.5, spirit: this.spirit };
+  }
   /** Families, birthdays and practice. */
   live(dt) {
     const t = this.t,
-      L = lives(this.people, dt, this.rng, {
-        t,
-        room: this.housing - this.pop,
-        fed: this.res.food > this.pop * 2.5,
-        spirit: this.spirit,
-      });
+      L = lives(this.people, dt, this.rng, this.lot);
+    this.tally('pd', this.pop * dt);
     for (const e of L) {
       const p = e.p;
       if (e.type === 'born') {
         const q = this.addPerson(p.x, p.z, 'born');
+        (this.babies ||= []).unshift({ t, id: q.id, name: q.name, par: [p.name, e.o.name] });
+        this.babies.length = Math.min(this.babies.length, 8);
         Object.assign(q, {
           born: t,
           up: false,
@@ -2671,7 +2667,7 @@ export class Game {
       const all = this.people.filter(q => q.trip === c.id);
       if (all.every(q => q.away)) {
         c.phase = 'away';
-        c.back = this.t + whither(this, c.to).days * (c.rail ? HASTE : 1);
+        c.back = this.t + (c.far || whither(this, c.to)).days * (c.rail ? HASTE : 1);
         c.gone = this.t;
         if (c.rail) {
           const l = railTo(this, c.to);
@@ -2690,11 +2686,11 @@ export class Game {
     const now = this.weather.now;
     for (const c of [...this.caravans]) {
       const crew = this.people.filter(p => p.trip === c.id),
-        def = whither(this, c.to),
+        def = c.far || whither(this, c.to),
         f = this.folk.find(q => q.id === c.to);
       if (!crew.length) {
         this.caravans.splice(this.caravans.indexOf(c), 1);
-        if (!c.war) this.say(`The caravan to ${def.name} is lost`, 'bad');
+        if (!c.war) this.say(`${c.call ? 'The envoy' : 'The caravan'} to ${def.name} is lost`, 'bad');
         continue;
       }
       if (c.phase === 'away') {
@@ -2709,18 +2705,19 @@ export class Game {
             this.say(
               c.rail
                 ? `The train to ${def.name} is held up: ${line?.why}`
-                : `${c.war ? 'The march on' : 'Caravan to'} ${def.name} is holed up by the weather`,
+                : `${c.war ? 'The march on' : c.call ? 'The envoy to' : 'Caravan to'} ${def.name} is holed up by the weather`,
               'warn',
             );
           }
         }
-        if (this.t >= c.back) {
+        if (this.t >= c.back && !(c.call && this.movers)) {
           if (c.war) {
             battle(this, c, crew);
             if (crew.every(p => p.dead)) continue;
           }
           c.phase = 'home';
           if (c.rail && line) depart(this, line, true);
+          if (c.call) c.call.at = [c.ex, c.ez]; // whoever agreed is a few steps behind
           const h = this.center(this.hearth);
           for (const p of crew) {
             p.away = false;
@@ -2737,7 +2734,7 @@ export class Game {
             c.load.n -= lost;
             if (lost > 0) this.say(`The storm cost the caravan ${lost} ${c.load.res}`, 'warn');
           }
-          if (!c.war)
+          if (!c.war && !c.call)
             (this.stats.trades++,
               (f.rel = clamp(f.rel + (c.gift ? 0.2 : 0.07))),
               (f.met = true),
@@ -2761,6 +2758,7 @@ export class Game {
       this.assignJobs();
       return;
     }
+    if (c.call) return this.assignJobs();
     const def = FOLK.find(f => f.id === c.to);
     if (c.load) {
       this.gain(c.load.res, c.load.n);
@@ -3480,6 +3478,7 @@ export class Game {
         if (p) {
           p.dead = true;
           mourn(this.people, p, this.t, 'who left');
+          this.tally('left');
           this.say(`${p.name} has lost hope and left`, 'bad');
         }
       }
@@ -4591,6 +4590,8 @@ export class Game {
         'guests',
         'movers',
         'movings',
+        'calls',
+        'babies',
         'moveT',
         'askT',
         'coming',
@@ -4762,6 +4763,8 @@ export class Game {
       'guests',
       'movers',
       'movings',
+      'calls',
+      'babies',
       'moveT',
       'askT',
       'coming',

@@ -29,7 +29,7 @@ import { printing } from './press.js';
 import { below } from './reaches.js';
 import { COALS, away, cooling, piped } from './grid.js';
 import { BEASTS, TIRED, lieFallow, mendSoil, muck, reaped, sicken, tend } from './land.js';
-import { appetite, frail, grown, learn, lives, mourn, pack, remember, settle, worth } from './people.js';
+import { appetite, frail, grown, learn, lives, mourn, pack, remember, settle, worth, yearLine } from './people.js';
 
 const STEP = 0.04,
   DUTY = 0.5; // idle settlements move in hour-long steps; about half of a day is work
@@ -1171,7 +1171,9 @@ export class Realm {
 
   /** Pairs, births, birthdays and old age, away from your eyes. */
   families(T, d, dt, r, room) {
-    const c = { born: 0, died: 0 };
+    const c = { born: 0, died: 0 },
+      line = yearLine(d.stats, T.t);
+    line.pd = (line.pd || 0) + d.people.length * dt;
     for (const e of lives(d.people, dt, r, { t: T.t, room, fed: d.res.food > d.people.length * 2.5, spirit: d.spirit })) {
       if (e.type === 'born') {
         const q = this.join(d, null, T, 'born');
@@ -1198,10 +1200,7 @@ export class Realm {
     }
     if (c.born || c.died) {
       const s = d.stats,
-        y = Math.floor(T.t / YEAR);
-      s.census ||= [];
-      let q = s.census[s.census.length - 1];
-      if (!q || q.y !== y) s.census.push((q = { y, born: 0, died: 0, came: 0 }));
+        q = yearLine(s, T.t);
       q.born += c.born;
       q.died += c.died;
       s.born = (s.born || 0) + c.born;
