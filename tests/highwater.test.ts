@@ -186,6 +186,11 @@ describe('Highwater weather', () => {
 });
 
 describe('Highwater village', () => {
+  it('covers every field at once, the ripest first when cloth is short', () => {
+    const g = new Game(5), h = g.terrain.home, L: any[] = []; for (let r = 5; r < 50 && L.length < 3; r++) for (let a = 0; a < 24 && L.length < 3; a++) { const b = g.place('field', h.x + Math.cos(a) * r, h.z + Math.sin(a) * r, 0, true); if (b) { b.prog = 1; b.grow = L.length * 0.3; L.push(b); } }
+    expect(L).toHaveLength(3); g.res.cloth = 9; expect(g.matAll()).toBe(0); g.known.mats = true; expect(g.matAll()).toBe(2); expect(L.map(b => b.mats)).toEqual([false, true, true]); expect(g.res.cloth).toBe(1);
+    g.res.cloth = 50; expect(g.matAll()).toBe(1); expect(g.bare).toHaveLength(0); expect(g.unmatAll()).toBe(3); expect(g.res.cloth).toBe(58);
+  });
   it('takes hail mats off a field again and gives the cloth back', () => {
     const g = new Game(42), h = g.terrain.home; let f: any = null; for (let r = 6; r < 20 && !f; r++) for (let a = 0; a < 16 && !f; a++) f = g.place('field', h.x + Math.cos(a) * r, h.z + Math.sin(a) * r);
     f = g.buildings.find((b: any) => b.kind === 'field'); f.prog = 1; const had = g.res.cloth;

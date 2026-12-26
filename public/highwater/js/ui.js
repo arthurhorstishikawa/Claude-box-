@@ -595,6 +595,13 @@ export class UI {
     b.innerHTML = icon('bell') + (on ? 'All clear' : 'Shelter');
   }
 
+  /** Covers every field at once, or says how many there is cloth for. */
+  matButton() {
+    const g = this.g,
+      n = g.bare.length,
+      can = Math.min(n, Math.floor(g.res.cloth / 4));
+    return `<button class="btn" data-act="matall" ${can ? '' : 'disabled'}>${can && can < n ? `Cover ${can} of ${n} bare fields` : n > 1 ? `Cover all ${n} bare fields` : 'Cover the bare field'}${cost({ cloth: 4 * (can || n) }, g.res)}</button>`;
+  }
   /** The goal in hand, what it is for, and the way out of the tutorial. */
   goalCard() {
     const g = this.g,
@@ -839,6 +846,11 @@ export class UI {
         .join(
           '',
         )}<p>People move by themselves to what the village needs most: food and firewood when they run short, and out of the fields in the cold. Press <b>1st</b> to fill a job before all others.</p><p>Free hands build, dig, mend and forage. ${g.laid ? `Your roads run <b>${g.laid}</b> paces${g.mud > 0.4 ? ', and the unpaved ones are mud' : ''}.` : 'Lay paths under Ground and everyone gets to work sooner.'}</p></div>
+      ${
+        g.bare.length || g.matted.length
+          ? `<div class="panel"><h3>Hail mats</h3><p>${g.matted.length} of ${g.matted.length + g.bare.length} fields are covered.</p>${g.bare.length ? this.matButton() : ''}${g.matted.length ? `<button class="btn" data-act="unmatall">Take off ${g.matted.length}, ${g.matted.length * 4} cloth back</button>` : ''}</div>`
+          : ''
+      }
       ${ropes.length ? `<div class="panel"><h3>Before the wind</h3><button class="btn" data-act="ropeall" ${g.res.wood >= 8 && g.res.stone >= 2 ? '' : 'disabled'}>Rope ${ropes.length} roofs${cost({ wood: 8 * ropes.length, stone: 2 * ropes.length }, g.res)}</button></div>` : ''}
       <div class="panel"><h3>Guard</h3><p>${soldiers(g).length ? `<b>${soldiers(g).length}</b> guards, worth <b>${Math.round(force(g))}</b> raiders.` : 'Nobody stands guard. Raiders come for full stores.'}</p><button class="btn" data-act="guard">Guard and raiders</button></div>
       ${
@@ -1842,7 +1854,10 @@ export class UI {
         U('brace', 'Rope the roof, 8 wood 2 stone', g.res.wood >= 8 && g.res.stone >= 2);
       if (g.count('smithy') && !b.strap && !FLAT.includes(b.kind) && b.kind !== 'tent')
         U('strap', 'Iron straps: 26 km/h more wind, thicker hail, 5 iron', g.res.iron >= 5);
-      if (g.known.mats && b.kind === 'field' && !b.mats) U('mats', 'Hail mats, 4 cloth', g.res.cloth >= 4);
+      if (g.known.mats && b.kind === 'field' && !b.mats) {
+        U('mats', 'Hail mats, 4 cloth', g.res.cloth >= 4);
+        if (g.bare.length > 1) up.push(this.matButton());
+      }
       if (b.mats) {
         U('unmat', 'Take off the hail mats, 4 cloth back', true);
         const n = g.matted.length;
@@ -2686,6 +2701,8 @@ export class UI {
         this.show('building', n.b);
       } else if (n?.act === 'ropes') {
         $('#sbody [data-act=ropeall]')?.scrollIntoView({ block: 'center' });
+      } else if (n?.act === 'mats') {
+        $('#sbody [data-act=matall]')?.scrollIntoView({ block: 'center' });
       } else if (n?.act === 'grove') {
         app.startDig('save');
       } else if (n?.act === 'lines') {
@@ -2698,6 +2715,14 @@ export class UI {
         this.tab = { food: 'Food', wood: 'Work', homes: 'Homes', store: 'Food', health: 'Folk', water: 'Weather' }[n.act];
         this.show('build');
       }
+    }
+    if (a === 'matall') {
+      const n = g.matAll();
+      if (n) {
+        s.play('place');
+        this.toast(`${n} field${n > 1 ? 's' : ''} covered with hail mats`, 'good');
+      } else s.play('no');
+      this.render();
     }
     if (a === 'ropeall') {
       const n = g.ropeAll();

@@ -983,6 +983,18 @@ export class Game {
   get matted() {
     return this.buildings.filter(b => b.kind === 'field' && b.mats);
   }
+  /** Fields that could still be covered, the ripest first. */
+  get bare() {
+    return this.known.mats
+      ? this.buildings.filter(b => b.kind === 'field' && b.prog >= 1 && !b.mats).sort((a, b) => (b.grow || 0) - (a.grow || 0))
+      : [];
+  }
+  /** Cover every field, or as many as there is cloth for. */
+  matAll() {
+    let n = 0;
+    for (const b of this.bare) if (this.upgrade(b, 'mats')) n++;
+    return n;
+  }
   unmatAll() {
     const L = this.matted;
     for (const b of L) this.upgrade(b, 'unmat');
@@ -1118,6 +1130,13 @@ export class Game {
       (this.season === 1 || W.warnings(this.t, this.skill).some(u => ['gale', 'squall', 'blizzard'].includes(u.as)))
     )
       add(`${ropes} roofs are not roped`, false, null, 'ropes');
+    const open = this.bare.length;
+    if (
+      open &&
+      this.res.cloth >= 4 &&
+      W.warnings(this.t, this.skill).some(u => ['hail', 'dust'].includes(u.as) && u.eta < 1.2 && u.chance > 0.35)
+    )
+      add(open > 1 ? `${open} fields have no hail mats` : 'A field has no hail mats', false, null, 'mats');
     const full = RES.filter(k => this.res[k] >= this.capacity - 1);
     if (full.length) add(`Stores are full of ${full.join(' and ')}`, false, null, 'store');
     return out.sort((a, b) => (b.bad ? 1 : 0) - (a.bad ? 1 : 0));
