@@ -28,6 +28,8 @@ export const ROOF = {
   armoury: 6,
   station: 10,
   telegraph: 6,
+  press: 9,
+  photo: 5,
   lighthouse: 4,
   boathouse: 6,
   icehouse: 6,

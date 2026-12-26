@@ -1,5 +1,5 @@
 // Voxel models, each a list of boxes merged into one geometry with baked vertex colours.
-import { hash2, lerp } from './util.js';
+import { clamp, hash2, lerp } from './util.js';
 import { BUILD, DEEP, WHEELS } from './defs.js';
 import { STALLS } from './market.js';
 import { balloonBoxes } from './balloon.js';
@@ -1488,6 +1488,108 @@ function boxes(b) {
         );
       }
       ropes(q, w, d, t, B);
+      break;
+    }
+    case 'press': {
+      // big windows for the type-setters, a sign over the door, and bundles of the morning's paper on the step
+      const o = 0.12,
+        w = 3.3,
+        d = 2.2;
+      B.push([-w / 2 - 0.08, 0, -d / 2 - 0.08, w + 0.16, 0.16, d + 0.16, C.stone2]);
+      courses(w, d, 1.5, o, C.brick, C.brick2, B, 0.25);
+      gable(w, d, o + 1.5, hp, '#5d6468', '#4f565a', B, s, 0.25, 0.2);
+      for (const x of [-1.2, 0.72])
+        B.push(
+          [x - 0.06, 0.52, 1.06, 0.62, 0.78, 0.08, C.white],
+          [x, 0.58, 1.1, 0.5, 0.66, 0.07, C.glow, { glow: 1 }],
+          [x + 0.23, 0.58, 1.15, 0.04, 0.66, 0.03, C.white],
+          [x, 0.88, 1.15, 0.5, 0.04, 0.03, C.white],
+        );
+      B.push(
+        [-0.95, 1.4, 1.12, 1.9, 0.34, 0.08, '#24443f'],
+        [-0.8, 1.52, 1.19, 1.6, 0.05, 0.03, '#e9dfc4'],
+        [-0.62, 1.61, 1.19, 1.24, 0.04, 0.03, '#e9dfc4'],
+      );
+      for (let k = 0; k < 5; k++)
+        B.push([
+          0.42 + (k % 2) * 0.3,
+          0.02 + ((k / 2) | 0) * 0.14,
+          1.28 + (k % 3) * 0.05,
+          0.27,
+          0.13,
+          0.34,
+          k % 2 ? '#efe9da' : '#e2dac6',
+        ]);
+      B.push([1.05, 1.9, -0.6, 0.34, 1.0, 0.34, C.brick2], [1.0, 2.86, -0.65, 0.44, 0.1, 0.44, C.stone]);
+      B.push([-1.55, 0.02, 1.25, 0.5, 0.42, 0.4, C.plank], [-1.5, 0.44, 1.3, 0.4, 0.06, 0.3, C.plank2]);
+      break;
+    }
+    case 'photo': {
+      // a studio with a glass roof on the light side, and the camera on its legs out in front
+      const o = 0.12,
+        w = 2.3,
+        d = 1.7;
+      B.push([-w / 2 - 0.08, 0, -d / 2 - 0.28, w + 0.16, 0.16, d + 0.16, C.stone2]);
+      const S = [];
+      courses(w, d, 1.35, o, '#7d8f86', '#74867d', S, 0.225);
+      for (const r of S) {
+        r[2] -= 0.2;
+        B.push(r);
+      }
+      for (let k = 0; k < 5; k++) {
+        const z = -1.08 + k * 0.36,
+          y = 2.12 - k * 0.15;
+        B.push([
+          -w / 2 - 0.1,
+          y - 0.55,
+          z,
+          w + 0.2,
+          0.09,
+          0.37,
+          k < 2 ? '#4f565a' : '#a9cdd3',
+          k < 2 ? undefined : { glow: 0.28 },
+        ]);
+        if (k > 1) for (let j = 0; j < 5; j++) B.push([-w / 2 - 0.1 + j * 0.6, y - 0.47, z, 0.05, 0.04, 0.37, C.white]);
+        B.push(
+          [-w / 2, 1.47, z, 0.12, Math.max(0.02, y - 2.0), 0.36, '#74867d'],
+          [w / 2 - 0.12, 1.47, z, 0.12, Math.max(0.02, y - 2.0), 0.36, '#74867d'],
+        );
+      }
+      B.push(
+        [0.42, 0.55, 0.6, 0.5, 0.6, 0.07, '#efe9da'],
+        [0.48, 0.61, 0.64, 0.44, 0.48, 0.05, '#8d7a5c'],
+        [0.58, 0.68, 0.67, 0.14, 0.24, 0.04, '#d9c9a3'],
+        [0.74, 0.66, 0.67, 0.1, 0.2, 0.04, '#5a4a38'],
+      );
+      for (const [x, z] of [
+        [-0.98, 1.0],
+        [-0.62, 1.0],
+        [-0.8, 1.32],
+      ])
+        B.push([x, 0, z, 0.05, 0.66, 0.05, C.log2]);
+      B.push(
+        [-0.98, 0.64, 1.0, 0.42, 0.34, 0.36, '#3a2a20'],
+        [-0.94, 0.68, 0.84, 0.34, 0.26, 0.18, '#26282b'],
+        [-0.85, 0.74, 1.35, 0.16, 0.16, 0.16, '#c9a455'],
+      );
+      break;
+    }
+    case 'gauge': {
+      // painted a hand's breadth at a time, with a cut and a red board for every flood it has stood in
+      B.push([-0.3, 0, -0.3, 0.6, 0.14, 0.6, C.stone2]);
+      for (let k = 0; k < 10; k++) B.push([-0.09, 0.1 + k * 0.25, -0.09, 0.18, 0.25, 0.18, k % 2 ? '#c4402c' : '#f0ebdd']);
+      B.push(
+        [-0.13, 2.58, -0.13, 0.26, 0.08, 0.26, C.log2],
+        [-0.05, 2.62, -0.05, 0.62, 0.07, 0.1, C.log],
+        [0.3, 2.3, -0.13, 0.26, 0.26, 0.26, '#d9a441'],
+        [0.26, 2.24, -0.17, 0.34, 0.07, 0.34, '#c08d32'],
+        [0.4, 2.16, -0.03, 0.07, 0.1, 0.07, C.dark],
+      );
+      for (const m of b.marks || (b.sails ? [{ v: 0.9 }, { v: 1.5 }] : []))
+        B.push(
+          [-0.34, clamp(m.v, 0.06, 2.5) - 0.03, 0.09, 0.56, 0.07, 0.05, '#2f6f9c'],
+          [-0.36, clamp(m.v, 0.06, 2.5) - 0.09, 0.09, 0.14, 0.19, 0.06, C.white],
+        );
       break;
     }
     case 'school': {

@@ -17,6 +17,9 @@ import { icon } from './icons.js';
 import { SYS, runs } from './weather.js';
 import { risk, forecast } from './floodworker.js';
 import { joinNote } from './grid.js';
+import { dateOf } from './almanac.js';
+import { paste, subject } from './press.js';
+import { shoot } from './camera.js';
 
 const $ = s => document.querySelector(s),
   KEY = 'highwater.save.v1',
@@ -266,6 +269,38 @@ class App {
     r.tpitch = 0.62;
     r.tdist = 36;
     r.tyaw = 0.55;
+  }
+  /** A photograph for the album: of something the photographer has gone out for, or of what is on the screen. */
+  snap(q) {
+    const g = this.game,
+      src = shoot(this.world, g, q);
+    if (!src) return;
+    const town = this.realm.home.name,
+      when = dateOf(g.t, g.weather.flip).replace(/^./, c => c.toUpperCase()),
+      first = q && !(this.realm.album || []).some(e => e.why === q.why);
+    paste(this.realm, {
+      t: Math.round(g.t * 100) / 100,
+      town,
+      when,
+      cap: `${q ? q.why : 'A view'}, ${town}`,
+      why: q?.why,
+      s: q?.s || undefined,
+      src,
+    });
+    if (q) {
+      g.stats.plates = (g.stats.plates || 0) + 1;
+      if (first) g.lore += 2;
+    }
+    const f = $('#flash');
+    f.classList.remove('on');
+    void f.offsetWidth;
+    f.classList.add('on');
+    this.sound.play('tap');
+    this.ui.toast(
+      q ? `The photographer has a plate: ${q.why.toLowerCase()}${first ? '. +2 lore' : ''}` : 'One for the album',
+      'good',
+      { sheet: 'album' },
+    );
   }
   save(now) {
     if (now) this.cloudAt = 0;
@@ -1461,12 +1496,22 @@ class App {
       if (!g.over) this.realm.tick(gdt / DAY);
     } else g.weather.cells = g.weather.cellsAt(g.t);
     if (this.slice) this.slice();
+    if (this.playing && this.speed > 0 && this.speed !== SKIP && (this.lens = (this.lens || 0) - dt) < 0) {
+      this.lens = 1;
+      const q = subject(g);
+      if (q) this.plate = q;
+    }
     this.overlayTick(dt);
     this.world.update(dt, gdt, this.time);
     this.world.marks.update(dt, this.game, this.mode, this.world.rig.dist);
     this.fx.update(dt, gdt, this.time);
     this.world.adapt(raw * 1000);
     this.world.draw();
+    if (this.plate) {
+      const q = this.plate;
+      this.plate = null;
+      this.snap(q);
+    }
     const W = g.weather,
       r = this.world.rig;
     this.sound.update(dt, {

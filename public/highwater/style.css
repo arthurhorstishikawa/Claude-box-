@@ -117,3 +117,9 @@ svg { display: block; width: 24px; height: 24px; fill: currentColor; flex: none;
 #tool .btn[style] { box-shadow: inset 0 -5px 0 var(--mark); }
 .law { display: grid; gap: 8px; } .law p + p { margin-top: -4px; } .law.on { box-shadow: inset 3px 0 0 var(--grain); }
 .tale { border-top: 1px solid #ffffff1a; padding-top: 8px; } .tale:first-of-type { border-top: 0; } .tale small { display: block; color: var(--mute); font-size: 13px; }
+.paper { background: #efe6cf; color: #2a241c; border-radius: 4px; padding: 16px 16px 20px; display: grid; gap: 9px; font: 16px/1.42 Georgia, "Times New Roman", serif; box-shadow: 0 2px 0 #cfc3a4, 0 4px 0 #b9ad8f; }
+.paper h1 { font: 700 27px/1.05 Georgia, "Times New Roman", serif; text-align: center; letter-spacing: -.01em; } .paper h2 { font: 700 24px/1.12 Georgia, "Times New Roman", serif; text-wrap: balance; } .paper h3 { font: 700 16px/1.2 Georgia, "Times New Roman", serif; border-top: 1px solid #2a241c55; padding-top: 8px; margin-top: 3px; }
+.paper p { font-size: 16px; } .dated { display: flex; justify-content: space-between; border-block: 1px solid #2a241c; padding: 4px 0; font-size: 14px; } .paper img { width: 100%; display: block; }
+.plates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .plates img, .tale img { width: 100%; display: block; border-radius: 3px; } .tale img { margin: 6px 0; }
+.plate { margin: 0; background: var(--deep2); border-radius: 12px; padding: 10px; display: grid; gap: 9px; } .plate img { width: 100%; display: block; border-radius: 4px; } .plate figcaption { font-weight: 700; } .plate small { display: block; font-weight: 400; color: var(--mute); font-size: 14px; }
+#flash { position: fixed; inset: 0; background: #fff7e2; opacity: 0; pointer-events: none; z-index: 7; } #flash.on { animation: flash .5s ease-out; } @keyframes flash { from { opacity: .75; } to { opacity: 0; } }

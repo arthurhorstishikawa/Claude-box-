@@ -49,6 +49,9 @@ import { RECORDS, dateOf, mean, outlook, tags, versus, whole } from './almanac.j
 import { clamp, lerp, noise2 } from './util.js';
 import { GROWN, OLD, TRADES, TRAITS, ageOf, best, childrenOf, grown, old, skillWord, stage, worth } from './people.js';
 import { icon, iconImage } from './icons.js';
+import { callIn, frailOnes, sendAway, tripWords } from './trips.js';
+import { ALBUM } from './press.js';
+import { ALARMS, hoursLeft } from './gauge.js';
 
 /** Things with no roof to raise, rope or strap. */
 const FLAT = [
@@ -80,6 +83,7 @@ const FLAT = [
   'lighthouse',
   'station',
   'telegraph',
+  'gauge',
   ...WALLS,
 ];
 const $ = s => document.querySelector(s);
@@ -594,6 +598,7 @@ export class UI {
     b.textContent = text;
     b.onclick = () => {
       if (at?.sky) this.app.lookSky(at.sky);
+      else if (at?.sheet) this.show(at.sheet);
       else if (at) this.app.goTo(at.x, at.z);
       b.remove();
     };
@@ -740,6 +745,8 @@ export class UI {
           person: 'vPerson',
           folk: 'vFolk',
           tales: 'vTales',
+          paper: 'vPaper',
+          album: 'vAlbum',
         }[this.open]
       ];
     if (!v) return;
@@ -1155,7 +1162,7 @@ export class UI {
       'What we remember',
       `
       <div class="panel"><h3>Festivals</h3><p>${this.festLine()}</p>${C.map(q => `<div class="line"><span>${esc(q.name)}</span><b>${SEASONS[Math.floor(q.d / 6) % 4]}, ${(q.d - d0 + YEAR) % YEAR === 0 ? 'today' : `in ${(q.d - d0 + YEAR) % YEAR} days`}</b></div>`).join('')}<p>A festival takes food for an evening and lifts every heart. A storm puts it off. Your worst storms get days of their own.</p><button class="switch" data-act="nofest" aria-pressed="${!g.nofest}">Keep festivals</button></div>
-      <div class="panel"><h3>Storms we tell of</h3>${S.map(e => `<div class="tale"><b>${esc(e.name)}${e === top && S.length > 1 ? ', the worst of all' : ''}</b><small>${dateOf(e.t, g.weather.flip).replace(/^./, c => c.toUpperCase())}</small><p>${esc(telling(g, e))}${g.buildings.some(b => b.tale === e.id && b.prog >= 1) ? ' A stone stands for it.' : ''}</p></div>`).join('') || '<p>None yet. Only storms that cost you something are remembered.</p>'}${unmarked(g) ? '<button class="btn" data-act="tostone">Raise a memorial stone</button>' : ''}</div>
+      <div class="panel"><h3>Storms we tell of</h3>${S.map(e => `<div class="tale"><b>${esc(e.name)}${e === top && S.length > 1 ? ', the worst of all' : ''}</b><small>${dateOf(e.t, g.weather.flip).replace(/^./, c => c.toUpperCase())}</small>${(q => (q ? `<img src="${q.src}" alt="${esc(q.cap)}">` : ''))((this.app.realm?.album || []).find(q => q.s === e.t))}<p>${esc(telling(g, e))}${g.buildings.some(b => b.tale === e.id && b.prog >= 1) ? ' A stone stands for it.' : ''}</p></div>`).join('') || '<p>None yet. Only storms that cost you something are remembered.</p>'}${unmarked(g) ? '<button class="btn" data-act="tostone">Raise a memorial stone</button>' : ''}</div>
       ${N.length ? `<div class="panel"><h3>People with a name</h3><div class="kin">${N.map(p => `<button class="chip" data-act="person" data-i="${p.id}">${esc(called(p))}</button>`).join('')}</div></div>` : ''}
       <div class="row"><button class="btn" data-act="people">Back to the tribe</button></div>`,
     ];
@@ -1203,6 +1210,38 @@ export class UI {
         `<p>${b.over > 0 ? '<b>Water is running over the wall and eating at its foot. Open the gates!</b>' : b.stuck ? '<b>Nobody is there to work the gates.</b>' : soon && b.mode !== 'open' ? '<b>Great rain is coming. Open the gates now, and the empty lake will hold most of it.</b>' : b.lake > 0.95 ? 'The lake is full. What comes in goes out.' : b.lake > 0.12 ? 'The lake is filling. It waters fields within 50 paces and keeps wells up.' : 'The lake has only begun to fill.'}</p>`,
       ];
     }
+    if (b.kind === 'station') return this.stationRows();
+    if (b.kind === 'press') {
+      const e = g.paper?.L.at(-1);
+      return [
+        `<p>${b.lack ? '<b>No wood to make paper from.</b>' : !g.assigned(b) ? '<b>Nobody is setting type.</b>' : e ? `Paper number ${e.n} came out this morning.`.replace('this morning', Math.floor(e.t) === Math.floor(g.t) ? 'this morning' : 'last') : 'The first paper comes out in the morning.'}</p>${e ? `<h3>${esc(e.head)}</h3><button class="btn go" data-act="paper">Read the ${esc(e.name.split(' ').at(-1))}</button>` : ''}`,
+      ];
+    }
+    if (b.kind === 'photo') {
+      const A = this.app.realm?.album || [];
+      return [
+        `<p>${g.assigned(b) ? 'Out with the camera when a storm, a flood or a rainbow is worth a plate.' : '<b>Nobody works the camera.</b>'}</p>${
+          A.length
+            ? `<div class="plates">${A.slice(-3)
+                .reverse()
+                .map(q => `<img src="${q.src}" alt="${esc(q.cap)}">`)
+                .join('')}</div>`
+            : ''
+        }<div class="row"><button class="btn" data-act="album">Album, ${A.length}</button><button class="btn go" data-act="snap" ${g.assigned(b) ? '' : 'disabled'}>Take a picture</button></div>`,
+      ];
+    }
+    if (b.kind === 'gauge') {
+      const m = q => `${Math.abs(q * 2).toFixed(1)} m`,
+        h = hoursLeft(b),
+        at = b.alarm ?? -0.5;
+      return [
+        `<div class="line"><span>River now</span><b>${(b.v ?? -3) <= -2.9 ? 'Out of sight' : b.v >= 0 ? `${m(b.v)} up the post` : `${m(b.v)} below its foot`}</b></div><div class="line"><span>${(b.rise || 0) < -0.12 ? 'Falling' : (b.rise || 0) > 0.12 ? 'Rising' : 'Steady'}</span><b>${Math.abs(b.rise || 0) > 0.12 ? `${((Math.abs(b.rise) * 2) / 24).toFixed(2)} m an hour` : ''}</b></div>${h !== null && h < 48 ? `<p><b>At this pace it reaches the post in ${Math.max(1, Math.round(h))} hour${Math.round(h) > 1 ? 's' : ''}.</b></p>` : ''}`,
+        `<h3>Ring the bell when the river is</h3><div class="tabs">${ALARMS.map(q => `<button data-act="alarm" data-k="${q}" aria-pressed="${!b.mute && at === q}">${q < 0 ? `${(-q * 2).toFixed(0)} m below` : q ? `${(q * 2).toFixed(0)} m up` : 'At its foot'}</button>`).join('')}<button data-act="alarm" data-k="off" aria-pressed="${!!b.mute}">Never</button></div>`,
+        b.marks?.length
+          ? `<h3>Marks on the post</h3>${b.marks.map(q => `<div class="line"><span>${dateOf(q.t, W.flip).replace(/^./, c => c.toUpperCase())}</span><b>${m(q.v)}</b></div>`).join('')}`
+          : '<p>No flood has reached this post yet.</p>',
+      ];
+    }
     if (b.kind === 'harbour') {
       const F = g.fleet?.find(f => f.b === b.id);
       return [
@@ -1224,6 +1263,52 @@ export class UI {
       ];
     }
     return [];
+  }
+  /** Who travels by the railway, and the train that takes people out of a storm's way. */
+  stationRows() {
+    const g = this.g,
+      open = (g.lines || []).some(l => l.kind === 'rail' && l.prog >= 1 && !l.why),
+      F = g.fares,
+      V = g.guests?.length || 0,
+      R = g.refuge,
+      n = frailOnes(g).length;
+    if (!(g.lines || []).some(l => l.kind === 'rail'))
+      return [
+        '<p><b>These rails go nowhere yet.</b> Choose below where to lay a line. It is built by free hands, across real ground.</p>',
+      ];
+    return [
+      `<h3>Passengers</h3><p>${V ? `${V} visitor${V > 1 ? 's are' : ' is'} in town.` : g.coming ? 'A train is on its way in.' : open ? 'Visitors come on fair mornings.' : 'No trains are running.'} A market, a tavern and other sights draw more.</p>${g.stats.visitors ? `<div class="line"><span>Visitors so far</span><b>${g.stats.visitors}</b></div>${F?.coin ? `<div class="line"><span>Coins they have spent</span><b>${F.coin}</b></div>` : ''}` : ''}`,
+      `<h3>Out of the storm's way</h3><p>${R ? `<b>${tripWords(g)}.</b>` : `Send children, the old, the sick and the hurt down the line until it is safe. ${n ? `That is ${n} people now.` : 'Everyone here is grown and well.'}`}</p>${R ? (R.phase === 'gather' ? '<button class="btn" data-act="stay">Call it off</button>' : R.phase === 'away' && !R.call ? '<button class="btn" data-act="callback">Bring them home</button>' : '') : `<button class="btn go" data-act="sendaway" ${open && n ? '' : 'disabled'}>Send them away</button>`}<button class="switch" data-act="fleeing" aria-pressed="${!!g.fleeing}">Do this by itself before a great storm</button>`,
+    ];
+  }
+  /** The morning's paper, laid out as one. */
+  vPaper() {
+    const g = this.g,
+      L = g.paper?.L || [],
+      k = clamp(this.issue ?? L.length - 1, 0, L.length - 1),
+      e = L[k];
+    if (!e) return ['The paper', '<div class="panel"><p>Nothing has been printed yet.</p></div>'];
+    const pic = e.pic && (this.app.realm?.album || []).find(q => q.id === e.pic),
+      day = dateOf(e.t, g.weather.flip).replace(/^./, c => c.toUpperCase());
+    return [
+      'The paper',
+      `<article class="paper"><h1>${esc(e.name)}</h1><div class="dated"><span>No. ${e.n}</span><span>${day}</span></div><h2>${esc(e.head)}</h2>${pic ? `<img src="${pic.src}" alt="${esc(pic.cap)}">` : ''}<p>${esc(e.lead)}</p><h3>The sky</h3><p>${esc(e.sky)}</p>${e.news.length ? `<h3>Also today</h3>${e.news.map(q => `<p>${esc(q)}.</p>`.replace(/([.!?])\.<\/p>$/, '$1</p>')).join('')}` : ''}${e.born.length ? `<h3>Born</h3><p>${e.born.map(esc).join(', ')}.</p>` : ''}${
+        e.prices
+          ? `<h3>At the market</h3><p>${e.prices
+              .map(([q, n]) => `${WARE_NAME[q] || q} ${n}`)
+              .join(', ')
+              .replace(/^./, c => c.toUpperCase())} coins.</p>`
+          : ''
+      }<h3>Notices</h3>${e.notes.map(q => `<p>${esc(q)}</p>`).join('')}</article>
+      <div class="row"><button class="btn" data-act="issue" data-n="-1" ${k > 0 ? '' : 'disabled'}>Older</button><button class="btn" data-act="issue" data-n="1" ${k < L.length - 1 ? '' : 'disabled'}>Newer</button></div>`,
+    ];
+  }
+  vAlbum() {
+    const A = [...(this.app.realm?.album || [])].reverse();
+    return [
+      'Album',
+      `${A.map(q => `<figure class="plate"><img src="${q.src}" alt="${esc(q.cap)}"><figcaption>${esc(q.cap)}<small>${esc(q.when)}</small></figcaption><div class="row"><button class="btn" data-act="keep" data-i="${q.id}" aria-pressed="${!!q.keep}">${q.keep ? 'Kept' : 'Keep for good'}</button><button class="btn" data-act="tear" data-i="${q.id}">Throw away</button></div></figure>`).join('') || '<div class="panel"><p>No pictures yet. The photographer goes out when the weather is at its worst.</p></div>'}<div class="panel"><p>The album holds ${ALBUM}. When it is full, the oldest picture you have not kept makes room.</p></div>`,
+    ];
   }
   tideRows() {
     const g = this.g,
@@ -2430,6 +2515,61 @@ export class UI {
         s.play('no');
         this.toast(r, 'warn');
       } else s.play('place');
+      this.render();
+    }
+    if (a === 'paper' || a === 'album') {
+      s.play('tap');
+      this.issue = undefined;
+      this.show(a);
+      return;
+    }
+    if (a === 'issue') {
+      this.issue = clamp((this.issue ?? g.paper.L.length - 1) + +d.n, 0, g.paper.L.length - 1);
+      s.play('tap');
+      this.render();
+    }
+    if (a === 'snap') {
+      this.close();
+      app.snap();
+      return;
+    }
+    if (a === 'keep' || a === 'tear') {
+      const A = app.realm.album,
+        q = A.find(e => e.id === +d.i);
+      if (q && a === 'keep') q.keep = !q.keep;
+      else if (q) A.splice(A.indexOf(q), 1);
+      s.play('tap');
+      this.render();
+    }
+    if (a === 'alarm') {
+      const b = this.data;
+      b.mute = d.k === 'off';
+      if (!b.mute) b.alarm = +d.k;
+      b.rung = (b.v ?? -3) > (b.alarm ?? -0.5); // no alarm for water that is already there
+      s.play('tap');
+      this.render();
+    }
+    if (a === 'fleeing') {
+      g.fleeing = !g.fleeing;
+      s.play('tap');
+      this.render();
+    }
+    if (a === 'sendaway') {
+      const why = sendAway(g, app.realm);
+      if (why) {
+        this.toast(why, 'warn');
+        s.play('no');
+      } else s.play('place');
+      this.render();
+    }
+    if (a === 'stay' && g.refuge?.phase === 'gather') {
+      callIn(g);
+      s.play('tap');
+      this.render();
+    }
+    if (a === 'callback' && g.refuge) {
+      g.refuge.call = true;
+      s.play('tap');
       this.render();
     }
     if (a === 'aid') {

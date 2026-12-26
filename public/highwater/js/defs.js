@@ -876,7 +876,46 @@ export const BUILD = {
     fire: 0.4,
     era: 2,
     lore: 'rail',
-    desc: 'Lay a railway from here to a neighbour, or to another of your towns. Trains take a third of the time and carry more, until floods or snow block the line.',
+    desc: 'Lay a railway from here to a neighbour, or to another of your towns. Trains take a third of the time and carry more, bring visitors, and can take children and the old to safety before a storm.',
+  },
+  press: {
+    name: 'Printing house',
+    w: 4,
+    d: 3,
+    cost: { wood: 34, brick: 14, iron: 6 },
+    work: 2,
+    slots: 1,
+    resist: 116,
+    hail: 7,
+    era: 2,
+    lore: 'press',
+    desc: 'A paper every morning, set from what really happened here. Brings lore each day, and people who read of a storm come through it with fewer wounds. Uses 1 wood a day for paper.',
+  },
+  photo: {
+    name: 'Photographer',
+    w: 3,
+    d: 3,
+    cost: { wood: 24, brick: 10, iron: 4 },
+    work: 1.8,
+    slots: 1,
+    resist: 108,
+    hail: 4,
+    era: 2,
+    lore: 'photo',
+    desc: 'Goes out in the worst of it to take pictures: your storms, floods and rainbows, kept in an album. You can take your own too.',
+  },
+  gauge: {
+    name: 'River post',
+    w: 1,
+    d: 1,
+    cost: { wood: 8, stone: 4 },
+    work: 0.5,
+    resist: 190,
+    hail: 99,
+    near: 'water',
+    reach: 4,
+    era: 1,
+    desc: 'A painted staff on the bank. It tells how fast the river is rising, rings the bell at the height you choose, and keeps a mark for every great flood.',
   },
   telegraph: {
     name: 'Telegraph office',
@@ -1047,6 +1086,7 @@ export const GROUPS = {
   Power: ['dynamo', 'pylon', 'hydro', 'plant', 'cell'],
   Weather: [
     'sky',
+    'gauge',
     'balloon',
     'telegraph',
     'radio',
@@ -1063,7 +1103,7 @@ export const GROUPS = {
     'icehouse',
     'rod',
   ],
-  Folk: ['market', 'mint', 'healer', 'bath', 'tavern', 'hall', 'school', 'memorial', 'bridge', 'station'],
+  Folk: ['market', 'mint', 'healer', 'bath', 'tavern', 'hall', 'school', 'press', 'photo', 'memorial', 'bridge', 'station'],
   Guard: ['guard', 'tower', 'wall', 'rampart', 'ballista', 'armoury'],
 };
 export const BUILD_ORDER = Object.values(GROUPS).flat();
@@ -1092,6 +1132,7 @@ export const LOW = [
   'dam',
   'seawall',
   'memorial',
+  'gauge',
 ];
 /** Whether a building has shutters to bar. */
 export const shutters = k =>
@@ -1245,7 +1286,18 @@ export const LORE = {
     name: 'Railways',
     cost: 17,
     after: 'steam',
-    desc: 'Lets you build a station and lay rails to neighbours and to your own towns.',
+    desc: 'Lets you build a station and lay rails to neighbours and to your own towns, for goods and for people.',
+  },
+  press: {
+    name: 'Printing',
+    cost: 9,
+    desc: 'Lets you build a printing house, for a daily paper and warnings everyone can read.',
+  },
+  photo: {
+    name: 'Photography',
+    cost: 8,
+    after: 'press',
+    desc: 'Lets you build a photographer, who keeps pictures of your storms.',
   },
   spark: {
     name: 'Electric light',

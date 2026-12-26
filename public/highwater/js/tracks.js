@@ -4,6 +4,8 @@ import { N } from './terrain.js';
 import { SEA } from './globe.js';
 import { SEATS } from './folk.js';
 import { mesh } from './models.js';
+import { siding } from './rails.js';
+import { DAY } from './village.js';
 import { clamp, hash2, lerp } from './util.js';
 const THREE = window.THREE,
   PACE = 11,
@@ -49,6 +51,25 @@ const wagon = c =>
       ]),
     ],
     6,
+  );
+const coach = () =>
+  mesh(
+    [
+      [-0.42, 0.3, -0.98, 0.84, 0.14, 1.96, '#2b3135'],
+      [-0.45, 0.44, -0.96, 0.9, 0.36, 1.92, '#7c2f28'],
+      [-0.45, 0.8, -0.96, 0.9, 0.42, 1.92, '#ead9b0'],
+      ...[-0.8, -0.3, 0.2, 0.62].flatMap(z => [
+        [-0.47, 0.86, z, 0.04, 0.28, 0.3, '#ffdf9a', { glow: 0.9 }],
+        [0.43, 0.86, z, 0.04, 0.28, 0.3, '#ffdf9a', { glow: 0.9 }],
+      ]),
+      [-0.5, 1.22, -1.02, 1.0, 0.09, 2.04, '#3b4448'],
+      [-0.3, 1.31, -0.95, 0.6, 0.09, 1.9, '#4a5458'],
+      ...[-0.68, 0.32].flatMap(z => [
+        [-0.45, 0.06, z, 0.1, 0.34, 0.34, '#1d2123'],
+        [0.35, 0.06, z, 0.1, 0.34, 0.34, '#1d2123'],
+      ]),
+    ],
+    7,
   );
 const pole = () =>
   mesh(
@@ -211,6 +232,32 @@ export class Tracks {
         }
       }
     }
+    // every station has its own piece of track at the platform, with a buffer at each end
+    const laid = [];
+    for (const l of g.lines || []) if (l.kind === 'rail') laid.push(...(this.ways.get('rail' + l.to) || []).slice(0, 40));
+    const taken = q => laid.some(p => Math.hypot(p[0] - q[0], p[2] - q[2]) < 0.5);
+    for (const b of g.buildings) {
+      if (b.kind !== 'station' || b.prog < 1) continue;
+      const R = siding(g, b),
+        a = Math.PI / 2 + (b.rot * Math.PI) / 2;
+      R.forEach((q, k) => {
+        if (!q || taken(q)) return; // a line runs through here already
+        const [x, y, z] = q,
+          px = Math.sin(a),
+          pz = Math.cos(a),
+          sx = Math.cos(a) * 0.33,
+          sz = -Math.sin(a) * 0.33;
+        box(x, y + 0.02, z, a, 0, 1.5, 0.12, 1.02, k % 2 ? '#8b8780' : '#949089');
+        for (const e of [-0.25, 0.25])
+          box(x + px * e, y + 0.11, z + pz * e, a, 0, 1.16, 0.08, 0.24, k % 3 ? '#6b4a33' : '#5d4029');
+        for (const s of [-1, 1]) box(x + sx * s, y + 0.19, z + sz * s, a, 0, 0.07, 0.09, 1.02, '#a9aeb0');
+        if ((k === 0 || !R[k - 1] || k === R.length - 1 || !R[k + 1]) && !(k % 10 && R[k - 1] && R[k + 1])) {
+          const e = k === 0 || !R[k - 1] ? -0.35 : 0.35;
+          for (const s of [-1, 1]) box(x + px * e + sx * s, y + 0.36, z + pz * e + sz * s, a, 0, 0.12, 0.5, 0.14, '#5d4029');
+          box(x + px * e, y + 0.56, z + pz * e, a, 0, 1.0, 0.16, 0.16, '#b8432f');
+        }
+      });
+    }
     const put = (geo, L, f) => {
       if (!L.length) return;
       const m = new THREE.InstancedMesh(geo, this.mat, L.length);
@@ -243,7 +290,16 @@ export class Tracks {
     if (!out) return false;
     const key =
       (g.lines || []).map(l => `${l.kind}${l.to}:${Math.floor(l.prog * 10)}:${Math.ceil(l.cut * 4)}`).join() +
-      (g.lines?.length ? out.knowing : '');
+      (g.lines?.length ? out.knowing : '') +
+      g.buildings
+        .map(b =>
+          b.kind === 'station' && b.prog >= 1
+            ? `s${b.id}.${b.x}.${b.z}.${b.rot}${siding(g, b)
+                .map(q => (q ? 1 : 0))
+                .join('')}`
+            : '',
+        )
+        .join('');
     let fresh = false;
     if (key !== this.key || this.seen !== g) {
       this.key = key;
@@ -260,9 +316,13 @@ export class Tracks {
         L.splice(L.indexOf(t), 1);
         continue;
       }
-      t.at = (t.at || 0) + dt * PACE;
       const long = P.length - 1;
-      if (t.at > long + 6) {
+      if (t.due) {
+        // it pulls in just when it is due, waits a little, and backs out the way it came
+        const s = (g.t - t.due) * DAY;
+        t.at = long - 0.6 - (s < 0 ? -s : Math.max(0, s - 4)) * PACE;
+      } else t.at = (t.at || 0) + dt * PACE;
+      if (t.at > long + 6 || (t.due && t.at < 0 && g.t > t.due)) {
         L.splice(L.indexOf(t), 1);
         continue;
       }
@@ -278,9 +338,11 @@ export class Tracks {
         const m = (this.cars[n] ||= this.car());
         n++;
         m.geometry = k
-          ? k % 2
-            ? (this.gOne ||= wagon('#4f6f86'))
-            : (this.gTwo ||= wagon('#8a5a36'))
+          ? t.who
+            ? (this.gCoach ||= coach())
+            : k % 2
+              ? (this.gOne ||= wagon('#4f6f86'))
+              : (this.gTwo ||= wagon('#8a5a36'))
           : (this.gLoco ||= engine());
         m.visible = true;
         m.position.set(lerp(a[0], b[0], u), lerp(a[1], b[1], u) + 0.2, lerp(a[2], b[2], u));
@@ -290,7 +352,13 @@ export class Tracks {
           0,
           'YXZ',
         );
-        if (!k && dt > 0 && this.puffs.length < PUFFS && (t.puff = (t.puff || 0) - dt) <= 0) {
+        if (
+          !k &&
+          dt > 0 &&
+          this.puffs.length < PUFFS &&
+          !(t.due && Math.abs(g.t - t.due - 0.02) * DAY < 2.5) &&
+          (t.puff = (t.puff || 0) - dt) <= 0
+        ) {
           t.puff = 0.13;
           this.puffs.push({
             x: m.position.x + Math.sin(m.rotation.y) * 0.8,

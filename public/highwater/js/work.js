@@ -72,6 +72,12 @@ export function weigh(b, n, s) {
     case 'radio':
       v = (b.volt || 0) > 0.6 ? 1.8 : 0.1;
       break;
+    case 'press':
+      v = b.lack ? 0.2 : 1.7;
+      break;
+    case 'photo':
+      v = 1.5;
+      break;
     case 'station':
     case 'telegraph':
       v = b.dull ? 0.1 : 1.9;

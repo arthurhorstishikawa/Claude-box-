@@ -113,7 +113,10 @@ import { SPADE, crowd, delve, layer, order, plenty, ready, short } from './level
 import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work.js';
 import { clear, damFault, damSpan, damStone, deckAt, shape, sluiceway, stored } from './dams.js';
 import { fleet, salt, sea, seaside, wallUp } from './coast.js';
-import { railTo, fire as stokeTrain, depart, office, HASTE, HAUL } from './rails.js';
+import { boarding, stroll } from './trips.js';
+import { HEED, heeded } from './press.js';
+import { read as readPost } from './gauge.js';
+import { berth, railTo, reroute, fire as stokeTrain, depart, office, HASTE, HAUL } from './rails.js';
 import { chronicle, comfort, fest, festival, nicknames, party } from './tales.js';
 import { DRAW, GIVES, drive, nets, threshed } from './power.js';
 import { onAir, piped, share } from './grid.js';
@@ -563,6 +566,17 @@ export class Game {
       r.why = 'Too close to the edge';
       return r;
     }
+    const rails = new Set(
+      kind === 'bridge'
+        ? []
+        : this.buildings.filter(b => b.kind === 'station' && this.occ[idx(b.x, b.z)] === b.id).flatMap(berth),
+    );
+    if (kind !== 'bridge')
+      for (const l of this.lines || []) if (l.kind === 'rail' && kind !== 'station') for (const i of l.cells) rails.add(i);
+    if (kind === 'station' && berth({ ...f, rot }).some(i => this.occ[i])) {
+      r.why = 'The rails need room in front of the platform';
+      return r;
+    }
     let lo = 99,
       hi = -99,
       wet = 0,
@@ -572,6 +586,10 @@ export class Game {
         const i = idx(a, b);
         if (this.occ[i]) {
           r.why = 'Something stands here';
+          return r;
+        }
+        if (rails.has(i)) {
+          r.why = 'The railway runs here';
           return r;
         }
         if (this.shaft.has(i) && kind !== 'bridge') {
@@ -852,6 +870,7 @@ export class Game {
       if (!f.ok) {
         if (!faces(b.kind)) return f.why;
         b.rot = (b.rot + 2) % 4;
+        if (b.kind === 'station') reroute(this);
         this.emit('changed', { b });
         return '';
       }
@@ -879,6 +898,7 @@ export class Game {
     if (WHEELS.includes(b.kind)) this.hang(b);
     this.shaftV++;
     this.bmap = new Map(this.buildings.map(q => [q.id, q]));
+    if (b.kind === 'station') reroute(this);
     tieRows(this, N);
     this.emit('changed', { b });
     return '';
@@ -992,6 +1012,7 @@ export class Game {
               'lighthouse',
               'station',
               'telegraph',
+              'gauge',
             ].includes(b.kind) &&
             ![...LOW, ...WALLS, ...DEEP].includes(b.kind) &&
             !['rod', 'glass', 'hive', 'windpump', 'ballista', 'tower'].includes(b.kind),
@@ -1550,6 +1571,7 @@ export class Game {
   }
 
   hurt(p, n, cause) {
+    if (heeded(this) && ['hail', 'wind', 'flood', 'cold', 'heat'].includes(cause)) n *= HEED;
     n *= frail(p, this.t) * (p.trait === 'hardy' && ['cold', 'hail', 'wind', 'heat', 'flood'].includes(cause) ? 0.67 : 1);
     if (p.hp > 0.35 && p.hp - n <= 0.35 && p.hp - n > 0 && WOUND[cause]) remember(p, this.t, WOUND[cause]);
     p.hp -= n;
@@ -2086,6 +2108,8 @@ export class Game {
       post = landed(this) && !p.trip && p.job ? this.bmap.get(p.job) : null,
       shelter = this.bell || storm || (night && !this.fires.length && !lateShift(this, p) && !fest(this)) || foeNear(this, p, 11);
     if (p.trip) {
+      const b = boarding(this, p);
+      if (b) return b;
       const c = this.caravans.find(q => q.id === p.trip);
       if (c && c.phase === 'home') {
         const h = this.center(this.hearth);
@@ -2305,8 +2329,9 @@ export class Game {
       vel = this._v || (this._v = { x: 0, z: 0 });
     this.pathBudget = 3;
     for (const p of this.people) {
-      if (p.aboard) {
+      if (p.aboard || (p.away && p.trip && p.trip === this.refuge?.id)) {
         p.moving = false;
+        p.inside = p.inside || !!p.away;
         continue;
       }
       const i = idx(clamp(p.x | 0, 0, N - 1), clamp(p.z | 0, 0, N - 1));
@@ -2388,6 +2413,7 @@ export class Game {
         p.tool = g.tool || '';
         if (g.act === 'work' && g.near) p.face = Math.atan2(g.x - p.x, g.z - p.z);
         if (g.act === 'trip') this.caravanStep(p);
+        if (g.act === 'board') p.away = true;
       } else {
         p.at = '';
         if (!p.path && p.wait <= 0 && this.pathBudget > 0) {
@@ -4108,6 +4134,21 @@ export class Game {
         done: () => (g.stats.rails || 0) > 0,
       },
       {
+        text: 'Welcome 10 visitors',
+        hint: 'They come by train on fair mornings, once a railway is open. A market or a tavern draws more.',
+        done: () => (g.stats.visitors || 0) >= 10,
+      },
+      {
+        text: 'Read your own newspaper',
+        hint: 'Learn printing, build a printing house, and put somebody to work there.',
+        done: () => (g.stats.papers || 0) > 0,
+      },
+      {
+        text: 'Keep a picture of a storm',
+        hint: 'Photography comes after printing. The photographer goes out when the weather is at its worst.',
+        done: () => (g.stats.plates || 0) > 0,
+      },
+      {
         text: 'Keep three festivals',
         hint: 'They come by themselves when there is food and fair weather. See Tribe.',
         done: () => (g.stats.fests || 0) >= 3,
@@ -4287,6 +4328,7 @@ export class Game {
     // rain, river and flood
     this.acc.rain += dt;
     if (this.acc.rain > 0.2) {
+      for (const b of this.buildings) if (b.kind === 'gauge' && b.prog >= 1) readPost(this, b, this.acc.rain / DAY);
       const st = this.acc.rain * WATER_RATE;
       this.acc.rain = 0;
       const melt = this.snow > 0 && now.temp > 1 ? now.temp * 0.000012 : 0;
@@ -4332,6 +4374,7 @@ export class Game {
     }
 
     this.movePeople(dt);
+    stroll(this, dt);
     rowers(this, dt);
     if (this.raid) stepRaid(this, dt);
     for (const t of this.trees)
@@ -4463,6 +4506,13 @@ export class Game {
         'tide',
         'lines',
         'trains',
+        'refuge',
+        'guests',
+        'coming',
+        'guestT',
+        'fleeing',
+        'fares',
+        'paper',
         'freightT',
         'rents',
         'rentMood',
@@ -4622,6 +4672,13 @@ export class Game {
       'tide',
       'lines',
       'trains',
+      'refuge',
+      'guests',
+      'coming',
+      'guestT',
+      'fleeing',
+      'fares',
+      'paper',
       'freightT',
     ])
       g[k] = d[k];

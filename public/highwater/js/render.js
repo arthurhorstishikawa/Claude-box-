@@ -100,37 +100,40 @@ const TURNS = new Set(['mill', 'sawmill', 'watermill', 'hydro', 'windpump']),
     'watertower',
     'radio',
     'earthpit',
+    'gauge',
   ]),
   lookOf = b =>
-    b.kind === 'earthpit'
-      ? '' + (b.pile || 0)
-      : b.kind === 'dryer'
-        ? Math.ceil((b.dried || 0) / 24) + (b.hung > 0.03 ? 'h' : '')
-        : b.kind === 'cell'
-          ? '' + Math.round((b.charge || 0) * 4)
-          : b.kind === 'watertower'
-            ? b.iced
-              ? 'i'
-              : ''
-            : b.kind === 'radio'
-              ? b.on
-                ? 'on'
+    b.kind === 'gauge'
+      ? `${(b.marks || []).map(m => m.v).join()}${b.rung ? '!' : ''}`
+      : b.kind === 'earthpit'
+        ? '' + (b.pile || 0)
+        : b.kind === 'dryer'
+          ? Math.ceil((b.dried || 0) / 24) + (b.hung > 0.03 ? 'h' : '')
+          : b.kind === 'cell'
+            ? '' + Math.round((b.charge || 0) * 4)
+            : b.kind === 'watertower'
+              ? b.iced
+                ? 'i'
                 : ''
-              : b.kind === 'lighthouse'
-                ? b.lit
+              : b.kind === 'radio'
+                ? b.on
                   ? 'on'
                   : ''
-                : b.kind === 'harbour'
-                  ? b.atsea
-                    ? 'out'
+                : b.kind === 'lighthouse'
+                  ? b.lit
+                    ? 'on'
                     : ''
-                  : b.kind === 'memorial'
-                    ? '' + (b.tale || 0)
-                    : b.kind === 'orchard'
-                      ? b.look || ''
-                      : b.kind === 'icehouse'
-                        ? '' + Math.round((b.ice || 0) * 5)
-                        : '';
+                  : b.kind === 'harbour'
+                    ? b.atsea
+                      ? 'out'
+                      : ''
+                    : b.kind === 'memorial'
+                      ? '' + (b.tale || 0)
+                      : b.kind === 'orchard'
+                        ? b.look || ''
+                        : b.kind === 'icehouse'
+                          ? '' + Math.round((b.ice || 0) * 5)
+                          : '';
 // Most squares of ground are wholly in the sun or wholly in the shade, so five looks at the shadow map settle them and only the
 // edges pay for all sixteen. A face turned away from the sun is dark already and needs none.
 {
@@ -1601,7 +1604,7 @@ export class World {
   }
   updatePeople(time) {
     const units = this.g.raid?.units || [],
-      all = units.length ? [...this.g.people, ...units] : this.g.people,
+      all = units.length || this.g.guests?.length ? [...this.g.people, ...units, ...(this.g.guests || [])] : this.g.people,
       guard = new Set();
     for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id);
     const babe = this.g.t - 1.6 / PACE;
@@ -2215,9 +2218,19 @@ export class World {
         continue;
       }
       if (
-        ['orchard', 'icehouse', 'lighthouse', 'harbour', 'memorial', 'dryer', 'cell', 'watertower', 'radio', 'earthpit'].includes(
-          b.kind,
-        )
+        [
+          'orchard',
+          'icehouse',
+          'lighthouse',
+          'harbour',
+          'memorial',
+          'dryer',
+          'cell',
+          'watertower',
+          'radio',
+          'earthpit',
+          'gauge',
+        ].includes(b.kind)
       ) {
         if (m.userData.look !== lookOf(b)) this.syncBuilding(b);
         continue;

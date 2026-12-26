@@ -192,6 +192,11 @@ JavaScript with a vendored three.js, so it needs no build step.
   valley's lower edge and come up over the land. Harbours, fishing boats, lighthouses and sea walls.
 - **Railways and the telegraph** (`rails.js`, drawn in `tracks.js`): lines cross real ground, so snow, floods and fallen trees
   block them. The wire brings word of storms that stand over the other end.
+- **People on trains** (`trips.js`): on fair mornings a train brings visitors, who walk about, spend a little and leave by the next one. Children,
+  the old and the hurt can be sent down the line before a storm and come home when it has passed.
+- **The paper and the album** (`press.js`, `camera.js`): a printing house sets a page each morning from the village's own log and forecast. A
+  photographer keeps small toned pictures of real storms, taken from the game's own view and saved with the world.
+- **The river post** (`gauge.js`): reads the real water beside it, says how fast it is rising, rings the bell at a chosen height and marks each crest.
 - **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.
 - **The river beyond** (`reaches.js`): outside the valley the river runs through one line of boxes on each side, not a grid.
   Floods can be seen coming down from the hills, and whatever leaves the valley travels on to the villages below.

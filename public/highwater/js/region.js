@@ -22,6 +22,8 @@ import { bathed, beeing, bees, breadOf, cheer, freeze, lessons, orchard, orchard
 import { REBUILD, refill } from './dams.js';
 import { HASTE, LOAD, depart, fire, freight, mirror, railTo, tendLines, wireNews } from './rails.js';
 import { recall } from './coast.js';
+import { callIn, trips } from './trips.js';
+import { printing } from './press.js';
 import { below } from './reaches.js';
 import { COALS, away, cooling, piped } from './grid.js';
 import { BEASTS, TIRED, lieFallow, mendSoil, muck, reaped, sicken, tend } from './land.js';
@@ -619,6 +621,7 @@ export class Realm {
   /** Put a settlement in a steward's hands. */
   store(T, g) {
     recall(g);
+    callIn(g);
     let raid = null;
     if (landed(g)) raid = g.raid.units.filter(u => u.side === 'foe').length;
     g.raid = null;
@@ -738,6 +741,8 @@ export class Realm {
       tendLines(g, e, this);
       wireNews(g, this);
       freight(g, this);
+      trips(g, this);
+      printing(g, this.home.name, this.album);
     }
   }
   tell(T, text, tone) {
@@ -1135,6 +1140,9 @@ export class Realm {
       'seawall',
       'station',
       'telegraph',
+      'press',
+      'photo',
+      'gauge',
       'memorial',
       'dynamo',
       'sluice',
@@ -1475,6 +1483,7 @@ export class Realm {
       charted: [...this.charted],
       origin: this.origin,
       seed: this.game.seed,
+      album: this.album,
       villages: Object.values(this.villages).map(({ W, ...v }) => ({ ...v, W: W.save() })),
       towns: this.towns.map(T => this.pack(T)),
     };
@@ -1501,6 +1510,7 @@ export class Realm {
       scouts: d.scouts || [],
       charted: new Set(d.charted || []),
       origin: d.origin,
+      album: d.album,
     });
     R.lay();
     const T = R.home || R.towns[0];

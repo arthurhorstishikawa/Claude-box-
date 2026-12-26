@@ -3,7 +3,7 @@
 // Rules only: rails, poles and trains are drawn in tracks.js.
 import { FOLK } from './defs.js';
 import { stoke } from './engines.js';
-import { N } from './terrain.js';
+import { N, idx } from './terrain.js';
 import { BIG, SYS } from './weather.js';
 import { whither } from './war.js';
 
@@ -59,14 +59,70 @@ export const lineCost = (kind, far) =>
     : { iron: Math.round(4 + 2 * (far - 1)), wood: Math.round(24 + 12 * (far - 1)) };
 export const lineTo = (g, kind, to) => (g.lines || []).find(l => l.kind === kind && l.to === to);
 
-/** The way across this valley, from the building to where the road leaves it. */
+/** The ground before the platform, on whichever side the station faces. */
+export function platform(b, out = 0.6) {
+  const deep = (b.rot % 2 ? b.w : b.d) / 2 + out,
+    a = (b.rot * Math.PI) / 2;
+  return { x: b.x + b.w / 2 + Math.sin(a) * deep, z: b.z + b.d / 2 + Math.cos(a) * deep };
+}
+
+/** The rails beside the platform: one entry a pace, or null where they cannot lie. */
+export function siding(g, b) {
+  const a = (b.rot * Math.PI) / 2,
+    q = platform(b, 0.62),
+    dx = Math.cos(a),
+    dz = -Math.sin(a),
+    out = [];
+  for (let k = -5; k <= 5; k++) {
+    const x = q.x + dx * k,
+      z = q.z + dz * k,
+      i = x > 1 && z > 1 && x < N - 1 && z < N - 1 ? idx(x | 0, z | 0) : -1,
+      o = i >= 0 && g.occ[i];
+    out.push(i < 0 || (o && o !== b.id) || Math.abs(g.terrain.bed[i] - b.y) > 0.7 ? null : [x, g.terrain.bed[i], z]);
+  }
+  // no loose pieces beyond a gap
+  for (const s of [-1, 1]) for (let k = 5, on = true; k >= 0 && k <= 10; k += s) if (!(on &&= !!out[k])) out[k] = null;
+  return out;
+}
+/** The cells of ground those rails take up right in front of the platform. Nothing else may be built there. */
+export const berth = b => {
+  const a = (b.rot * Math.PI) / 2,
+    q = platform(b, 0.62);
+  return [-2, -1, 0, 1, 2].map(k => idx((q.x + Math.cos(a) * k) | 0, (q.z - Math.sin(a) * k) | 0));
+};
+/** The way across this valley, from the building to where the road leaves it. A railway comes in along the platform. */
 function route(g, kind, side) {
   const b = anyOffice(g, kind),
     e = g.terrain.exits[side];
   if (!b) return null;
-  const c = g.center(b),
-    p = g.findPath(c.x, b.z + b.d + 0.5, e[0], e[1], b.id, 9000);
+  if (kind === 'rail') {
+    const R = siding(g, b),
+      mid = R.length >> 1;
+    let best = null;
+    if (R[mid])
+      for (const s of [-1, 1]) {
+        let k = mid;
+        while (R[k + s]) k += s;
+        const along = [],
+          cell = q => idx(q[0] | 0, q[2] | 0);
+        for (let j = R[mid - 2 * s] ? (R[mid - s] ? mid - 2 * s : mid) : R[mid - s] ? mid - s : mid; j !== k + s; j += s)
+          along.push(cell(R[j]));
+        const own = new Set(along),
+          p = g.findPath(R[k][0], R[k][2], e[0], e[1], 0, 9000);
+        if (!p) continue;
+        const L = [...along, ...p.filter(i => g.occ[i] !== b.id && !own.has(i))];
+        if (!best || p.length < best.n) best = { n: p.length, L };
+      }
+    if (best) return best.L;
+  }
+  const q = platform(b, 0.5),
+    p = g.findPath(q.x, q.z, e[0], e[1], b.id, 9000);
   return p ? p.filter(i => g.occ[i] !== b.id) : null;
+}
+/** The station has been turned about: its lines start from the new side. */
+export function reroute(g) {
+  for (const l of g.lines || []) if (l.kind === 'rail') l.cells = route(g, 'rail', l.side) || l.cells;
+  g.linesV = (g.linesV || 0) + 1;
 }
 export function layLine(g, realm, kind, to) {
   const E = ends(g, realm, kind).find(e => e.to === to);
@@ -192,8 +248,8 @@ const wireTo = (g, to) => {
 /** Light the engine for one journey. False without fuel. */
 export const fire = g => stoke(g.res, FIRE);
 /** Show a train on its way across the valley. */
-export function depart(g, l, back = false, n = 2) {
-  (g.trains ||= []).push({ to: l.to, u: 0, back, n });
+export function depart(g, l, back = false, n = 2, more = {}) {
+  (g.trains ||= []).push({ to: l.to, u: 0, back, n, ...more });
   if (g.trains.length > 4) g.trains.shift();
 }
 
