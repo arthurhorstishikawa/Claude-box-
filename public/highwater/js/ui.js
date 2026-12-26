@@ -170,8 +170,8 @@ export class UI {
       this.show('sky');
     };
     $('#goal').onclick = () => {
-      const g = app.game.goalAt(app.game.goal);
-      if (g) this.toast(g.hint, 'info');
+      app.sound.play('tap');
+      this.goalCard();
     };
     $('#res').onclick = () => this.show('people');
     $('#sbody').addEventListener('click', e => {
@@ -234,9 +234,12 @@ export class UI {
       }
       if (t === 'era') {
         s.play('era');
-        this.card(
-          `<h2>${{ Hamlet: 'The camp is a hamlet', Village: 'A village stands here', 'River town': 'A river town' }[d.name] || `${d.name}`}</h2><p>${{ Hamlet: 'Smoke from many roofs. You can now build roundhouses, brick houses, longhouses and a healer, open a mine, add floors, and send a second caravan. With 16 people, some could settle a new valley: send scouts from Towns to find one.', Village: 'Folk along the valley speak of you. Traders bring bigger loads.', 'River town': 'You have beaten the river, the hail and the wind, and there is no end to how far you can grow. When land runs short, build upward.' }[d.name] || `${g.pop} people now live behind your banks. Another caravan can take the road, and more wanderers will come.`}</p><div class="row"><button class="btn go" data-act="hide">Carry on</button></div>`,
-        );
+        if (g.guide === false)
+          this.toast(`${this.place ? this.app.realm.home.name : 'The camp'} is now a ${d.name.toLowerCase()}`, 'good');
+        else
+          this.card(
+            `<h2>${{ Hamlet: 'The camp is a hamlet', Village: 'A village stands here', 'River town': 'A river town' }[d.name] || `${d.name}`}</h2><p>${{ Hamlet: 'Smoke from many roofs. You can now build roundhouses, brick houses, longhouses and a healer, open a mine, add floors, and send a second caravan. With 16 people, some could settle a new valley: send scouts from Towns to find one.', Village: 'Folk along the valley speak of you. Traders bring bigger loads.', 'River town': 'You have beaten the river, the hail and the wind, and there is no end to how far you can grow. When land runs short, build upward.' }[d.name] || `${g.pop} people now live behind your banks. Another caravan can take the road, and more wanderers will come.`}</p><div class="row"><button class="btn go" data-act="hide">Carry on</button></div>`,
+          );
       }
       if (t === 'report') this.report(d);
       if (t === 'request') this.request(d);
@@ -303,10 +306,10 @@ export class UI {
     }
     this.drawGauge();
     this.alert();
-    const goal = g.goalAt(g.goal),
+    const goal = g.guide !== false && g.goalAt(g.goal),
       gh = goal
         ? `<b>${esc(goal.text)}</b><span>${this.place}${eraName(g.era)}, ${SEASONS[g.season].toLowerCase()} of year ${yearOf(g.t) + 1}</span>`
-        : `<b>${eraName(g.era)}</b><span>${SEASONS[g.season]}, year ${yearOf(g.t) + 1}</span>`;
+        : `<b>${this.place}${eraName(g.era)}</b><span>${SEASONS[g.season]}, year ${yearOf(g.t) + 1}</span>`;
     if (gh !== this._goal) {
       this._goal = gh;
       $('#goal').innerHTML = gh;
@@ -592,6 +595,16 @@ export class UI {
     b.innerHTML = icon('bell') + (on ? 'All clear' : 'Shelter');
   }
 
+  /** The goal in hand, what it is for, and the way out of the tutorial. */
+  goalCard() {
+    const g = this.g,
+      q = g.guide !== false && g.goalAt(g.goal);
+    this.card(
+      q
+        ? `<h2>${esc(q.text)}</h2><p>${esc(q.hint)}</p><div class="row"><button class="btn" data-act="guide" data-k="off">${g.learning ? 'Skip tutorial' : 'Hide goals'}</button><button class="btn go" data-act="hide">Carry on</button></div>`
+        : `<h2>${this.place}${eraName(g.era)}</h2><p>${g.pop} people live here. Goals are off in this town.</p><div class="row"><button class="btn" data-act="guide" data-k="on">Show goals</button><button class="btn go" data-act="hide">Carry on</button></div>`,
+    );
+  }
   toast(text, tone = 'info', at) {
     const b = document.createElement('button');
     b.className = tone;
@@ -2486,6 +2499,14 @@ export class UI {
     const g = this.g,
       app = this.app,
       s = app.sound;
+    if (a === 'guide') {
+      g.setGuide(d.k === 'on');
+      this.hideCard();
+      s.play('tap');
+      this.tick(true);
+      if (d.k === 'off') this.toast('Tap the box at the top to bring goals back', 'info');
+      return;
+    }
     if (a === 'hide') {
       this.hideCard();
       s.play('tap');

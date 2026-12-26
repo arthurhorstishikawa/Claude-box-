@@ -506,6 +506,7 @@ export class Realm {
       known: this.game.known,
       folk: this.game.folk,
     });
+    g.guide = false; // you know how it goes by now
     for (const k of ['field', 'lumber']) {
       // they break ground at once
       const h = g.terrain.home;
@@ -658,6 +659,7 @@ export class Realm {
     });
     const g = Game.load(JSON.parse(JSON.stringify(d)));
     if (T.t - (T.away ?? 0) > 0.25) this.resettle(g);
+    g.guide ??= T.id === 1; // towns founded before this was kept
     g.stats.founded = Math.max(1, g.stats.founded || 0);
     g.requestT = Math.max(g.requestT || 0, g.t + 2);
     delete T.snap;
@@ -1516,6 +1518,7 @@ export class Realm {
     const T = R.home || R.towns[0];
     R.here = T.id;
     R.game = Game.load(T.snap);
+    R.game.guide ??= T.id === 1;
     delete T.snap;
     for (const q of R.towns)
       if (q.snap) {

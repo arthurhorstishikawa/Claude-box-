@@ -252,7 +252,7 @@ class App {
               ? 'Summers are warm and winters short.'
               : 'Winters here are long and cold.';
     this.ui.card(
-      `<h2>Eight people, one river</h2><p><b>${SITES[siteOf(s)].name}, ${latText(lat)}.</b> ${V.good} ${V.bad} ${year}</p><p>The river feeds your fields and one day it will come for your homes. Watch the sky strip at the top: storms show there first.</p><p>Drag to move, pinch to zoom, twist to turn. Start with a field.</p><div class="row"><button class="btn" data-act="reroll">Another land</button><button class="btn go grow" data-act="hide">Begin</button></div>`,
+      `<h2>Eight people, one river</h2><p><b>${SITES[siteOf(s)].name}, ${latText(lat)}.</b> ${V.good} ${V.bad} ${year}</p><p>The river feeds your fields and one day it will come for your homes. Watch the sky strip at the top: storms show there first.</p><p>Drag to move, pinch to zoom, twist to turn. Start with a field.</p><div class="row"><button class="btn" data-act="reroll">Another land</button><button class="btn" data-act="guide" data-k="off">Skip tutorial</button></div><button class="btn go" data-act="hide">Begin</button>`,
     );
   }
   begin() {

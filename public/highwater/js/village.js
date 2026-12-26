@@ -122,6 +122,7 @@ import { DRAW, GIVES, drive, nets, threshed } from './power.js';
 import { onAir, piped, share } from './grid.js';
 import { bathed, bees, breadOf, cheer, crafts, spoil, wheelRun, wheelStuck } from './crafts.js';
 
+export const LESSONS = 10; // the first goals are the tutorial, up to the first winter
 export const DAY = 80; // real seconds in a day at normal speed
 /** How much faster things dry in a wind: 1 in an ordinary breeze of 16, half that in still air, twice it in a gale. */
 export const drying = wind => clamp(0.5 + wind / 32, 0.5, 2.2);
@@ -199,6 +200,7 @@ export class Game {
     this.era = 0;
     this.spirit = 0.7;
     this.goal = 0;
+    this.guide = true; // whether this town is given goals, the first of which teach the game
     this.stats = { storms: 0, trades: 0, lost: 0, crest: 0, levee: 0, ...(opt.t ? { founded: 1 } : {}) };
     this.nextId = 1;
     this.buildings = [];
@@ -4210,8 +4212,17 @@ export class Game {
       },
     ][j % 5];
   }
+  /** Turn the goals on or off. Whatever was done in the meantime is passed over without a word. */
+  setGuide(on) {
+    this.guide = on;
+    if (on) while (this.goalAt(this.goal).done()) this.goal++;
+  }
+  /** Whether the goal in hand is still one of those that teach the game. */
+  get learning() {
+    return this.guide !== false && this.goal < LESSONS;
+  }
   checkGoals() {
-    for (let g; (g = this.goalAt(this.goal)).done();) {
+    for (let g; this.guide !== false && (g = this.goalAt(this.goal)).done();) {
       this.goal++;
       this.lore += 2;
       this.emit('goal', { g });
@@ -4511,6 +4522,7 @@ export class Game {
         'coming',
         'guestT',
         'fleeing',
+        'guide',
         'fares',
         'paper',
         'freightT',
@@ -4677,6 +4689,7 @@ export class Game {
       'coming',
       'guestT',
       'fleeing',
+      'guide',
       'fares',
       'paper',
       'freightT',
