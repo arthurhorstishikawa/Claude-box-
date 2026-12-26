@@ -3,6 +3,8 @@ import { On, alarm, hunger, isAdult } from '../src/sim/agents';
 import { PRESETS } from '../src/sim/presets';
 import { ANIMALS } from '../src/sim/species';
 import { bare, put } from './helpers';
+import { leafPose } from '../src/sim/plants';
+import { wallDistance } from '../src/sim/container';
 
 describe('feeding', () => {
   it('a hungry woodlouse finds a dead leaf and eats it', () => { const w = bare(); w.addLitter(3, 0, 1); const it0 = w.items[0], c = it0.c, a = put(w, 'woodlouse', 0, 0); a.res = a.body * 0.05; w.env.clock = 0.9; let fed = false; for (let i = 0; i < 1600 && !fed; i++) { w.step(0.1); fed = a.gutC > 0.05; } expect(fed).toBe(true); expect(it0.c).toBeLessThan(c); });
@@ -22,6 +24,7 @@ describe('life history', () => {
   it('woodlice hide by day and come out at night', () => { const w = PRESETS[1].build(6); const out = { day: 0, night: 0 }; for (let i = 0; i < 160; i++) { w.run(0.0125); const s = w.env.sun; if (s > 0.8 || s < 0.05) { const l = w.agents.filter((a) => a.sp === 'woodlouse'); out[s > 0.8 ? 'day' : 'night'] += l.filter((a) => a.v > 0.1).length / Math.max(1, l.length); } } expect(out.night).toBeGreaterThan(out.day); });
 });
 describe('plants and climate', () => {
+  it.each(PRESETS.map((p) => p.id))('%s keeps every leaf inside the glass', (id) => { const w = PRESETS.find((p) => p.id === id)!.build(3); w.run(6); let worst = 9; for (const p of w.plants) for (const l of p.leaves) { const o = leafPose(p, l, w.ter, w.con, 0); for (const k of [0, 0.5, 1]) worst = Math.min(worst, wallDistance(w.con, o.bx + o.dx * o.len * k, o.bz + o.dz * o.len * k, o.by + o.dy * o.len * k)); } expect(worst).toBeGreaterThan(-0.05); });
   it('plants grow in light and lose out in the dark', () => { const grow = (light: number) => { const w = bare('jar', 3); w.env.set.light = light; w.addPlant('oxalis', 0, 0, 0.5); w.run(8); return w.leafCarbon(); }; expect(grow(0.9)).toBeGreaterThan(grow(0.05) * 1.3); });
   it('a neglected open bowl dries out and its plants wilt', () => { const w = PRESETS[2].build(3); w.env.set.roomRH = 0.2; w.env.set.roomTemp = 27; w.run(14); expect(Math.min(...w.plants.map((p) => p.turgor))).toBeLessThan(0.7); });
   it('heat kills what cannot bear it', () => { const w = bare('jar', 3); w.env.set.roomTemp = 40; w.addAnimal('springtail', 0, 0, 10); w.run(4); expect(w.count.springtail).toBe(0); });

@@ -1,0 +1,8 @@
+// brushes, saving and reloading, keyboard
+export default async ({ p, shot, g }) => {
+  const at = (q) => g(`(()=>{const G=game,v=${q};if(!v)return null;const c=G.st.rig.cam,w=v.clone().project(c),r=document.getElementById('view').getBoundingClientRect();return [(w.x+1)/2*r.width+r.left,(1-w.y)/2*r.height+r.top]})()`), title = () => p.evaluate(() => document.querySelector('.panel.open h2')?.textContent ?? null);
+  await g(`game.fresh('glade','Test tank')`); await g('game.setSpeed(0)'); await p.waitForTimeout(1500); const V = 'new (game.st.rig.target.constructor)';
+  await p.click('[aria-label=Add]'); await p.click('text=Ground'); await p.click('.thing >> nth=0'); const s0 = await g('game.w.ter.soil.reduce((a,b)=>a+b,0)'); await g(`game.st.rig.look(${V}(0,4,0),50,0,.6,true)`); await p.waitForTimeout(500); await p.mouse.move(400, 380); await p.mouse.down(); for (let i = 0; i < 6; i++) { await p.mouse.move(400 + i * 12, 380); await p.waitForTimeout(150); } await p.mouse.up(); console.log('soil heaped', (await g('game.w.ter.soil.reduce((a,b)=>a+b,0)') - s0).toFixed(2)); await shot('w_add'); await p.click('.armed .btn');
+  const n = await g('[game.w.agents.length, game.w.plants.length, game.w.day.toFixed(3)]'); await g('game.save(true)'); await p.reload(); await p.waitForFunction('window.game && window.game.w && !document.querySelector(".load")', null, { timeout: 60000 }); console.log('before', n, 'after reload', await g('[game.w.agents.length, game.w.plants.length, game.w.day.toFixed(3), game.w.name]'));
+  await p.waitForTimeout(300); await p.keyboard.press(' '); console.log('space pauses:', await g('game.speed'));
+};

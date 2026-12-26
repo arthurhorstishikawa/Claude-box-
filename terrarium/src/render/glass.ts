@@ -20,13 +20,13 @@ void main(){ occlude(); vec3 v=normalize(cameraPosition-vW), n=normalize(vN); if
   // condensation: fine fog first, then beads that merge and grow as water collects
   // a lens held close looks between the drops: haze and algae thin out right in front of it
   float close=smoothstep(3.,16.,length(cameraPosition-vW)); close=mix(1.,close,1.-uBack); st.rg*=mix(.12,1.,close); float w=st.r*inside; vec2 p=vCm*.24; vec4 d1=vec4(texture2D(tDrops,p).r,texture2D(tDropN,p).rgb), d2=vec4(texture2D(tDrops,p*2.7+.4).r,texture2D(tDropN,p*2.7+.4).rgb);
-  float g1=smoothstep(.0,.06,w*1.15-d1.x)*smoothstep(.02,.1,d1.w)*step(d1.x,.985), g2=smoothstep(0.,.08,w*1.7-d2.x)*smoothstep(.02,.1,d2.w)*step(d2.x,.985); float drop=max(g1,g2*.9);
+  float g1=smoothstep(.0,.06,w*1.15-d1.x)*smoothstep(.02,.1,d1.w)*step(d1.x,.985), g2=smoothstep(0.,.08,w*1.7-d2.x)*smoothstep(.02,.1,d2.w)*step(d2.x,.985); float far1=smoothstep(.35,1.1,length(fwidth(p))*256./8.), far2=smoothstep(.35,1.1,length(fwidth(p))*2.7*256./8.); g1*=1.-far1; g2*=1.-far2; float drop=max(g1,g2*.9); // beads finer than a pixel melt into haze
   // R holds size thresholds: small beads have low values, so they show first
-  vec2 dn=(d1.yz*2.-1.)*g1+(d2.yz*2.-1.)*g2*(1.-g1); float fog=smoothstep(.06,.7,w)*(1.-drop)*(.5+.5*vnoise(vec3(vCm*1.3,1.)));
+  vec2 dn=(d1.yz*2.-1.)*g1+(d2.yz*2.-1.)*g2*(1.-g1); float fog=smoothstep(.1,1.,w)*(1.-drop)*(.25+.75*vnoise(vec3(vCm*.9,1.)));
   vec3 vn=normalize((viewMatrix*vec4(n,0.)).xyz); float rim=pow(1.-nv,2.6); vec2 off=-vn.xy*rim*.11; off+=dn*.055*drop;
   float al=clamp(st.g*2.6,0.,1.)*inside*(.35+.65*smoothstep(.3,.7,fbm(vec3(vCm*1.9,2.))+st.g*.6));
-  float edge=step(2.5,uTint); float a=clamp(rim*1.35+drop*.94+fog*.42,0.,1.); a=mix(a,.8,edge); vec3 tint=mix(vec3(1.),vec3(.80,.90,.865),clamp(rim*1.6*uTint,0.,1.)); vec3 r=behind(off,fog*3.2+drop*.7)*tint; r=mix(r,r*vec3(.5,.74,.66)+envSoft(vec3(n.x,.35,n.z),5.)*vec3(.10,.20,.17),edge); r=mix(r,r*.86+envSoft(vec3(0.,.4,0.)+n*.3,6.)*.055,fog);
-  vec3 ref=skyMap(reflect(-v,wob),1.6)*F*mix(1.,.45,uBack); vec3 bn=normalize(n+(dn.x*normalize(cross(vec3(0.,1.,0.),n)+1e-4)+vec3(0.,dn.y,0.))*1.1); float s=spec(bn,v,.14)*drop*2.4+spec(wob,v,.035)*F*2.*(1.-drop); ref+=uSunCol*min(s,5.)*.5; ref+=skyMap(reflect(-v,bn),3.)*drop*.05;
+  float edge=step(2.5,uTint); float a=clamp(rim*1.35+drop*.94+fog*.3,0.,1.); a=mix(a,.8,edge); vec3 tint=mix(vec3(1.),vec3(.80,.90,.865),clamp(rim*1.6*uTint,0.,1.)); vec3 r=behind(off,fog*1.7+drop*.5)*tint; r=mix(r,r*vec3(.5,.74,.66)+envSoft(vec3(n.x,.35,n.z),5.)*vec3(.10,.20,.17),edge); r=mix(r,r*.86+envSoft(vec3(0.,.4,0.)+n*.3,6.)*.055,fog);
+  vec3 ref=skyMap(reflect(-v,wob),1.6)*F*mix(1.,.45,uBack); vec3 bn=normalize(n+(dn.x*normalize(cross(vec3(0.,1.,0.),n)+1e-4)+vec3(0.,dn.y,0.))*1.1); float s=spec(bn,v,.14)*drop*1.1+spec(wob,v,.035)*F*2.*(1.-drop); ref+=uSunCol*min(s,5.)*.5; ref+=skyMap(reflect(-v,bn),3.)*drop*.05;
   vec3 green=vec3(.045,.10,.018)*(uSunCol*.5+envSoft(vec3(0.,1.,0.),7.)*.5+.02); vec3 col=r*a*(1.-al)+green*al; a=a*(1.-al)+al*.9; gl_FragColor=vec4(col+ref,a); }`;
 const WATER = /* glsl */ `${COMMON} varying float vD; uniform float uCalm;
 void main(){ occlude(); if(vD<.004) discard; vec3 v=normalize(cameraPosition-vW); float e=.12; vec2 q=vW.xz*2.4; float t=uTime*.35; float h0=vnoise(vec3(q,t)),hx=vnoise(vec3(q+vec2(e,0.),t)),hz=vnoise(vec3(q+vec2(0.,e),t)); float edge=smoothstep(.22,0.,vD); vec3 n=normalize(normalize(vN)+vec3((h0-hx),0.,(h0-hz))*.09*uCalm); if(dot(n,v)<0.) n=-n; float F=.02+.98*pow(1.-clamp(dot(n,v),0.,1.),5.);
@@ -77,7 +77,7 @@ export class GlassView {
   /** Height of the table top below the container's floor. */
   get foot() { return this.w.con.lid === 'dome' ? 1.42 : this.w.con.glass; }
   update(dt: number) {
-    const e = this.w.env; if (Math.abs(e.clock - this.at) > 0.003) { this.at = e.clock; for (let i = 0; i < WU * WV; i++) { this.data[i * 4] = Math.min(255, (e.wallW[i] / 0.014) * 255); this.data[i * 4 + 1] = Math.min(255, e.algae[i] * 380); this.data[i * 4 + 3] = 255; } this.tex.needsUpdate = true; }
+    const e = this.w.env; if (Math.abs(e.clock - this.at) > 0.003) { this.at = e.clock; for (let i = 0; i < WU * WV; i++) { this.data[i * 4] = Math.min(255, (e.wallW[i] / 0.022) * 255); this.data[i * 4 + 1] = Math.min(255, e.algae[i] * 260); this.data[i * 4 + 3] = 255; } this.tex.needsUpdate = true; }
     if (this.w.con.lid !== 'none') { const target = e.set.lid * (this.w.con.lid === 'cork' ? 3.4 : 2.2); this.lidY += (target - this.lidY) * Math.min(1, dt * 3); for (const g of [this.lid, this.lidSolid]) { g.position.y = this.lidY; g.rotation.z = this.lidY * 0.035; } }
   }
   dispose() { this.tex.dispose(); for (const g of [this.clear, this.solid]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); }

@@ -98,10 +98,12 @@ export function leafPose(p: Plant, l: Leaf, t: Terrain, c: ContainerDef, clock: 
     o.len = d.leafLen * p.size * (0.7 + 0.5 * h(6)) * (0.25 + 0.75 * g); o.wid = o.len; o.curl = wilt + sen;
   }
   // never through the glass: pull the blade back and turn it upward
-  const tx = o.bx + o.dx * o.len, tz = o.bz + o.dz * o.len, ty = clamp(o.by + o.dy * o.len, 0, c.height - 0.5), q = { x: tx, z: tz };
-  if (confine(c, q, ty, 0.25)) {
-    let vx = q.x - o.bx, vy = ty - o.by, vz = q.z - o.bz; const lost = Math.hypot(tx - q.x, tz - q.z); vy += lost * 0.8; const m = 1 / (Math.hypot(vx, vy, vz) || 1); vx *= m; vy *= m; vz *= m;
-    const k = o.nx * vx + o.ny * vy + o.nz * vz; o.nx -= k * vx; o.ny -= k * vy; o.nz -= k * vz; const u = 1 / (Math.hypot(o.nx, o.ny, o.nz) || 1); o.nx *= u; o.ny *= u; o.nz *= u; o.dx = vx; o.dy = vy; o.dz = vz;
+  const m = 0.2 + o.wid * 0.3, q = { x: o.bx, z: o.bz }; if (confine(c, q, clamp(o.by, 0, c.height), m)) { o.bx = q.x; o.bz = q.z; o.mx = (o.ax + o.bx) / 2; o.mz = (o.az + o.bz) / 2; }
+  for (let it = 0, bent = false; it < 6; it++) {
+    const tx = o.bx + o.dx * o.len, tz = o.bz + o.dz * o.len, ty = clamp(o.by + o.dy * o.len, 0, c.height - 0.5); q.x = tx; q.z = tz; if (!confine(c, q, ty, m)) break;
+    if (!bent) { bent = true; o.curl *= 0.5; }
+    let vx = q.x - o.bx, vy = ty - o.by, vz = q.z - o.bz; vy += Math.hypot(tx - q.x, tz - q.z) * 0.8; const u = 1 / (Math.hypot(vx, vy, vz) || 1); vx *= u; vy *= u; vz *= u;
+    const k = o.nx * vx + o.ny * vy + o.nz * vz; o.nx -= k * vx; o.ny -= k * vy; o.nz -= k * vz; const w = 1 / (Math.hypot(o.nx, o.ny, o.nz) || 1); o.nx *= w; o.ny *= w; o.nz *= w; o.dx = vx; o.dy = vy; o.dz = vz;
   }
   if (o.by + o.len * Math.max(0, o.dy) > c.height - 0.6) { const k = clamp((c.height - 0.6 - o.by) / (o.len + 1e-6), 0.2, 1); o.len *= k; }
   return o;

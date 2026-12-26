@@ -20,7 +20,7 @@ class Pass {
 const U = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v }])) as Record<string, THREE.IUniform>;
 const DEPTH = /* glsl */ `uniform sampler2D tDepth; uniform vec4 uProj; uniform vec2 uNF;
 float lin(vec2 uv){ float z=texture2D(tDepth,uv).x*2.-1.; return 2.*uNF.x*uNF.y/(uNF.y+uNF.x-z*(uNF.y-uNF.x)); }
-vec3 vpos(vec2 uv){ float d=lin(uv); return vec3((uv*2.-1.)*uProj.xy*d,-d); }
+vec3 vpos(vec2 uv){ float d=lin(uv); return vec3((uv*2.-1.+uProj.zw)*uProj.xy*d,-d); }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }`;
 
 const AO = /* glsl */ `${DEPTH}
@@ -47,7 +47,7 @@ void main(){ vec3 c=texture2D(tColor,vUv).rgb; if(uAo>0.){ vec4 a=texture2D(tAo,
 const MERGE = /* glsl */ `${DEPTH} uniform sampler2D tScene; uniform sampler2D tGlass; uniform sampler2D tFocus; uniform vec3 uFocus;
 void main(){ float F0=clamp(texture2D(tFocus,vec2(.5)).r,uFocus.x*.45,uFocus.x*1.35); vec4 g=texture2D(tGlass,vUv); vec3 c=texture2D(tScene,vUv).rgb*(1.-g.a)+g.rgb; float d=lin(vUv); float coc=clamp((1./F0-1./min(d,F0*5.))*uFocus.y,-uFocus.z*.6,uFocus.z); gl_FragColor=vec4(max(c,vec3(0.)),coc); }`;
 // Autofocus: nearest-weighted depth around the centre of the frame, eased over time by blending into one pixel
-const AF = /* glsl */ `${DEPTH} uniform float uRate; uniform float uWant; void main(){ float s=0.,w=0.; for(int i=0;i<24;i++){ float r=sqrt((float(i)+.5)/24.)*.09,a=float(i)*2.3999632; float d=lin(vec2(.5)+vec2(cos(a),sin(a))*r); float k=1./(d*d); s+=d*k; w+=k; } float f=uWant>0.?uWant:s/w; gl_FragColor=vec4(f,0.,0.,uRate); }`;
+const AF = /* glsl */ `${DEPTH} uniform float uRate; uniform float uWant; void main(){ float s=0.,w=0.; for(int i=0;i<24;i++){ float r=sqrt((float(i)+.5)/24.)*.09,a=float(i)*2.3999632; float d=lin(vec2(.5)-.5*uProj.zw+vec2(cos(a),sin(a))*r); float k=1./(d*d); s+=d*k; w+=k; } float f=uWant>0.?uWant:s/w; gl_FragColor=vec4(f,0.,0.,uRate); }`;
 const DOF = /* glsl */ `uniform sampler2D tScene; uniform vec2 uPx; float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 uniform float uMax;
 void main(){ vec4 c=texture2D(tScene,vUv); float own=c.a; vec3 s=min(c.rgb,vec3(12.)); float w=1., rot=ign(gl_FragCoord.xy)*6.2831853, nearA=0.;
@@ -98,7 +98,7 @@ export class Pipeline {
     const a = q.aoScale; this.aoA = this.rt(w * a, h * a); this.aoB = this.rt(w * a, h * a); this.dofT = this.rt(w / 2, h / 2); this.mips = []; for (let i = 1; i <= 6; i++) this.mips.push(this.rt(w / 2 ** i, h / 2 ** i));
   }
   dispose() { for (const t of [this.color, this.scene, this.glass, this.merged, this.aoA, this.aoB, this.dofT, ...this.mips]) if (t) { t.depthTexture?.dispose(); t.dispose(); } }
-  private camera(p: Pass, c: THREE.PerspectiveCamera) { const u = p.mat.uniforms, t = Math.tan((c.fov * Math.PI) / 360); u.tDepth.value = this.color.depthTexture; (u.uProj.value as THREE.Vector4).set(t * c.aspect, t, 0, 0); (u.uNF.value as THREE.Vector2).set(c.near, c.far); }
+  private camera(p: Pass, c: THREE.PerspectiveCamera) { const u = p.mat.uniforms, t = Math.tan((c.fov * Math.PI) / 360); u.tDepth.value = this.color.depthTexture; (u.uProj.value as THREE.Vector4).set(t * c.aspect, t, c.projectionMatrix.elements[8], c.projectionMatrix.elements[9]); (u.uNF.value as THREE.Vector2).set(c.near, c.far); }
   render(solid: THREE.Scene, clear: THREE.Scene, cam: THREE.PerspectiveCamera, time: number, to: THREE.WebGLRenderTarget | null = null) {
     const { r, q } = this; r.autoClear = true; r.setRenderTarget(this.color); r.render(solid, cam);
     if (q.ao) {
