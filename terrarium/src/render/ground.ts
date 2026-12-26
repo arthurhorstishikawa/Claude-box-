@@ -35,6 +35,8 @@ const SOIL_PARS = /* glsl */ `${FIELD_GLSL}
 uniform sampler2D tSoil,tSoilN,tSand,tSandN,tGrav,tGravN; float gWet; float gRough; vec3 gN;
 // two rotated layers hide the tiling
 void lay(sampler2D c,sampler2D n,vec2 p,float k,out vec3 col,out vec3 nh){ float m=smoothstep(.35,.65,vnoise(vec3(p*.33,3.))); vec2 q=mat2(.76,-.65,.65,.76)*p+4.7; vec3 a=texture2D(c,p*k).rgb,b=texture2D(c,q*k).rgb; vec3 na=texture2D(n,p*k).rgb,nb=texture2D(n,q*k).rgb; nb.xy=(nb.xy-.5)*mat2(.76,-.65,.65,.76)+.5; float t=clamp(m+(nb.z-na.z)*.6,0.,1.); t=smoothstep(.3,.7,t); col=mix(a,b,t); nh=mix(na,nb,t); }
+// up close, crumbs within the crumbs
+void crumb(sampler2D n,vec2 p,inout vec3 c,inout vec3 nh){ vec3 a=texture2D(n,p*.62+.3).rgb,b=texture2D(n,mat2(.6,-.8,.8,.6)*p*1.55).rgb; float h=a.z*.6+b.z*.4; c*=.42+1.15*h; nh.xy+=(a.xy-.5)*.75+(b.xy-.5)*.5; }
 `;
 
 export class GroundView {
@@ -43,7 +45,7 @@ export class GroundView {
   constructor(private w: World, private as: Assets, q: Quality, waterMat: THREE.Material) {
     const T = as.tex, u = { ...shared, tSoil: { value: T.soil.c }, tSoilN: { value: T.soil.n }, tSand: { value: T.sand.c }, tSandN: { value: T.sand.n }, tGrav: { value: T.gravel.c }, tGravN: { value: T.gravel.n } };
     const top = hook(new THREE.MeshStandardMaterial({ roughness: 0.95 }), { key: 'soil-top', uniforms: u, fragPars: SOIL_PARS, color: /* glsl */ `
-      vec2 P=vWorld.xz; vec4 A=smoothField(uFieldA,fieldUv(P)),B=smoothField(uFieldB,fieldUv(P)); vec3 c0,n0,c1,n1,c2,n2; lay(tSoil,tSoilN,P,.135,c0,n0); lay(tSand,tSandN,P,.11,c1,n1); lay(tGrav,tGravN,P,.13,c2,n2);
+      vec2 P=vWorld.xz; vec4 A=smoothField(uFieldA,fieldUv(P)),B=smoothField(uFieldB,fieldUv(P)); vec3 c0,n0,c1,n1,c2,n2; lay(tSoil,tSoilN,P,.135,c0,n0); crumb(tSoilN,P,c0,n0); lay(tSand,tSandN,P,.11,c1,n1); lay(tGrav,tGravN,P,.13,c2,n2);
       float s=smoothstep(.25,.75,A.g+(n1.z-n0.z)*.45+(vnoise(vec3(P*2.3,1.))-.5)*.4), g=smoothstep(.3,.7,A.b+(n2.z-.5)*.5);
       vec3 col=mix(mix(c0,c1,s),c2,g), nh=mix(mix(n0,n1,s),n2,g);
       col*=.8+.5*vnoise(vec3(P*.9,7.)); col=mix(col,col*vec3(1.12,.94,.78)+vec3(.012,.007,.002),clamp(B.g,0.,1.)*(1.-s)*.8);
@@ -53,7 +55,7 @@ export class GroundView {
       gWet=smoothstep(.25,.95,A.r-(nh.z-.5)*.35); gWet=max(gWet,smoothstep(.02,.1,B.a)); col*=mix(1.,.42,gWet); gRough=mix(.96,mix(.42,.3,s),gWet*gWet); gRough=mix(gRough,.9,mossy); gN=nh; diffuseColor.rgb=col;`,
       rough: 'roughnessFactor=gRough;', normal: /* glsl */ `{ vec2 k=(gN.xy*2.-1.)*1.05; vec3 wn=normalize(vWNormal+vec3(k.x,0.,-k.y)); normal=normalize((viewMatrix*vec4(wn,0.)).xyz); }` });
     const side = hook(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { key: 'soil-side', uniforms: u, vertPars: 'attribute vec4 aLay; attribute vec2 aUv; varying vec4 vLay; varying vec2 vSu;', vert: 'vLay=aLay; vSu=aUv;', fragPars: SOIL_PARS + 'varying vec4 vLay; varying vec2 vSu;', color: /* glsl */ `
-      vec2 P=vSu; float y=P.y+(vnoise(vec3(P*2.2,1.))-.5)*.34+(vnoise(vec3(P*7.,2.))-.5)*.12; vec4 B=texture2D(uFieldB,fieldUv(vWorld.xz)), A=texture2D(uFieldA,fieldUv(vWorld.xz)); vec3 c0,n0,c1,n1,c2,n2; lay(tSoil,tSoilN,P,.15,c0,n0); lay(tSand,tSandN,P,.11,c1,n1); lay(tGrav,tGravN,P,.17,c2,n2);
+      vec2 P=vSu; float y=P.y+(vnoise(vec3(P*2.2,1.))-.5)*.34+(vnoise(vec3(P*7.,2.))-.5)*.12; vec4 B=texture2D(uFieldB,fieldUv(vWorld.xz)), A=texture2D(uFieldA,fieldUv(vWorld.xz)); vec3 c0,n0,c1,n1,c2,n2; lay(tSoil,tSoilN,P,.15,c0,n0); crumb(tSoilN,P,c0,n0); lay(tSand,tSandN,P,.11,c1,n1); lay(tGrav,tGravN,P,.17,c2,n2);
       float g=smoothstep(.12,-.12,y-vLay.x-(n2.z-.5)*.3), s=smoothstep(-.1,.1,y-vLay.y), ch=smoothstep(.2,.05,abs(y-vLay.x-.22)); vec3 col=mix(mix(c0,c1,s),c2,g), nh=mix(mix(n0,n1,s),n2,g); col*=mix(1.,.3,ch*(1.-g));
       float depth=vLay.z-y; col*=mix(vec3(1.25,1.1,.95),vec3(.85,.87,.9),smoothstep(0.,2.4,depth));
       float tun=smoothstep(.055,.0,abs(vnoise(vec3(P*vec2(.75,1.1),4.))-.5)-.012)*smoothstep(.15,.6,B.b)*(1.-g); col*=1.-tun*.75; // worm galleries
@@ -106,7 +108,7 @@ export class GroundView {
     for (let i = 0; i < src.count; i++) { const x = src.getX(i), z = src.getZ(i), l = t.sample(lv, x, z); this.wp.setXYZ(i, x, l, z); D.setX(i, l - src.getY(i)); } this.wp.needsUpdate = D.needsUpdate = true; this.water.geometry.computeVertexNormals(); this.water.geometry.computeBoundingSphere();
   }
   private makeDebris(q: Quality) {
-    const T = this.as.tex, geo = (kind: 'rock' | 'chip' | 'twig', seed: number) => { const m = kind === 'twig' ? decorMesh({ id: 0, kind: 'branch', x: 0, y: 0, z: 0, rot: 0, tilt: -0.1, size: 1, seed }, 0.3) : decorMesh({ id: 0, kind: 'rock', x: 0, y: 0, z: 0, rot: 0, tilt: 0, size: 1, seed }, kind === 'rock' ? 0.24 : 0.16), g = new THREE.BufferGeometry(); if (kind === 'chip') for (let i = 1; i < m.pos.length; i += 3) m.pos[i] *= 0.35; if (kind === 'twig') for (let i = 0; i < m.pos.length; i += 3) { m.pos[i + 1] *= 0.55; m.pos[i + 2] *= 0.55; } g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); g.setIndex(m.idx); g.computeVertexNormals(); return g; };
+    const T = this.as.tex, geo = (kind: 'rock' | 'chip' | 'twig', seed: number) => { const m = kind === 'twig' ? decorMesh({ id: 0, kind: 'branch', x: 0, y: 0, z: 0, rot: 0, tilt: -0.1, size: 1, seed }, 0.8) : decorMesh({ id: 0, kind: 'rock', x: 0, y: 0, z: 0, rot: 0, tilt: 0, size: 1, seed }, kind === 'rock' ? 0.24 : 0.16), g = new THREE.BufferGeometry(); if (kind === 'chip') for (let i = 1; i < m.pos.length; i += 3) m.pos[i] *= 0.35; if (kind === 'twig') for (let i = 0; i < m.pos.length; i += 3) { m.pos[i + 1] *= 0.55; m.pos[i + 2] *= 0.55; } g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); g.setIndex(m.idx); g.computeVertexNormals(); return g; };
     const mat = (p: { c: THREE.Texture; n: THREE.Texture }, scale: number, key: string) => hook(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { key: 'debris' + key, uniforms: { ...shared, tA: { value: p.c }, tN: { value: p.n } }, vertPars: 'varying vec3 vLoc; varying vec3 vLn;', vert: 'vLoc=transformed+vec3(float(gl_InstanceID)*.37); vLn=objectNormal;', fragPars: `${FIELD_GLSL}${TRIPLANAR} uniform sampler2D tA,tN; varying vec3 vLoc; varying vec3 vLn; float gWet;`, color: `vec3 tw=triW(normalize(vLn)); vec3 dc=tri(tA,vLoc*${scale.toFixed(3)},tw).rgb; diffuseColor.rgb*=dc; gWet=smoothstep(.3,.95,texture2D(uFieldA,fieldUv(vWorld.xz)).r); diffuseColor.rgb*=mix(1.,.5,gWet);`, rough: 'roughnessFactor=mix(.92,.4,gWet);', normal: `{ vec3 wn=triN(tN,vLoc*${scale.toFixed(3)},normalize(vWNormal),tw,.8); normal=normalize((viewMatrix*vec4(wn,0.)).xyz); }` });
     const area = this.w.ter.cells.length * 0.2; const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const im = new THREE.InstancedMesh(g, m, Math.round(n * q.debris * area)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; this.debris.push(im); this.group.add(im); };
     add(geo('rock', 3), mat(T.soil, 0.45, 's'), 3.2); add(geo('rock', 8), mat(T.soil, 0.45, 's'), 2.4); add(geo('rock', 5), mat(T.gravel, 0.3, 'g'), 0.55); add(geo('chip', 6), mat(T.bark, 0.3, 'b'), 0.9); add(geo('twig', 9), mat(T.bark, 0.5, 'w'), 0.5);
@@ -116,7 +118,7 @@ export class GroundView {
     this.debris.forEach((m, k) => {
       for (let i = 0; i < m.count; i++) {
         const h = (q: number) => hash(i * 13 + k * 7001, q), c = t.cells[Math.floor(h(0) * t.cells.length)], x = t.cx(c) + (h(1) - 0.5) * 0.45, z = t.cz(c) + (h(2) - 0.5) * 0.45, sandy = t.sand[c] > 0.12;
-        const cl = smooth(-0.35, 0.45, noise3(x * 0.6, k, z * 0.6, 3)); let s = [0.05 + 0.13 * h(3) ** 3, 0.04 + 0.1 * h(3) ** 3, 0.06 + 0.16 * h(3) ** 3, 0.12 + 0.24 * h(3) ** 2, 0.7 + 1.6 * h(3) ** 2][k] * (0.5 + 0.7 * cl); if ((sandy && k < 2) || t.clay[c]) s *= 0.25;
+        const cl = smooth(-0.35, 0.45, noise3(x * 0.6, k, z * 0.6, 3)); let s = [0.05 + 0.13 * h(3) ** 3, 0.04 + 0.1 * h(3) ** 3, 0.06 + 0.16 * h(3) ** 3, 0.07 + 0.13 * h(3) ** 2, 0.4 + 1.0 * h(3) ** 2][k] * (0.5 + 0.7 * cl); if ((sandy && k < 2) || t.clay[c]) s *= 0.25;
         if (k === 4) E.set((h(4) - 0.5) * 0.3, h(5) * 6.28, (h(6) - 0.5) * 0.3); else if (k === 3) E.set((h(4) - 0.5) * 0.9, h(5) * 6.28, (h(6) - 0.5) * 0.9); else E.set(h(4) * 6.28, h(5) * 6.28, h(6) * 6.28);
         const wall = this.w.con.shape === 'round' ? Math.hypot(x, z) > radiusAt(this.w.con, t.h[c]) - s * 0.7 : Math.abs(x) > this.w.con.w / 2 - s * 0.7 || Math.abs(z) > this.w.con.d / 2 - s * 0.7; if (wall) s = 0.0001;
         V.set(x, this.height(x, z) + s * (k === 4 ? 0.05 : k === 3 ? 0.12 : 0.22), z); M.compose(V, Q.setFromEuler(E), S.setScalar(s)); m.setMatrixAt(i, M); col.setScalar(0.75 + 0.6 * h(7)); m.setColorAt(i, col);

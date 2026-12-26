@@ -55,7 +55,7 @@ export class Stage {
   }
   /** \`alpha\` is how far we are between the last two simulation steps. */
   render(dt: number, alpha: number, speed: number) {
-    this.time += dt; shared.uTime.value = this.time; this.rig.update(dt); this.light(); this.fields.update(); this.ground.update(); this.decor.update(); this.glass.update(dt); this.plants.update(this.rig.cam); this.litter.update(); this.creatures.update(dt, alpha, speed, this.rig.cam);
+    this.time += dt; shared.uTime.value = this.time; this.rig.update(dt); this.light(); this.fields.update(); this.ground.update(); this.decor.update(); this.glass.update(dt); this.plants.update(this.rig.cam); this.litter.update(); this.creatures.height = this.css.h; this.creatures.update(dt, alpha, speed, this.rig.cam);
     const p = this.pipe; p.focus = Math.max(1, this.rig.dist); p.aperture = this.dof * clamp(1.15 - this.rig.dist / 130, 0.32, 1.1); refractUniforms.tScene.value = p.scene.texture; refractUniforms.tSceneDepth.value = p.color.depthTexture; this.renderer.info.reset(); p.render(this.solid, this.clear, this.rig.cam, this.time);
     if (this.governed) this.govern(dt);
   }
