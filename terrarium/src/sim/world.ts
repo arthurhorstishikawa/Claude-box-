@@ -43,7 +43,7 @@ export class World implements PlantHost {
 
   // ---------------------------------------------------------------- time
   step(dt: number) {
-    this.time += dt;
+    this.time += dt; if (this.can.length) this.trickle(dt);
     for (let i = this.agents.length - 1; i >= 0; i--) { const a = this.agents[i]; if (a && a.health > 0) stepAgent(this, a, dt); }
     this.sweep();
     this.acc += dt; while (this.acc >= 1) { this.acc -= 1; this.tick(1 / this.dayS); }
@@ -143,8 +143,16 @@ export class World implements PlantHost {
     const p = { x, z }, box = this.con.shape === 'box' ? Math.min(this.con.w, this.con.d) : 2 * this.ter.groundRadius(); size = Math.min(size, box * (kind === 'branch' ? 0.62 : 0.4)); confine(this.con, p, this.con.soil, Math.min(size * (kind === 'branch' || kind === 'bark' ? 0.55 : 1.25), box * 0.42));
     const d: Decor = { id: this.nextId++, kind, x: p.x, y: 0, z: p.z, rot, tilt: kind === 'branch' ? this.rng.range(0.25, 0.55) : this.rng.range(-0.12, 0.12), size, seed: this.rng.int(1e6) }; d.y = this.rest(d); this.decor.push(d); this.ter.rasterise(this.decor); this.settle(); return d;
   }
+  changeDecor(id: number, c: Partial<Pick<Decor, 'x' | 'z' | 'rot' | 'size'>>) {
+    const d = this.decor.find((q) => q.id === id); if (!d) return; Object.assign(d, c); const box = this.con.shape === 'box' ? Math.min(this.con.w, this.con.d) : 2 * this.ter.groundRadius(), long = d.kind === 'branch' || d.kind === 'bark'; d.size = clamp(d.size, DECOR[d.kind].size * 0.4, Math.min(DECOR[d.kind].size * 1.8, box * (d.kind === 'branch' ? 0.62 : 0.4)));
+    confine(this.con, d, this.con.soil, Math.min(d.size * (long ? 0.55 : 1.25), box * 0.42)); d.y = this.rest(d); this.ter.rasterise(this.decor); this.settle(); for (const a of this.agents) if (a.on === On.Ground) { a.under = 0; a.y = this.ter.top(a.x, a.z); }
+  }
   removeDecor(id: number) { this.decor = this.decor.filter((d) => d.id !== id); this.ter.rasterise(this.decor); this.settle(); for (const a of this.agents) if (a.on === On.Ground) { a.under = 0; a.y = this.ter.top(a.x, a.z); } }
-  pour(x: number, z: number, ml: number, r = 1.2) {
+  /** Water runs from the can over a second or two, spreading as it lands. */
+  pour(x: number, z: number, ml: number, r = 1.2) { this.can.push({ x, z, ml, r }); }
+  private can: { x: number; z: number; ml: number; r: number }[] = [];
+  private trickle(dt: number) { for (const c of this.can) { const q = Math.min(c.ml, 7 * dt); c.ml -= q; this.wetten(c.x, c.z, q, c.r); } this.can = this.can.filter((c) => c.ml > 1e-9); this.env.level(5); }
+  private wetten(x: number, z: number, ml: number, r: number) {
     const cs = this.ter.cells.filter((i) => Math.hypot(this.ter.cx(i) - x, this.ter.cz(i) - z) < r); if (!cs.length) cs.push(this.ter.cell(x, z)); for (const i of cs) this.env.surf[i] += ml / cs.length / this.env.A; this.give(0, 0, ml);
   }
   /** Fine spray: settles on everything, including the glass. */

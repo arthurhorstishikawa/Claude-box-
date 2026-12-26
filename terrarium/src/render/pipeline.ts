@@ -65,14 +65,14 @@ vec3 agx(vec3 v){
   const mat3 O=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
   v=I*v; v=clamp((log2(max(v,vec3(1e-10)))+12.47393)/16.5,0.,1.);
   vec3 a=v*v,b=a*a; v=15.5*b*a-40.14*b*v+31.96*b-6.868*a*v+.4298*a+.1191*v-.00232;
-  float l=dot(v,vec3(.2126,.7152,.0722)); v=max(l+(pow(max(v,vec3(0.)),vec3(1.24))*1.05-l)*1.32,vec3(0.));
+  float l=dot(v,vec3(.2126,.7152,.0722)); v=max(l+(pow(max(v,vec3(0.)),vec3(1.24))*1.05-l)*1.2,vec3(0.));
   return clamp(O*v,0.,1.); }
 void main(){
   vec2 q=vUv-.5; float r2=dot(q*vec2(uAspect>1.?1.:uAspect*1.15,1.),q*vec2(uAspect>1.?1.:uAspect*1.15,1.)); vec2 ca=q*r2*.0035;
   vec3 c=vec3(texture2D(tScene,vUv+ca).r,texture2D(tScene,vUv).g,texture2D(tScene,vUv-ca).b);
   if(uDof>.5){ vec4 d=texture2D(tDof,vUv); c=mix(c,d.rgb,d.a); }
   c+=texture2D(tBloom,vUv).rgb*uBloom; c*=uExp*(1.-r2*.85);
-  c*=mix(vec3(1.),vec3(1.05,1.,.93),uWarm); float l=dot(c,vec3(.2126,.7152,.0722)); c=mix(c,l*vec3(.62,.82,1.28),uNight*.62*(1.-smoothstep(.05,1.2,l)));
+  c*=mix(vec3(1.),vec3(1.05,1.,.93),uWarm); float l=dot(c,vec3(.2126,.7152,.0722)); c=mix(c,l*vec3(.72,.86,1.16),uNight*.5*(1.-smoothstep(.05,1.2,l)));
   c=agx(c); // stored values are already display-referred
   c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.018*(1.-.6*l);
   gl_FragColor=vec4(c,1.); }`;

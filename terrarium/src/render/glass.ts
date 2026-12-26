@@ -25,7 +25,7 @@ void main(){ occlude(); vec3 v=normalize(cameraPosition-vW), n=normalize(vN); if
   vec2 dn=(d1.yz*2.-1.)*g1+(d2.yz*2.-1.)*g2*(1.-g1); float fog=smoothstep(.06,.7,w)*(1.-drop)*(.5+.5*vnoise(vec3(vCm*1.3,1.)));
   vec3 vn=normalize((viewMatrix*vec4(n,0.)).xyz); float rim=pow(1.-nv,2.6); vec2 off=-vn.xy*rim*.11; off+=dn*.055*drop;
   float al=clamp(st.g*2.6,0.,1.)*inside*(.35+.65*smoothstep(.3,.7,fbm(vec3(vCm*1.9,2.))+st.g*.6));
-  float a=clamp(rim*1.35+drop*.94+fog*.42,0.,1.); vec3 tint=mix(vec3(1.),vec3(.80,.90,.865),clamp(rim*1.6*uTint,0.,1.)); vec3 r=behind(off,fog*3.2+drop*.7)*tint; r=mix(r,r*.86+envSoft(vec3(0.,.4,0.)+n*.3,6.)*.055,fog);
+  float edge=step(2.5,uTint); float a=clamp(rim*1.35+drop*.94+fog*.42,0.,1.); a=mix(a,.8,edge); vec3 tint=mix(vec3(1.),vec3(.80,.90,.865),clamp(rim*1.6*uTint,0.,1.)); vec3 r=behind(off,fog*3.2+drop*.7)*tint; r=mix(r,r*vec3(.5,.74,.66)+envSoft(vec3(n.x,.35,n.z),5.)*vec3(.10,.20,.17),edge); r=mix(r,r*.86+envSoft(vec3(0.,.4,0.)+n*.3,6.)*.055,fog);
   vec3 ref=skyMap(reflect(-v,wob),1.6)*F*mix(1.,.45,uBack); vec3 bn=normalize(n+(dn.x*normalize(cross(vec3(0.,1.,0.),n)+1e-4)+vec3(0.,dn.y,0.))*1.1); float s=spec(bn,v,.14)*drop*2.4+spec(wob,v,.035)*F*2.*(1.-drop); ref+=uSunCol*min(s,5.)*.5; ref+=skyMap(reflect(-v,bn),3.)*drop*.05;
   vec3 green=vec3(.045,.10,.018)*(uSunCol*.5+envSoft(vec3(0.,1.,0.),7.)*.5+.02); vec3 col=r*a*(1.-al)+green*al; a=a*(1.-al)+al*.9; gl_FragColor=vec4(col+ref,a); }`;
 const WATER = /* glsl */ `${COMMON} varying float vD; uniform float uCalm;

@@ -31,4 +31,4 @@ export const PRESETS: Preset[] = [
   { id: 'cloche', name: 'Moss cloche', container: 'cloche', blurb: 'Rolling moss under a bell of glass.', build(seed) {
     const w = new World('cloche', seed); w.setup({ wet: 0.72, relief: 1.3 }); w.addDecor('rock', -2.2, -1, 2.5); w.addDecor('rock', 3.2, 0.8, 1.5); w.addDecor('branch', 1, -3, 9, 0.3); w.addMoss(0, 0, 8.4, 1.9); spread(w, [['fern', 3, 0.8], ['oxalis', 2, 0.6], ['creeper', 1, 0.6]]); w.addLitter(2, 3.6, 3); w.inoculate(0, 0, 6); zoo(w, 'springtail', 30); zoo(w, 'woodlouse', 5); zoo(w, 'worm', 2); zoo(w, 'spider', 1); return w; } },
 ];
-export function emptyWorld(id: ContainerId, seed: number): World { const w = new World(id, seed); w.setup({ wet: 0.55 }); w.seedAlgae(0.004); return w; }
+export function emptyWorld(id: ContainerId, seed: number): World { const w = new World(id.replace('!', '') as ContainerId, seed); w.setup({ wet: 0.6 }); w.seedAlgae(0.004); w.env.set.lid = 0.25; /* fresh soil breathes hard: leave it ajar until plants are in */ return w; }

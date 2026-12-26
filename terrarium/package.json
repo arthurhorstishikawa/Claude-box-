@@ -15,9 +15,12 @@
   },
   "dependencies": {
     "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^9.2.1",
     "@capacitor/filesystem": "^9.0.0",
     "@capacitor/ios": "^9.2.1",
+    "@fontsource-variable/hanken-grotesk": "^6.0.0",
+    "@fontsource/spectral": "^6.0.0",
     "three": "0.180.0"
   },
   "devDependencies": {

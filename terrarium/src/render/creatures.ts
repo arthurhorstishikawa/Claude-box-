@@ -54,18 +54,18 @@ const wf: WallFrame = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, tx: 0, tz: 0 }, v
 const TRAILS: Partial<Record<AnimalId, number>> = { worm: 0.22, centipede: 0.14, snail: 0.3 }; // share of the body that leads the simulated point
 
 class Herd {
-  near: THREE.Mesh; far: THREE.Mesh; data = new Float32Array(MAX * COLS * 4); tex: THREE.DataTexture; rn: THREE.InstancedBufferAttribute; rf: THREE.InstancedBufferAttribute; n = 0; nn = 0; nf = 0; private mats: ReturnType<typeof materials>;
+  near: THREE.Mesh; far: THREE.Mesh; tiny: THREE.Mesh; rt: THREE.InstancedBufferAttribute; nt = 0; data = new Float32Array(MAX * COLS * 4); tex: THREE.DataTexture; rn: THREE.InstancedBufferAttribute; rf: THREE.InstancedBufferAttribute; n = 0; nn = 0; nf = 0; private mats: ReturnType<typeof materials>;
   constructor(sp: AnimalId, as: Assets, q: Quality) {
     this.tex = new THREE.DataTexture(this.data, COLS, MAX, THREE.RGBAFormat, THREE.FloatType); this.mats = materials(sp, as, this.tex); const mk = (k: number): [THREE.Mesh, THREE.InstancedBufferAttribute] => { const b = BODY[sp](k), g = new THREE.InstancedBufferGeometry(); for (const n of Object.keys(b.attributes)) g.setAttribute(n, b.attributes[n]); g.setIndex(b.index); const r = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1); g.setAttribute('iRow', r); const m = new THREE.Mesh(g, this.mats.m); m.customDepthMaterial = this.mats.d; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; return [m, r]; };
-    [this.near, this.rn] = mk(q.lod < 0.7 ? 0.82 : 1); [this.far, this.rf] = mk(0.5);
+    [this.near, this.rn] = mk(q.lod < 0.7 ? 0.82 : 1); [this.far, this.rf] = mk(0.5); [this.tiny, this.rt] = mk(0.22);
   }
-  flush() { for (const [m, r, n] of [[this.near, this.rn, this.nn], [this.far, this.rf, this.nf]] as const) { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = n; m.visible = n > 0; r.needsUpdate = true; } if (this.n) this.tex.needsUpdate = true; this.n = this.nn = this.nf = 0; }
-  dispose() { this.near.geometry.dispose(); this.far.geometry.dispose(); this.mats.m.dispose(); this.mats.d.dispose(); this.tex.dispose(); }
+  flush() { for (const [m, r, n] of [[this.near, this.rn, this.nn], [this.far, this.rf, this.nf], [this.tiny, this.rt, this.nt]] as const) { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = n; m.visible = n > 0; r.needsUpdate = true; } if (this.n) this.tex.needsUpdate = true; this.n = this.nn = this.nf = this.nt = 0; }
+  dispose() { this.near.geometry.dispose(); this.far.geometry.dispose(); this.tiny.geometry.dispose(); this.mats.m.dispose(); this.mats.d.dispose(); this.tex.dispose(); }
 }
 
 export class CreatureView {
   group = new THREE.Group(); private herds = {} as Record<AnimalId, Herd>; views = new Map<number, View>(); private frame = 0; height = 900;
-  constructor(private w: World, as: Assets, q: Quality) { for (const sp of ANIMAL_IDS) { const h = (this.herds[sp] = new Herd(sp, as, q)); this.group.add(h.near, h.far); } }
+  constructor(private w: World, as: Assets, q: Quality) { for (const sp of ANIMAL_IDS) { const h = (this.herds[sp] = new Herd(sp, as, q)); this.group.add(h.near, h.far, h.tiny); } }
   /** Where an animal is drawn right now. */
   posOf(id: number) { const v = this.views.get(id); return v ? v.pos : null; }
   /** The animal nearest to a ray, allowing a finger's width. */
@@ -96,7 +96,7 @@ export class CreatureView {
     for (const [id, v] of this.views) if (v.seen !== this.frame) this.views.delete(id); for (const sp of ANIMAL_IDS) this.herds[sp].flush();
   }
   private pose(v: View, sp: AnimalId, L: number, o: { curl: number; tint: number; dead: number; wall: boolean; soil: boolean; under: number; air: boolean; plant: boolean }, cam: THREE.PerspectiveCamera, px: number) {
-    const H = this.herds[sp]; if (H.n >= MAX) return; const size = (L / Math.max(0.1, cam.position.distanceTo(v.pos))) * px; const D = H.data, row = H.n++, base = row * COLS * 4, lead = TRAILS[sp], c = this.w.con; if (size > 46) H.rn.setX(H.nn++, row); else H.rf.setX(H.nf++, row);
+    const H = this.herds[sp]; if (H.n >= MAX) return; const size = (L / Math.max(0.1, cam.position.distanceTo(v.pos))) * px; const D = H.data, row = H.n++, base = row * COLS * 4, lead = TRAILS[sp], c = this.w.con; if (size > 46) H.rn.setX(H.nn++, row); else if (size > 17) H.rf.setX(H.nf++, row); else H.rt.setX(H.nt++, row);
     const put = (i: number, x: number, y: number, z: number, ux: number, uy: number, uz: number) => { const p = base + i * 4, q = base + (K + i) * 4; D[p] = x; D[p + 1] = y; D[p + 2] = z; D[q] = ux; D[q + 1] = uy; D[q + 2] = uz; };
     if (lead !== undefined && !(sp === 'centipede' && o.dead)) { // long bodies follow the path their head took
       const gap = L / 22, T = v.trail, Us = v.ups; if (!T.length) { Us.length = 0; for (let i = 0; i < 26; i++) { const p = v.pos.clone().addScaledVector(v.fwd, -i * gap); if (!o.wall && !o.soil && !o.air) p.y = lerp(v.pos.y, this.footY(p.x, p.z, o.under), 0.85); T.push(p); Us.push(v.up.clone()); } }

@@ -1,0 +1,4 @@
+export default async ({ p, shot, g }) => {
+  await shot('main'); await p.click('[aria-label=Add]'); await shot('add'); await p.click('.thing >> nth=1'); await shot('armed'); const n = await g('game.w.count.woodlouse'); const c = await g(`(()=>{const v=game.st.rig.cam,q=new (game.st.rig.target.constructor)(0,game.w.ter.ground(0,3),3).project(v),r=document.getElementById('view').getBoundingClientRect();return [(q.x+1)/2*r.width+r.left,(1-q.y)/2*r.height+r.top]})()`); await p.mouse.click(c[0], c[1]); await p.waitForTimeout(400); console.log('woodlice', n, '->', await g('game.w.count.woodlouse'));
+  await p.click('.armed .btn'); await p.waitForTimeout(400); await p.click('.panel header button'); await p.click('[aria-label=Climate]'); await shot('climate'); await g('game.w.run(1.2)'); await p.click('.panel header button'); await p.waitForTimeout(400); await p.click('[aria-label=Journal]'); await shot('journal'); await p.click('.panel header button');
+};

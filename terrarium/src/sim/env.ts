@@ -148,7 +148,7 @@ export class Env {
   }
 
   private water(dt: number) {
-    const { t, surf, top, deep, clay, tcap, dcap } = this, { nx, mask, h: H, cells } = t; let open = 0;
+    const { t, surf, top, deep, clay, tcap, dcap } = this, { nx, mask, cells } = t; let open = 0;
     for (const i of cells) {
       const tc = (tcap[i] = this.topCap(i)), dc = (dcap[i] = this.deepCap(i));
       if (clay[i]) { if (top[i] > tc) { surf[i] += top[i] - tc; top[i] = tc; } else if (surf[i] > 0) { const q = Math.min(surf[i], tc - top[i]); surf[i] -= q; top[i] += q; } open += surf[i]; continue; }
@@ -167,7 +167,12 @@ export class Env {
       let q = (top[i] / tcap[i] - top[j] / tcap[j]) * kT; q = clamp(q, -top[j] * 0.25, top[i] * 0.25); top[i] -= q; top[j] += q;
       if (!clay[i]) { q = clamp((deep[i] - deep[j]) * kD, -deep[j] * 0.25, deep[i] * 0.25); deep[i] -= q; deep[j] += q; }
     }
-    if (open > 1e-6) for (let it = 0; it < 6; it++) for (const i of cells) for (let e = 0; e < 2; e++) {
+    if (open > 1e-6) this.level(6);
+  }
+  /** Open water runs downhill. */
+  level(n: number) {
+    const { surf } = this, { nx, mask, h: H, cells } = this.t;
+    for (let it = 0; it < n; it++) for (const i of cells) for (let e = 0; e < 2; e++) {
       const j = e ? i + nx : i + 1; if (!mask[j] || (surf[i] <= 0 && surf[j] <= 0)) continue;
       const q = clamp((H[i] + surf[i] - H[j] - surf[j]) * 0.22, -surf[j] * 0.25, surf[i] * 0.25); surf[i] -= q; surf[j] += q;
     }

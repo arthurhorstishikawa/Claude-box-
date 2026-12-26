@@ -13,9 +13,9 @@ const lin = (hex: number) => new THREE.Color(hex);
 type Outline = (u: number) => number; // half width at u, 0..1
 
 /** A leaf blade lying in xz, base at the origin, tip at x = 1, width 1 at its broadest. */
-function blade(nu: number, nv: number, w: Outline, shape: (u: number, v: number) => number, wave = 0): THREE.BufferGeometry {
+function blade(nu: number, nv: number, w: Outline, shape: (u: number, v: number) => number, wave = 0, bias = 1): THREE.BufferGeometry {
   const p: number[] = [], uv: number[] = [], idx: number[] = [];
-  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = i / nu, v = (j / nv) * 2 - 1, h = w(u); p.push(u, shape(u, v * h * 2) + wave * Math.sin(u * 17 + v * 2) * Math.abs(v) ** 2 * h, v * h); uv.push(u, 0.5 + v * 0.5 * Math.min(1, h * 2 + 0.05)); }
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = 1 - Math.pow(1 - i / nu, bias), v = (j / nv) * 2 - 1, h = w(u); p.push(u, shape(u, v * h * 2) + wave * Math.sin(u * 17 + v * 2) * Math.abs(v) ** 2 * h, v * h); uv.push(u, 0.5 + v * 0.5 * Math.min(1, h * 2 + 0.05)); }
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aLf', new THREE.Float32BufferAttribute(new Float32Array((p.length / 3) * 2), 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
@@ -28,8 +28,8 @@ const GEO: Record<string, (k: number) => THREE.BufferGeometry> = {
   grass: (k) => blade(Math.round(14 * k), 2, (u) => 0.5 * Math.pow(1 - u, 0.55) * Math.min(1, 0.45 + u * 3), (_, v) => 0.05 * Math.abs(v), 0),
   oxalis(k) { // three heart-shaped leaflets that hinge where they meet
     const parts: THREE.BufferGeometry[] = []; for (const a of [0, 2.094, -2.094]) {
-      const g = blade(Math.round(8 * k), 6, (u) => 0.55 * Math.pow(u, 0.72) * Math.sqrt(Math.max(0, 1 - Math.pow(u, 9))) + 0.012, (_, v) => 0.09 * Math.abs(v)); const P = g.getAttribute('position'), F = g.getAttribute('aLf'); const c = Math.cos(a), s = Math.sin(a);
-      for (let i = 0; i < P.count; i++) { let x = P.getX(i) ; const z = P.getZ(i); if (x > 0.7) x += (Math.abs(z) - 0.16) * 0.42 * smooth(0.7, 1, x); P.setXYZ(i, x * c - z * s, P.getY(i), x * s + z * c); F.setXY(i, c, s); } g.computeVertexNormals(); parts.push(g);
+      const g = blade(Math.round(11 * k), 8, (u) => 0.56 * Math.pow(u, 0.75) * Math.sqrt(Math.max(0, 1 - Math.pow(u, 5.5))) + 0.004, (u, v) => 0.13 * Math.abs(v) - 0.12 * u * u - 0.10 * v * v, 0.03, 1.9); const P = g.getAttribute('position'), F = g.getAttribute('aLf'); const c = Math.cos(a), s = Math.sin(a);
+      for (let i = 0; i < P.count; i++) { let x = P.getX(i) ; const z = P.getZ(i); if (x > 0.7) x += (Math.min(Math.abs(z), 0.24) - 0.17) * 0.7 * smooth(0.7, 1, x); P.setXYZ(i, x * c - z * s, P.getY(i), x * s + z * c); F.setXY(i, c, s); } g.computeVertexNormals(); parts.push(g);
     } return mergeGeometries(parts);
   },
   fern(k) { // rachis with opposite toothed pinnae, shortest at base and tip
@@ -44,8 +44,8 @@ const GEO: Record<string, (k: number) => THREE.BufferGeometry> = {
 };
 interface Look { tex: TexName; rough: number; sss: number; tint: [number, number, number]; gloss?: number }
 const LOOK: Record<string, Look> = {
-  fittonia: { tex: 'fittonia', rough: 0.5, sss: 0.55, tint: [0.84, 0.95, 0.55] }, peperomia: { tex: 'peperomia', rough: 0.24, sss: 0.22, tint: [1.15, 1.2, 1.05] }, beech: { tex: 'dead', rough: 0.72, sss: 0.5, tint: [1, 1, 1] }, grass: { tex: 'blade', rough: 0.46, sss: 0.7, tint: [0.9, 0.93, 0.55] },
-  oxalis: { tex: 'soft', rough: 0.55, sss: 0.95, tint: [0.78, 0.8, 0.36] }, fern: { tex: 'fern', rough: 0.52, sss: 0.75, tint: [0.95, 0.94, 0.6] }, creeper: { tex: 'soft', rough: 0.45, sss: 0.75, tint: [0.66, 0.8, 0.34] },
+  fittonia: { tex: 'fittonia', rough: 0.5, sss: 0.55, tint: [0.74, 0.92, 0.42] }, peperomia: { tex: 'peperomia', rough: 0.24, sss: 0.22, tint: [1.15, 1.2, 1.05] }, beech: { tex: 'dead', rough: 0.72, sss: 0.5, tint: [1, 1, 1] }, grass: { tex: 'blade', rough: 0.46, sss: 0.7, tint: [0.9, 0.93, 0.55] },
+  oxalis: { tex: 'soft', rough: 0.55, sss: 0.8, tint: [0.7, 0.68, 0.34] }, fern: { tex: 'fern', rough: 0.52, sss: 0.75, tint: [0.78, 0.74, 0.5] }, creeper: { tex: 'soft', rough: 0.45, sss: 0.75, tint: [0.66, 0.8, 0.34] },
 };
 const LEAF_V = /* glsl */ `attribute vec4 iA; attribute vec4 iB; attribute vec2 aLf; varying vec4 vA; varying vec4 vB; varying vec2 vL; varying vec3 vP;
 void leafBend(inout vec3 p,inout vec3 n){ // iA: curl, withering, eaten, seed   iB: fold, uncoil, tint, age
@@ -67,7 +67,7 @@ class Batch {
         float ed=1.-min(min(vUvL.y,1.-vUvL.y)*2.6,(1.-vUvL.x)*1.6), sn=clamp(vA.y*1.9-.75+ed*.35+(vnoise(vec3(vUvL*6.,vA.w*31.))-.5)*.7,0.,1.); gDead=${kind === 'beech' ? '1.' : 'sn'}; ${kind === 'beech' ? 'lc*=mix(vec3(1.),vec3(.62,.56,.52),clamp(vB.w,0.,1.))*(.8+.5*vB.z);' : 'vec3 yel=vec3(.52,.40,.07)*(.35+lum*3.2), brn=vec3(.17,.092,.042)*(.6+lum*3.); lc=mix(lc,yel,smoothstep(0.,.45,sn)*.85); lc=mix(lc,brn,smoothstep(.35,.95,sn));'}
         ${kind === 'fern' ? 'if(vL.x>8.) lc=vec3(.045,.018,.01);' : ''} lc=mix(vec3(.09,.05,.02),lc,smoothstep(0.,.045,bite)); if(!gl_FrontFacing) lc=mix(lc,vec3(dot(lc,vec3(.33)))*vec3(1.,1.1,.75),.25)*1.18; gLeaf=lc; diffuseColor.rgb=lc;`,
       rough: `roughnessFactor=mix(${L.rough.toFixed(2)}+(gl_FrontFacing?0.:.2),.85,gDead)+.12*(vnoise(vec3(vUvL*30.,1.))-.5);`,
-      normal: /* glsl */ `{ vec2 k=(texture2D(tN,vUvL).xy*2.-1.)*${kind === 'fern' || kind === 'creeper' ? '.5' : '1.15'}; vec3 dp1=dFdx(-vViewPosition),dp2=dFdy(-vViewPosition); vec2 d1=dFdx(vUvL),d2=dFdy(vUvL); vec3 a=cross(dp2,normal),b=cross(normal,dp1),tt=a*d1.x+b*d2.x,bb=a*d1.y+b*d2.y; float inv=inversesqrt(max(dot(tt,tt),dot(bb,bb))+1e-12); normal=normalize(normal+(tt*k.x+bb*k.y)*inv*faceDirection); }`,
+      normal: /* glsl */ `{ vec2 k=(texture2D(tN,vUvL).xy*2.-1.)*${kind === 'creeper' ? '.6' : '1.15'}; vec3 dp1=dFdx(-vViewPosition),dp2=dFdy(-vViewPosition); vec2 d1=dFdx(vUvL),d2=dFdy(vUvL); vec3 a=cross(dp2,normal),b=cross(normal,dp1),tt=a*d1.x+b*d2.x,bb=a*d1.y+b*d2.y; float inv=inversesqrt(max(dot(tt,tt),dot(bb,bb))+1e-12); normal=normalize(normal+(tt*k.x+bb*k.y)*inv*faceDirection); }`,
       sss: `sssColor=gLeaf*vec3(1.35,1.5,.55)*${L.sss.toFixed(2)}*mix(1.,.45,gDead); sssWrap=.25;` };
     const m = hook(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), h); this.mesh = new THREE.InstancedMesh(g, m, MAXI); this.mesh.customDepthMaterial = depthFor({ ...h, cut: `float bite; ${CUT}`, cutPars: 'varying vec4 vA; varying vec2 vUvL;' }); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.count = 0;
   }
@@ -92,7 +92,7 @@ class Stems {
 }
 
 function mossGeometry(shoots: number, whorls: number, leaves: number): THREE.BufferGeometry {
-  const p: number[] = [], n: number[] = [], c: number[] = []; const lo = [0.02, 0.032, 0.006], hi = [0.17, 0.27, 0.035], tip = [0.33, 0.43, 0.09];
+  const p: number[] = [], n: number[] = [], c: number[] = []; const lo = [0.02, 0.032, 0.006], hi = [0.12, 0.22, 0.035], tip = [0.24, 0.36, 0.08];
   for (let s = 0; s < shoots; s++) {
     const a = s * 2.4, r = 0.42 * Math.sqrt((s + 0.3) / shoots), sx = Math.cos(a) * r, sz = Math.sin(a) * r, H = 0.75 + 0.35 * hash(s, 1) - r * 0.35, lx = sx * 0.5 + (hash(s, 2) - 0.5) * 0.2, lz = sz * 0.5 + (hash(s, 3) - 0.5) * 0.2;
     for (let w = 0; w < whorls; w++) { const t = (w + 0.6) / whorls, cx = sx + lx * t, cz = sz + lz * t, cy = H * t, L = 0.26 * (1.12 - t * 0.55), e = 0.35 + 0.95 * t; for (let l = 0; l < leaves; l++) { const b = l * (6.283 / leaves) + w * 1.1 + s, cb = Math.cos(b), sb = Math.sin(b), W = 0.034 * 1.5; const T = [cx + cb * L * Math.cos(e * 0.8), cy + L * Math.sin(e), cz + sb * L * Math.cos(e * 0.8)], A = [cx - sb * W, cy, cz + cb * W], B = [cx + sb * W, cy, cz - cb * W]; p.push(...A, ...B, ...T); for (let q = 0; q < 3; q++) { n.push(cb * 0.45, 0.85, sb * 0.45); const k = q === 2 ? t : t * 0.6, col = q === 2 && w === whorls - 1 ? tip : hi; c.push(...lo.map((v, z) => v + (col[z] - v) * k)); } } }
@@ -104,7 +104,7 @@ export class PlantView {
   group = new THREE.Group(); private batches: Record<string, Batch> = {}; private stems = new Stems(); private moss: THREE.InstancedMesh; private mossFar: THREE.InstancedMesh; private spores: THREE.InstancedMesh; private seen = -1; private at = 0; private mossAt = -1; private mossMax: number; private terV = -1;
   constructor(private w: World, as: Assets, private q: Quality, private ground: GroundView) {
     for (const k of Object.keys(GEO)) { this.batches[k] = new Batch(k, as, q); this.group.add(this.batches[k].mesh); } this.group.add(this.stems.mesh);
-    this.mossMax = Math.round(Math.min(5200, w.ter.cells.length * 2.6) * q.moss); const h: SurfaceHooks = { key: 'moss', uniforms: shared, fragPars: 'varying float vDry; varying vec3 vRnd;', vertPars: 'attribute vec2 iM; varying float vDry; varying vec3 vRnd;', vert: 'vDry=iM.x; vRnd=vec3(iM.y,fract(iM.y*7.7),fract(iM.y*31.3)); transformed.xz*=mix(1.,.62,iM.x); transformed.y*=mix(1.,.8,iM.x);', color: 'vec3 mc=diffuseColor.rgb*(.7+.6*vRnd.x)*mix(vec3(1.),vec3(1.25,1.02,.8),vRnd.y); float ml=dot(mc,vec3(.35,.6,.05)); diffuseColor.rgb=mix(mc,vec3(.62,.45,.2)*ml*1.5+vec3(.012,.008,.003),vDry*.9);', rough: 'roughnessFactor=.82;', sss: 'sssColor=diffuseColor.rgb*vec3(1.4,1.5,.5)*.9; sssWrap=.6;' };
+    this.mossMax = Math.round(Math.min(5200, w.ter.cells.length * 2.6) * q.moss); const h: SurfaceHooks = { key: 'moss', uniforms: shared, fragPars: 'varying float vDry; varying vec3 vRnd;', vertPars: 'attribute vec2 iM; varying float vDry; varying vec3 vRnd;', vert: 'vDry=iM.x; vRnd=vec3(iM.y,fract(iM.y*7.7),fract(iM.y*31.3)); transformed.xz*=mix(1.,.62,iM.x); transformed.y*=mix(1.,.8,iM.x);', color: 'vec3 mc=diffuseColor.rgb*(.7+.6*vRnd.x)*mix(vec3(1.),vec3(1.18,1.0,.8),vRnd.y); float ml=dot(mc,vec3(.35,.6,.05)); diffuseColor.rgb=mix(mc,vec3(.62,.45,.2)*ml*1.5+vec3(.012,.008,.003),vDry*.9);', rough: 'roughnessFactor=.82;', sss: 'sssColor=diffuseColor.rgb*vec3(1.2,1.4,.5)*.6; sssWrap=.6;' };
     const mk = (g: THREE.BufferGeometry) => { g.setAttribute('iM', this.mossA); const m = new THREE.InstancedMesh(g, hook(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), h), this.mossMax); m.instanceMatrix = this.mossI; m.customDepthMaterial = depthFor(h); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; this.group.add(m); return m; }; this.mossA = new THREE.InstancedBufferAttribute(new Float32Array(this.mossMax * 2), 2); this.mossI = new THREE.InstancedBufferAttribute(new Float32Array(this.mossMax * 16), 16);
     this.moss = mk(mossGeometry(q.lod > 0.9 ? 11 : 8, 5, 5)); this.mossFar = mk(mossGeometry(7, 3, 4)); this.spores = new THREE.InstancedMesh(this.sporeGeometry(), hook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), { key: 'spore', sss: 'sssColor=diffuseColor.rgb*.8; sssWrap=.4;' }), 260); this.spores.castShadow = true; this.spores.frustumCulled = false; this.group.add(this.spores);
   }

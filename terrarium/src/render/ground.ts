@@ -110,7 +110,9 @@ export class GroundView {
   private makeDebris(q: Quality) {
     const T = this.as.tex, geo = (kind: 'rock' | 'chip' | 'twig', seed: number) => { const m = kind === 'twig' ? decorMesh({ id: 0, kind: 'branch', x: 0, y: 0, z: 0, rot: 0, tilt: -0.1, size: 1, seed }, 0.8) : decorMesh({ id: 0, kind: 'rock', x: 0, y: 0, z: 0, rot: 0, tilt: 0, size: 1, seed }, kind === 'rock' ? 0.24 : 0.16), g = new THREE.BufferGeometry(); if (kind === 'chip') for (let i = 1; i < m.pos.length; i += 3) m.pos[i] *= 0.35; if (kind === 'twig') for (let i = 0; i < m.pos.length; i += 3) { m.pos[i + 1] *= 0.55; m.pos[i + 2] *= 0.55; } g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); g.setIndex(m.idx); g.computeVertexNormals(); return g; };
     const mat = (p: { c: THREE.Texture; n: THREE.Texture }, scale: number, key: string) => hook(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { key: 'debris' + key, uniforms: { ...shared, tA: { value: p.c }, tN: { value: p.n } }, vertPars: 'varying vec3 vLoc; varying vec3 vLn;', vert: 'vLoc=transformed+vec3(float(gl_InstanceID)*.37); vLn=objectNormal;', fragPars: `${FIELD_GLSL}${TRIPLANAR} uniform sampler2D tA,tN; varying vec3 vLoc; varying vec3 vLn; float gWet;`, color: `vec3 tw=triW(normalize(vLn)); vec3 dc=tri(tA,vLoc*${scale.toFixed(3)},tw).rgb; diffuseColor.rgb*=dc; gWet=smoothstep(.3,.95,texture2D(uFieldA,fieldUv(vWorld.xz)).r); diffuseColor.rgb*=mix(1.,.5,gWet);`, rough: 'roughnessFactor=mix(.92,.4,gWet);', normal: `{ vec3 wn=triN(tN,vLoc*${scale.toFixed(3)},normalize(vWNormal),tw,.8); normal=normalize((viewMatrix*vec4(wn,0.)).xyz); }` });
-    const area = this.w.ter.cells.length * 0.2; const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const im = new THREE.InstancedMesh(g, m, Math.round(n * q.debris * area)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; this.debris.push(im); this.group.add(im); };
+    const area = this.w.ter.cells.length * 0.2; const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const im = new THREE.InstancedMesh(g, m, Math.round(n * q.debris * area)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; this.debris.push(im); this.group.add(im); this.fine.push(g);
+      // seen from across the room a crumb covers a pixel or two, so a faceted pebble of the same shape will do
+      const rough = new THREE.IcosahedronGeometry(1, 0), box = new THREE.Box3().setFromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute), s = box.getSize(new THREE.Vector3()).multiplyScalar(0.52), m0 = box.getCenter(new THREE.Vector3()); rough.scale(s.x, s.y, s.z); rough.translate(m0.x, m0.y, m0.z); rough.computeVertexNormals(); this.coarse.push(rough); };
     add(geo('rock', 3), mat(T.soil, 0.45, 's'), 3.2); add(geo('rock', 8), mat(T.soil, 0.45, 's'), 2.4); add(geo('rock', 5), mat(T.gravel, 0.3, 'g'), 0.55); add(geo('chip', 6), mat(T.bark, 0.3, 'b'), 0.9); add(geo('twig', 9), mat(T.bark, 0.5, 'w'), 0.5);
   }
   private placeDebris() {
@@ -125,7 +127,9 @@ export class GroundView {
       } m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
     });
   }
-  dispose() { this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.water.geometry.dispose(); }
+  private fine: THREE.BufferGeometry[] = []; private coarse: THREE.BufferGeometry[] = []; private near = true;
+  detail(dist: number) { const near = dist < (this.near ? 25 : 23); if (near === this.near) return; this.near = near; this.debris.forEach((m, i) => { m.geometry = (near ? this.fine : this.coarse)[i]; m.castShadow = near || i > 1; }); }
+  dispose() { for (const g of [...this.fine, ...this.coarse]) g.dispose(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.water.geometry.dispose(); }
 }
 
 /** Rocks and wood, with moss creeping up from below and damp near the soil. */
