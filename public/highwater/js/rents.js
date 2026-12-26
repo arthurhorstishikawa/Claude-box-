@@ -21,6 +21,7 @@ const FOUL = ['kiln', 'furnace', 'claypit', 'mine', 'colliery', 'engine', 'plant
     tavern: 'the tavern',
     school: 'the school',
     healer: 'the healer',
+    nursery: "the children's house",
   };
 
 const tierAt = (g, x, z) => READ[g.price?.[idx(clamp(x | 0, 0, N - 1), clamp(z | 0, 0, N - 1))] || 0];

@@ -58,6 +58,8 @@ export const TRADE = {
   mill: 'craft',
   market: 'craft',
   healer: 'care',
+  midwife: 'care',
+  nursery: 'care',
   sky: 'sky',
   guard: 'guard',
   tower: 'guard',
@@ -149,6 +151,7 @@ export const childrenOf = (p, people) => people.filter(q => q.par?.includes(p.na
 const FERTILE = 0.13, // chance of a child in a day, for a couple with nothing in the way
   NURSE = 1.6, // the age a child reaches before the next can come
   CHEER = 0.42; // spirits below this, and nobody dares
+const nurse = at => NURSE * (1 - 0.5 * (at.ease || 0)); // sooner where others help to mind the small ones
 /** Pairs, births, growing up and old age. `at` says how life is; returns what happened, for the caller to carry out and tell. */
 export function lives(people, dt, r, at) {
   const t = at.t,
@@ -212,8 +215,8 @@ export function lives(people, dt, r, at) {
       !m.trip
     ) {
       const young = people.filter(q => q.par?.includes(p.name) && !grown(q, t));
-      if (young.length > 3 || young.some(q => ageOf(q, t) < NURSE)) continue;
-      if (r.chance(dt * FERTILE)) {
+      if (young.length > 3 || young.some(q => ageOf(q, t) < nurse(at))) continue;
+      if (r.chance(dt * FERTILE * (at.care || 1))) {
         room--;
         out.push({ type: 'born', p, o: m });
       }
@@ -250,7 +253,7 @@ export function cradle(people, at) {
     const young = kids.get(p.name) || [];
     if (a >= 44 || ageOf(m, at.t) >= 44) c.old++;
     else if (young.length > 3) c.full++;
-    else if (young.some(q => ageOf(q, at.t) < NURSE)) c.nursing++;
+    else if (young.some(q => ageOf(q, at.t) < nurse(at))) c.nursing++;
     else if (p.away || p.trip || m.away || m.trip) c.away++;
     else if (Math.min(p.hp, m.hp) <= 0.6) c.unwell++;
     else c.able++;
@@ -259,7 +262,7 @@ export function cradle(people, at) {
   if (at.room <= 0) stop.push('room');
   if (!at.fed) stop.push('food');
   if (at.spirit <= CHEER) stop.push('spirit');
-  const gap = 1 / FERTILE + NURSE / PACE, // days from one child to the next
+  const gap = 1 / (FERTILE * (at.care || 1)) + nurse(at) / PACE, // days from one child to the next
     hope = ((c.able + c.nursing + c.away) * YEAR) / gap;
   return { ...c, stop, hope: stop.length ? 0 : Math.min(at.room, hope) };
 }

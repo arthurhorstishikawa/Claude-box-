@@ -121,6 +121,7 @@ import { linksOf, tieLinks } from './spans.js';
 import { HEED, heeded } from './press.js';
 import { read as readPost } from './gauge.js';
 import { berth, railTo, reroute, fire as stokeTrain, depart, office, HASTE, HAUL } from './rails.js';
+import { atWedding, care, childsPlay, cradles, kin, onCall, promise, send as sendMidwife } from './kin.js';
 import { chronicle, comfort, fest, festival, nicknames, party } from './tales.js';
 import { DRAW, GIVES, drive, nets, threshed } from './power.js';
 import { onAir, piped, share } from './grid.js';
@@ -1536,7 +1537,14 @@ export class Game {
   }
   /** How life is here, for those who might have children. */
   get lot() {
-    return { t: this.t, room: this.housing - this.pop, fed: this.res.food > this.pop * 2.5, spirit: this.spirit };
+    const manned = k => this.buildings.reduce((n, b) => n + (b.kind === k && b.prog >= 1 && !!this.assigned(b)), 0);
+    return {
+      t: this.t,
+      room: cradles(this.housing, this.pop),
+      fed: this.res.food > this.pop * 2.5,
+      spirit: this.spirit,
+      ...care(manned, this.people, this.t),
+    };
   }
   /** Families, birthdays and practice. */
   live(dt) {
@@ -1565,6 +1573,7 @@ export class Game {
         this.stats.born = (this.stats.born || 0) + 1;
         this.spirit = clamp(this.spirit + 0.6 / Math.max(12, this.pop));
         this.murmur(`${p.name} and ${e.o.name} have a child, ${q.name}`, 'good', p);
+        sendMidwife(this, q, q.home);
         this.emit('born', { p: q });
       } else if (e.type === 'grown') {
         this.stats.grown = (this.stats.grown || 0) + 1;
@@ -1580,7 +1589,10 @@ export class Game {
           'info',
           p,
         );
-      } else if (e.type === 'pair') this.murmur(`${p.name} and ${e.o.name} now share a hearth`, 'good', p);
+      } else if (e.type === 'pair') {
+        promise(this, p, e.o);
+        this.murmur(`${p.name} and ${e.o.name} ${this.era < 1 ? 'now share a hearth' : 'are to marry'}`, 'good', p);
+      }
     }
     const taught = this.buildings.some(b => b.kind === 'school' && b.prog >= 1 && this.workersAt(b)) ? 1.25 : 1;
     let elders = 0;
@@ -1724,6 +1736,10 @@ export class Game {
               break;
             }
           }
+      // where every bed is taken, a son or daughter squeezes in with the parents
+      if (![...room.values()].some(r => r > 0))
+        for (const p of this.people)
+          if (!p.home) p.home = (p.par || []).map(n => by.get(n)?.home).find(id => id && room.has(id)) || 0;
     } // families keep one roof where they can
     for (const p of this.people)
       if (!p.home)
@@ -2186,6 +2202,8 @@ export class Game {
       // the small stay in, the rest play near the fire until the weather turns
       const age = ageOf(p, this.t);
       if (age < 3 || now.rain > 0.35 || now.wind > 42 || now.temp < -6 || now.temp > 34) return this.hide(p, false);
+      const s = atWedding(this, p) || childsPlay(this, p);
+      if (s) return s;
       const k = Math.floor(this.t * 34 + p.id * 0.61),
         h = this.center(this.hearth),
         pal = Math.floor(p.id / 3),
@@ -2198,6 +2216,8 @@ export class Game {
     }
     const fete = !(p.sick > 0) && party(this, p);
     if (fete) return fete;
+    const wed = onCall(this, p) || atWedding(this, p);
+    if (wed) return wed;
     if (p.visit) {
       const s = standAt(this, p);
       if (s) return s;
@@ -2222,6 +2242,8 @@ export class Game {
           'mint',
           'weaver',
           'healer',
+          'midwife',
+          'nursery',
           'market',
           'armoury',
           'mill',
@@ -3355,6 +3377,7 @@ export class Game {
     salt(this, dt);
     if (this.fleet?.length) fleet(this, dt);
     festival(this);
+    kin(this, dt);
     nicknames(this);
     this.sharp = Math.max(0, (this.sharp || 0) - dt);
     fair(this, dt);
@@ -4590,6 +4613,9 @@ export class Game {
         'guests',
         'movers',
         'movings',
+        'banns',
+        'wedding',
+        'snowmen',
         'calls',
         'babies',
         'moveT',
@@ -4763,6 +4789,9 @@ export class Game {
       'guests',
       'movers',
       'movings',
+      'banns',
+      'wedding',
+      'snowmen',
       'calls',
       'babies',
       'moveT',

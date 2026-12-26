@@ -201,6 +201,8 @@ JavaScript with a vendored three.js, so it needs no build step.
 - **Moving house** (`moves.js`): families move to big villages from the neighbours, who lose them, and from far lands on the globe, each with a reason.
   When there are more people than homes the player decides. Unhappy people leave, and the homeless move between your own towns.
 - **Inviting people** (`moves.js`): one of your own walks to a neighbour or a distant land and brings back whoever says yes. How many depends on life here and there.
+- **Family life** (`kin.js`): weddings on fair evenings, midwives who go to births, a house where children are minded, snowmen that melt in the thaw,
+  and families that squeeze up, so a full village still raises children.
 - **Births** (`people.js`): births for every 100 people by year, how many couples could have a child, and what holds them back.
 - **Goals** (`goalAt` in `village.js`): the first ten teach the game. They can be skipped from the first card or the goal box, and only the first town has them.
 - **Stories** (`tales.js`): the worst storms get names, memorial stones and a day in the year; people earn nicknames.

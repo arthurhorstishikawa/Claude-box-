@@ -199,7 +199,7 @@ function lowHome(g, b) {
 }
 export const leave = (g, b) => has(g, 'clear') && wet(g) && lowHome(g, b);
 
-const KEEP = ['guard', 'tower', 'ballista', 'healer', 'engine', 'plant', 'boathouse', 'firehall', 'tavern', 'sky'];
+const KEEP = ['guard', 'tower', 'ballista', 'healer', 'midwife', 'engine', 'plant', 'boathouse', 'firehall', 'tavern', 'sky'];
 export const restDay = g => (has(g, 'rest') && Math.floor(g.t) % 6 === 5) || g.feastTill > g.t;
 /** Where someone spends a free day: about the fire in good weather, else the tavern or home. */
 export function holiday(g, p) {

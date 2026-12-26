@@ -8,7 +8,21 @@ import { Tracks } from './tracks.js';
 import { Shore } from './shore.js';
 import { Fixtures } from './fixtures.js';
 import { Shafts } from './shafts.js';
-import { MILL_Y, PUMP_Y, wheelAt, beast, rotor, building, forest, leafTone, remains, things, part, mesh } from './models.js';
+import {
+  MILL_Y,
+  PUMP_Y,
+  wheelAt,
+  snowman,
+  beast,
+  rotor,
+  building,
+  forest,
+  leafTone,
+  remains,
+  things,
+  part,
+  mesh,
+} from './models.js';
 import { thinned } from './forest.js';
 import { Outland, TALL } from './outland.js';
 import { Marks, laidAt } from './marks.js';
@@ -160,6 +174,14 @@ const HUES = new Map(),
     if (!c) HUES.set(h, (c = new THREE.Color(h)));
     return c;
   };
+/** Give a mesh its colours before it is first drawn. Colours that turn up later can miss their way to the graphics card, when they come
+ *  in the frame after a shadow pass, and then whatever wears them stays black. */
+const tinted = m => {
+  m.setColorAt(0, hue('#ffffff'));
+  m.instanceColor.array.fill(1); // plain white, for things that are painted in their own colours
+  return m;
+};
+
 export class World {
   constructor(canvas) {
     const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }));
@@ -1133,7 +1155,7 @@ export class World {
       1,
       0,
     );
-    this.flowers = new THREE.InstancedMesh(fl, this.matCrop, 420);
+    this.flowers = tinted(new THREE.InstancedMesh(fl, this.matCrop, 420));
     this.flowers.frustumCulled = false;
     this.root.add(this.flowers);
     this.bits = {};
@@ -1327,7 +1349,7 @@ export class World {
       [-0.07, 0.5, -0.07, 0.14, 0.26, 0.14, '#ffffff'],
       [-0.12, 0.2, -0.02, 0.24, 0.05, 0.05, '#ffffff'],
     ]);
-    this.crops = new THREE.InstancedMesh(g, this.matCrop, 64 * 26);
+    this.crops = tinted(new THREE.InstancedMesh(g, this.matCrop, 64 * 26));
     this.crops.castShadow = false;
     this.crops.receiveShadow = true;
     this.crops.frustumCulled = false;
@@ -1372,7 +1394,7 @@ export class World {
 
   buildPeople() {
     const mk = (g, cast = true) => {
-      const m = new THREE.InstancedMesh(g, this.matModel, 90);
+      const m = tinted(new THREE.InstancedMesh(g, this.matModel, 90));
       m.castShadow = cast;
       m.frustumCulled = false;
       m.count = 0;
@@ -1527,11 +1549,38 @@ export class World {
     b.castShadow = m.castShadow;
     b.receiveShadow = m.receiveShadow;
     b.frustumCulled = false;
+    if (m.instanceColor) tinted(b);
     b.count = 0;
     this.root.remove(m);
     m.dispose();
     this.root.add(b);
     return b;
+  }
+  /** Snowmen, as tall as the children have got, or as low as the thaw has left them. */
+  updateSnowmen() {
+    const L = this.g.snowmen || [];
+    if (!L.length) {
+      if (this.men) this.men.count = 0;
+      return;
+    }
+    if (!this.men) {
+      this.men = new THREE.InstancedMesh(snowman(), this.matModel, 12);
+      this.men.castShadow = this.men.receiveShadow = true;
+      this.men.frustumCulled = false;
+      this.root.add(this.men);
+    }
+    const O = (this.manO ||= new THREE.Object3D());
+    this.men.count = Math.min(12, L.length);
+    for (let k = 0; k < this.men.count; k++) {
+      const m = L[k],
+        s = 0.35 + 0.65 * m.k;
+      O.position.set(m.x, this.g.ground(m.x, m.z), m.z);
+      O.rotation.set(0, m.face, 0);
+      O.scale.set(m.old ? 0.75 + 0.25 * m.k : s, s, m.old ? 0.75 + 0.25 * m.k : s);
+      O.updateMatrix();
+      this.men.setMatrixAt(k, O.matrix);
+    }
+    this.men.instanceMatrix.needsUpdate = true;
   }
   /** Flocks graze about their paddocks, and crowd the shed when the herder brings them in. */
   updateHerds(time) {
@@ -2289,6 +2338,7 @@ export class World {
     (this.shore ||= new Shore(this.root, this.matModel)).update(g, this.out, this.night || 0);
     this.updatePeople(g.real);
     this.updateHerds(g.real);
+    this.updateSnowmen();
     this.updateLight(dt);
     this.updateCamera(dt);
     this.out?.update(gdt);

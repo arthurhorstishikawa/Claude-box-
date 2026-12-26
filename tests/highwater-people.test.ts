@@ -66,7 +66,7 @@ describe('Highwater people', () => {
   it('live, learn and have families under a steward too, and carry it all to a new valley', () => {
     const r = new Realm(5), A = r.game.people[0], moved = pack(Object.assign(A, { skill: { fire: 0.7 } })); expect(moved.skill.fire).toBe(0.7); expect(moved.id).toBeUndefined();
     r.arrive({ name: 'Newford', seed: 104733, days: 1, res: { food: 400, wood: 300, cloth: 6 }, people: Array.from({ length: 8 }, (_, i) => (i ? { name: 'P' + i } : moved)) }); const T = r.towns[1], d = T.snap; expect(d.people.find((p: any) => p.name === A.name).skill.fire).toBe(0.7);
-    d.people[1].mate = 'P2'; d.people[2].mate = 'P1'; for (const p of d.people.slice(1, 3)) p.born = T.t - 22 / PACE; let n = 0; for (let k = 0; k < 3000 && !n; k++) { d.spirit = 0.7; d.res.food = 400; const was = d.people.length; r.families(T, d, 0.04, r.game.rng, 5); n = d.people.length - was; }
+    d.people[1].mate = 'P2'; d.people[2].mate = 'P1'; for (const p of d.people.slice(1, 3)) p.born = T.t - 22 / PACE; let n = 0; for (let k = 0; k < 3000 && !n; k++) { d.spirit = 0.7; d.res.food = 400; const was = d.people.length; r.families(T, d, 0.04, r.game.rng, { room: 5 }); n = d.people.length - was; }
     expect(n).toBe(1); const q = d.people.at(-1); expect(q.par).toHaveLength(2); expect(grown(q, T.t)).toBe(false); r.visit(T.id); for (let i = 0; i < 30; i++) r.game.update(0.1);
   });
 

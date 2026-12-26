@@ -23,6 +23,8 @@ const WALL = {
   store: 1.6,
   granary: 1.45,
   healer: 1.36,
+  midwife: 1.36,
+  nursery: 1.36,
   bath: 1.35,
   hall: 1.5,
   thresher: 1.76,

@@ -29,6 +29,7 @@ import { printing } from './press.js';
 import { below } from './reaches.js';
 import { COALS, away, cooling, piped } from './grid.js';
 import { BEASTS, TIRED, lieFallow, mendSoil, muck, reaped, sicken, tend } from './land.js';
+import { care, cradles } from './kin.js';
 import { appetite, frail, grown, learn, lives, mourn, pack, remember, settle, worth, yearLine } from './people.js';
 
 const STEP = 0.04,
@@ -1040,7 +1041,8 @@ export class Realm {
       d.jobsT = T.t + 0.25;
       this.jobs(d);
     }
-    this.families(T, d, dt, r, beds - pop);
+    const manned = k => d.buildings.reduce((s, b) => s + (b.kind === k && b.prog >= 1 && !!at.get(b.id)), 0);
+    this.families(T, d, dt, r, { room: cradles(beds, pop), ...care(manned, d.people, T.t) });
     if (T.t > (d.arriveT || 0)) {
       d.arriveT = T.t + r.range(0.8, 1.6) * (has(d, 'open') ? 0.5 : 1);
       const room = beds - pop,
@@ -1170,11 +1172,11 @@ export class Realm {
   }
 
   /** Pairs, births, birthdays and old age, away from your eyes. */
-  families(T, d, dt, r, room) {
+  families(T, d, dt, r, lot) {
     const c = { born: 0, died: 0 },
       line = yearLine(d.stats, T.t);
     line.pd = (line.pd || 0) + d.people.length * dt;
-    for (const e of lives(d.people, dt, r, { t: T.t, room, fed: d.res.food > d.people.length * 2.5, spirit: d.spirit })) {
+    for (const e of lives(d.people, dt, r, { ...lot, t: T.t, fed: d.res.food > d.people.length * 2.5, spirit: d.spirit })) {
       if (e.type === 'born') {
         const q = this.join(d, null, T, 'born');
         Object.assign(q, {

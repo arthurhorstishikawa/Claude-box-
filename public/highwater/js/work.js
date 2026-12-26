@@ -116,6 +116,8 @@ export function weigh(b, n, s) {
       v = (s.raid ? 5 : 1.5) * (n ? 0.7 : 1);
       break;
     case 'school':
+    case 'midwife':
+    case 'nursery':
     case 'tavern':
       v = 1.5;
       break;

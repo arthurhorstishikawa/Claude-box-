@@ -2824,6 +2824,65 @@ function boxes(b) {
       ropes(q, w, 2.1, t, B);
       break;
     }
+    case 'midwife': {
+      const o = stilts(q, B),
+        w = reach(2.3);
+      top0 = o + 1.36;
+      B.push([-w / 2 - 0.1, o - 0.12, -1.15, w + 0.2, 0.24, 2.3, C.stone]);
+      frame(w, 2.1, 1.3, o + 0.06, '#e2d3b8', '#d6c5a6', B);
+      windows(w, 2.1, o, B);
+      const t = gable(w, 2.1, o + 1.36, hp, '#b8654f', '#a55843', B, s, 0.26);
+      // a line of small washing, and a tub
+      B.push(
+        [-1.36, 0, 1.3, 0.08, 1.05, 0.08, C.log],
+        [0.02, 0, 1.3, 0.08, 1.05, 0.08, C.log],
+        [-1.3, 0.96, 1.33, 1.34, 0.03, 0.03, C.rope],
+      );
+      for (let k = 0; k < 4; k++)
+        B.push([
+          -1.22 + k * 0.3,
+          0.68 - (k % 2) * 0.06,
+          1.32,
+          0.2,
+          0.28 + (k % 2) * 0.06,
+          0.03,
+          ['#f1ead8', '#9fc4d6', '#f1ead8', '#e8c07a'][k],
+        ]);
+      B.push([0.9, 0, 1.16, 0.42, 0.26, 0.34, C.log2], [0.95, 0.2, 1.2, 0.32, 0.08, 0.26, '#a9cfd8']);
+      ropes(q, w, 2.1, t, B);
+      break;
+    }
+    case 'nursery': {
+      const o = stilts(q, B),
+        w = reach(3.3),
+        d = 1.9;
+      top0 = o + 1.36;
+      B.push([-w / 2 - 0.08, o - 0.12, -d / 2 - 0.3, w + 0.16, 0.24, d + 0.16, C.stone2]);
+      const S = [];
+      frame(w, d, 1.3, o + 0.06, '#dcc48e', '#cfb67e', S);
+      windows(w, d, o + 0.06, S);
+      const t = gable(w, d, o + 1.36, hp, '#4f8f8a', '#437d79', S, s, 0.26, 0.2);
+      for (const r of S) {
+        r[2] -= 0.22;
+        B.push(r);
+      }
+      for (let k = 0; k < 4; k++)
+        B.push([-1.5 + k * 0.86, o + 0.42, d / 2 - 0.2, 0.09, 0.44, 0.05, ['#c9573f', '#e3b341', '#5d8a3c', '#4a7fa8'][k]]);
+      // a swing, a sand box and a hoop
+      B.push(
+        [-1.75, 0, 1.12, 0.1, 1.1, 0.1, C.log],
+        [-0.75, 0, 1.12, 0.1, 1.1, 0.1, C.log],
+        [-1.8, 1.08, 1.12, 1.2, 0.1, 0.1, C.log2],
+        [-1.45, 0.3, 1.15, 0.03, 0.8, 0.03, C.rope],
+        [-1.12, 0.3, 1.15, 0.03, 0.8, 0.03, C.rope],
+        [-1.5, 0.26, 1.08, 0.46, 0.05, 0.18, C.plank],
+        [0.7, 0, 0.98, 1.1, 0.16, 0.5, C.plank2],
+        [0.77, 0.08, 1.04, 0.96, 0.1, 0.38, '#e2cf98'],
+        [1.0, 0.17, 1.12, 0.16, 0.16, 0.16, '#d9c288'],
+      );
+      ropes(q, w, d, t, B);
+      break;
+    }
     case 'harbour': {
       // a plank quay on piles, a net loft, a hand crane, nets drying, and the boats when they are in
       for (const x of [-1.85, -0.65, 0.55, 1.7]) for (const z of [0.2, 1.35]) B.push([x, -2.2, z, 0.18, 2.55, 0.18, C.log]);
@@ -3221,6 +3280,21 @@ function leafy(all) {
 
 export const part = (boxes, j = 0.03) => mesh(boxes, 4, j);
 
+/** A snowman, a pace tall, looking along +z. */
+export const snowman = () =>
+  part([
+    [-0.3, 0, -0.3, 0.6, 0.5, 0.6, '#f4f8fb'],
+    [-0.22, 0.48, -0.22, 0.44, 0.36, 0.44, '#eef4f8'],
+    [-0.16, 0.82, -0.16, 0.32, 0.3, 0.32, '#f7fafc'],
+    [-0.2, 0.8, -0.2, 0.4, 0.08, 0.4, '#c9573f'],
+    [-0.03, 0.93, 0.15, 0.06, 0.06, 0.2, '#e08a35'],
+    [-0.1, 1.0, 0.15, 0.05, 0.05, 0.03, '#2a2a2a'],
+    [0.05, 1.0, 0.15, 0.05, 0.05, 0.03, '#2a2a2a'],
+    [-0.2, 1.1, -0.2, 0.4, 0.05, 0.4, '#4a3a2c'],
+    [-0.12, 1.14, -0.12, 0.24, 0.2, 0.24, '#4a3a2c'],
+    [-0.55, 0.66, -0.03, 0.36, 0.05, 0.05, '#6b4a30'],
+    [0.2, 0.62, -0.03, 0.36, 0.05, 0.05, '#6b4a30'],
+  ]);
 // ---------------------------------------------------------------- things that grow, graze and stand in far lands
 /** Small things scattered over the ground. All painted in their own colours, so they need no leaf tint. */
 export function props() {

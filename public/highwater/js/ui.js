@@ -67,6 +67,7 @@ import {
 import { icon, iconImage } from './icons.js';
 import { callIn, frailOnes, sendAway, tripWords } from './trips.js';
 import { ALBUM } from './press.js';
+import { EVEN, PLACES, minded } from './kin.js';
 import { FROM, answer, appeal, call, callCost, cannotCall, fame, mostCalled } from './moves.js';
 import { FAR, holds, join, linksOf, near } from './spans.js';
 import { ALARMS, hoursLeft } from './gauge.js';
@@ -1729,6 +1730,16 @@ export class UI {
         return [
           `<p>${b.lit > 0.3 ? 'The water is hot. A third less sickness, and better spirits.' : '<b>The fire is out.</b> It needs firewood in store and dry floors.'} It burns about <b>${(0.5 + 0.02 * g.pop).toFixed(1)}</b> wood a day.</p>`,
         ];
+      case 'midwife':
+        return [
+          `<p>${crew ? 'Goes to every birth. Couples have children half as fast again.' : '<b>Nobody works here.</b>'} One is enough for 90 people, and you have ${g.pop}.</p>`,
+        ];
+      case 'nursery': {
+        const n = g.people.filter(p => !grown(p, g.t) && ageOf(p, g.t) >= 1 && minded(g, p) === b).length;
+        return [
+          `${line('Children who come here', `${n} of ${PLACES}`, n / PLACES)}<p>${crew ? 'Parents with help have their next child sooner.' : '<b>Nobody minds the children.</b>'}${n > PLACES ? ' <b>Too many for one house.</b>' : ''}</p>`,
+        ];
+      }
       case 'school':
         return [
           `<p>${crew ? `<b>${g.people.filter(p => !grown(p, g.t)).length}</b> children in the valley. Everyone learns their trade a quarter faster.` : '<b>No teacher.</b>'}</p>`,
@@ -2127,7 +2138,8 @@ export class UI {
       t = g.t,
       L = g.stats.census || [],
       now = yearOf(t),
-      c = cradle(g.people, g.lot),
+      lot = g.lot,
+      c = cradle(g.people, lot),
       kids = g.people.filter(p => !grown(p, t)).length,
       show = L.slice(-14),
       top = Math.max(4, ...show.map(e => birthRate(e) ?? 0)),
@@ -2135,7 +2147,7 @@ export class UI {
       say = v => (v === null ? 'not counted' : v < 10 ? v.toFixed(1) : Math.round(v)),
       cell = v => (v === null ? '–' : v < 10 ? v.toFixed(1) : Math.round(v)),
       why = {
-        room: 'No home has room for a child. <b>Build homes.</b>',
+        room: 'The homes are packed, with no space for another cradle. <b>Build homes.</b>',
         food: 'Food is too short to raise children. <b>Store at least 3 days of it.</b>',
         spirit: 'People have too little hope to start a family. <b>Lift their spirits above 42.</b>',
       },
@@ -2151,7 +2163,8 @@ export class UI {
       others = R.towns.filter(T => T.id !== R.here && T.snap);
     return [
       'Births',
-      `<div class="panel"><div class="line"><span>Births for every 100 people, this year</span><b>${rate === null ? 'Too soon to say' : say(rate)}</b></div><div class="line"><span>Children now</span><b>${kids} of ${g.pop}</b></div><div class="line"><span>Expected in the next year</span><b>${c.stop.length ? 'None' : `About ${Math.round(c.hope)}`}</b></div>${c.stop.map(k => `<p>${why[k]}</p>`).join('')}</div>
+      `<div class="panel"><div class="line"><span>Births for every 100 people, this year</span><b>${rate === null ? 'Too soon to say' : say(rate)}</b></div><div class="line"><span>Children now</span><b>${kids} of ${g.pop}</b></div><div class="line"><span>Expected in the next year</span><b>${c.stop.length ? 'None' : `About ${Math.round(c.hope)}`}</b></div>${c.stop.map(k => `<p>${why[k]}</p>`).join('')}<p>About ${EVEN} for every 100 make up for those who die of old age. Below that, a village needs newcomers to hold its size.${g.pop > g.housing ? ' <b>Families are sleeping two to a bed.</b>' : ''}</p></div>
+      <div class="panel"><h3>Help for families</h3><div class="line"><span>Midwife</span><b>${lot.care > 1.49 ? 'For everyone' : lot.care > 1 ? 'Too few' : g.count('midwife') ? 'Nobody at work' : 'None'}</b></div><div class="line"><span>Children minded by day</span><b>${Math.round(lot.ease * 100)}%</b></div>${lot.care > 1.49 && lot.ease > 0.99 ? '' : "<p>A midwife's house and a children's house, both under Folk in Build, bring children sooner.</p>"}</div>
       <div class="panel"><h3>Births for every 100 people, by year</h3>${
         show.length
           ? `<p aria-live="polite">Year ${at.y + 1}${at.y === now ? ', so far' : ''}: <b>${say(birthRate(at))}</b> for every 100. ${at.born} born, ${at.died} died.</p><div class="births" role="group" aria-label="Births by year">${show.map(e => `<button data-act="birthyear" data-k="${e.y}" aria-pressed="${e === at}" aria-label="Year ${e.y + 1}: ${say(birthRate(e))} births for every 100 people"><i style="height:${Math.round(((birthRate(e) ?? 0) / top) * 84)}px"></i><span>${e.y + 1}</span></button>`).join('')}</div>`

@@ -13,6 +13,8 @@ export const ROOF = {
   tavern: 14,
   firehall: 10,
   school: 14,
+  nursery: 20,
+  midwife: 6,
   thresher: 10,
   mint: 6,
   healer: 10,

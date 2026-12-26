@@ -606,6 +606,25 @@ export class Fx {
             life: 1.5,
             wind: 0.7,
           });
+      if (t === 'wedding')
+        for (let k = 0; k < 90; k++) {
+          const a = Math.random() * 6.283,
+            r = 1 + Math.random() * 3.5;
+          this.puff({
+            x: d.at.x + Math.cos(a) * r,
+            y: g.ground(d.at.x, d.at.z) + 1.5 + Math.random() * 2.5,
+            z: d.at.z + Math.sin(a) * r,
+            vx: Math.random() - 0.5,
+            vy: 1 + Math.random() * 1.5,
+            vz: Math.random() - 0.5,
+            g: -0.9,
+            s: 0.1,
+            c: ['#f4f1ff', '#e98aa0', '#ffe27a'][k % 3],
+            life: 5 + Math.random() * 3,
+            wind: 0.25,
+            drag: 1.2,
+          });
+        }
       if (t === 'wrecked' || (t === 'damaged' && d.cause !== 'flood')) {
         const b = d.b,
           n = t === 'wrecked' ? 26 : 7;
