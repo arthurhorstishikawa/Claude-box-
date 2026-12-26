@@ -5,7 +5,7 @@ import { FOLK } from './defs.js';
 import { priceOf } from './market.js';
 import { railTo } from './rails.js';
 import { ageOf, grown } from './people.js';
-import { BIG, SYS } from './weather.js';
+import { BIG, SYS, called } from './weather.js';
 import { clamp, hash2 } from './util.js';
 
 export const KEEP = 7, // papers kept
@@ -45,7 +45,7 @@ export function skyLine(g) {
   if (!u) return { text: `Fair, as far as our watchers can tell. ${T}° at press time.`, big: false };
   const at = u.on ? 'over us now' : u.eta < 0.35 ? 'within hours' : u.eta < 0.9 ? 'before tomorrow' : 'tomorrow or the day after';
   return {
-    text: `${SYS[u.as].name} ${at}, ${clamp(Math.round(u.chance * 10), 1, 9)} chances in 10. ${BIG.includes(u.as) ? 'Rope down roofs and keep children close.' : 'Take a hat.'} ${T}° at press time.`,
+    text: `${called(u.as, u.great)} ${at}, ${clamp(Math.round(u.chance * 10), 1, 9)} chances in 10. ${BIG.includes(u.as) ? 'Rope down roofs and keep children close.' : 'Take a hat.'} ${T}° at press time.`,
     big: BIG.includes(u.as),
   };
 }
@@ -188,7 +188,7 @@ export function subject(g) {
     q = { why: 'The river over its banks', flood: 1 };
   } else if (r && now.stormK > 0.7 && !done.storm && (!dark || now.bolt > 0.3)) {
     done.storm = 1;
-    q = { why: SYS[r.type].name, wide: 1 };
+    q = { why: called(r.type, r.great), wide: 1 };
   } else if ((g.sky?.bow || 0) > 0.6 && !dark) q = { why: 'A rainbow', bow: 1 };
   else if (g.snow > 0.6 && !dark && now.snow < 0.1 && (g.stats.snowShot ?? -9) < g.t - 12) {
     g.stats.snowShot = g.t;

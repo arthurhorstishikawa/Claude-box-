@@ -4,7 +4,7 @@
 import { FOLK } from './defs.js';
 import { stoke } from './engines.js';
 import { N, idx } from './terrain.js';
-import { BIG, SYS } from './weather.js';
+import { BIG, SYS, called } from './weather.js';
 import { whither } from './war.js';
 
 /** A train takes this share of the time a carrier does, and carries this much more. */
@@ -273,7 +273,7 @@ export function wireNews(g, realm, tell) {
       const h = Math.max(1, Math.round(eta * 24));
       g.stats.wired = (g.stats.wired || 0) + 1;
       g.say(
-        `Telegraph from ${l.name}: ${SYS[o.type].name.toLowerCase()} over them now. ${o.type === s.type ? 'It' : `Expect ${SYS[s.type].name.toLowerCase()} here. It`} should reach you in about ${h} hour${h > 1 ? 's' : ''}.`,
+        `Telegraph from ${l.name}: ${called(o.type, o.great).toLowerCase()} over them now. ${o.type === s.type ? 'It' : `Expect ${SYS[s.type].name.toLowerCase()} here. It`} should reach you in about ${h} hour${h > 1 ? 's' : ''}.`,
         'warn',
       );
       tell?.(s);

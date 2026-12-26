@@ -623,7 +623,7 @@ export const BUILD = {
     resist: 400,
     hail: 99,
     near: 'soil',
-    desc: 'A digger puts by 1 to 3 earth a day, and the land around stays as it is. Slow and steady: for a big job, dig a ditch. Hard frost and standing water stop the work.',
+    desc: 'A digger puts by 5 to 8 earth a day, and the land around stays as it is. Hard frost and standing water stop the work.',
   },
   claypit: {
     name: 'Clay pit',

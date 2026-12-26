@@ -21,6 +21,8 @@ const WHAT = {
   icestorm: ['Glass Night', 'Weight of Ice'],
   dust: ['Dust Dark', 'Red Wind'],
   dry: ['Dry Wind'],
+  heat: ['Great Heat', 'Burning Summer'],
+  cold: ['Great Freeze', 'Black Frost'],
 };
 /** How hard a storm bit, for deciding what is told of it. */
 export const weight = r =>

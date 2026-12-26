@@ -25,7 +25,8 @@ export function shiftOf(f, u) {
 /** What all the fronts about do to the air at time t. `see` bends it for a forecaster, who may not know of one. */
 export function airOf(systems, t, see = null) {
   let up = 0,
-    down = 0;
+    down = 0,
+    floor = -13;
   for (const s of systems) {
     if (!s.fr || s.ghost || t < s.t0 - 1.2 || t > s.t0 + s.fr.at + s.fr.rec + 0.6) continue;
     let late = 0;
@@ -36,9 +37,12 @@ export function airOf(systems, t, see = null) {
     }
     const d = shiftOf(s.fr, t - passing(s) - late);
     if (d > 0) up = Math.max(up, d);
-    else down += d;
+    else {
+      down += d;
+      if (s.fr.great) floor = Math.min(floor, d - 3);
+    }
   }
-  return Math.max(-13, down) + up;
+  return Math.max(floor, down) + up;
 }
 /** The front whose edge is nearest to going over, or went over not long ago. */
 export function nearest(systems, t, back = 0.35, on = 0) {

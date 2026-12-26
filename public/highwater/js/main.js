@@ -14,7 +14,7 @@ import { lakeOf, sillOf } from './dams.js';
 import { N, SITES, idx, latOf, siteOf } from './terrain.js';
 import { clamp } from './util.js';
 import { icon } from './icons.js';
-import { SYS, runs } from './weather.js';
+import { runs, called } from './weather.js';
 import { risk, forecast } from './floodworker.js';
 import { joinNote } from './grid.js';
 import { floors, hitch, join, noPair, pairs } from './spans.js';
@@ -212,7 +212,7 @@ class App {
               ? `${Math.round(m / 60)} hour${m >= 90 ? 's' : ''} ago`
               : `${Math.round(m / 1440)} days ago`;
     const s = this.own && this.game.weather.now?.stormK > 0.25 ? this.game.weather.now.storm : null;
-    return `Day ${Math.floor(T.t) + 1}${s ? `, ${SYS[s.type].name.toLowerCase()} overhead` : ''}. Saved ${ago}.`;
+    return `Day ${Math.floor(T.t) + 1}${s ? `, ${called(s.type, s.great).toLowerCase()} overhead` : ''}. Saved ${ago}.`;
   }
   toTitle() {
     this.ui.close();

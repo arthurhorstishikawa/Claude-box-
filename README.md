@@ -210,11 +210,13 @@ JavaScript with a vendored three.js, so it needs no build step.
   front, a ring around the sun before a warm one, mist and white frost at dawn. All worked out from the time alone, so forecasts agree with it.
 - **Fronts** (`fronts.js`): every few days new air comes in. A cold front can drop the temperature by 10° in a few hours, and what it sets off
   depends on the air it meets: squalls, thunder or hail in heat, rain when mild, snow in frost, dust over parched ground, or only the chill.
+- **Extremes** (`extremes.js`): once in several years a heatwave, a cold front or a great rain comes far beyond the common run. Each needs its
+  season, never two close together, and from far off it looks like the ordinary kind.
 - **House prices** (`rents.js`): with coinage you paint ground cheap, fair or dear. Grown people pay rent from their purses into the store,
   weigh it against what the place is worth (floods, slides, smoke, distance, roads) and move once a day if somewhere suits them better.
 - **Taking cover** (`shelter.js`): when the bell rings each person picks the best roof they can reach (cellar, home, then any solid roof with room)
   and keeps to it. A way that proves shut is shunned for a while and another roof tried; with none in reach they climb to high ground.
-- **Earth pits** (`level.js`): a digger adds 1 to 3 a day to the same store of earth that ditches fill, and the land does not change. It stops at 60
+- **Earth pits** (`level.js`): a digger adds 5 to 8 a day to the same store of earth that ditches fill, and the land does not change. It stops at 60
   for each pit, plus whatever levelling still lacks. Hard frost and standing water stop them.
 - **Electricity** (`grid.js`, lines in `fixtures.js`, shapes in `works.js`): power houses, river turbines and coal-fired stations feed lines that join
   themselves up wherever they reach, and batteries carry the surplus into the dark. The turbines follow the real river, and the stations need it for cooling. In a shortage

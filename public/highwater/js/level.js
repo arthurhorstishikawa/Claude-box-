@@ -69,7 +69,7 @@ export function order(g, box, to) {
 }
 const toll = (g, i, to) => LABOUR * (g.terrain.kind[i] === KIND.ROCK && to < g.terrain.bed[i] ? 3 : 1);
 /** Earth a pair of hands digs in a day at an earth pit, and the heap that is enough for each pit besides what levelling still lacks. */
-export const SPADE = 1.9,
+export const SPADE = 7.8,
   HEAP = 60;
 /** Diggers in one small pit get in each other's way: each one after the first adds far less. */
 export const crowd = n => (n > 1 ? (1 + 0.4 * (n - 1)) / n : 1);

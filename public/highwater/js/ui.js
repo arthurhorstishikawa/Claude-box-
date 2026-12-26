@@ -1,4 +1,5 @@
 // Heads-up display, sheets and cards. Phone first, thumbs first.
+import { GREAT } from './extremes.js';
 import { airWord, feelsLike } from './airs.js';
 import { passing, tellFront } from './fronts.js';
 import { RENT, TIER, hint, priceUnder, rentOf, tierOf } from './rents.js';
@@ -44,7 +45,7 @@ import { SETTLE, SITES, VALLEYS, settleCost } from './region.js';
 import { KIND, N, idx, latOf, siteOf } from './terrain.js';
 import { SEATS } from './folk.js';
 import { MARKS, WILDS, latText } from './globe.js';
-import { BELL, BIG, HORIZON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf } from './weather.js';
+import { BELL, BIG, HORIZON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf, called as skyName } from './weather.js';
 import { RECORDS, dateOf, mean, outlook, tags, versus, whole } from './almanac.js';
 import { clamp, lerp, noise2 } from './util.js';
 import { GROWN, OLD, TRADES, TRAITS, ageOf, best, childrenOf, grown, old, skillWord, stage, worth } from './people.js';
@@ -535,7 +536,7 @@ export class UI {
       cls = '';
     const list = g.weather
       .warnings(g.t, g.skill)
-      .filter(u => BIG.includes(u.as) && (u.on ? g.t < u.s.t0 + u.s.dur * 0.75 : u.eta < (g.skill ? 0.5 : 0.28)));
+      .filter(u => (BIG.includes(u.as) || u.great) && (u.on ? g.t < u.s.t0 + u.s.dur * 0.75 : u.eta < (g.skill ? 0.5 : 0.28)));
     const u = list.find(q => q.on) || list[0],
       q12 = this.fc ? Math.max(...this.fc.slice(0, 14).map(s => s.discharge)) : 0;
     if (u) {
@@ -544,7 +545,9 @@ export class UI {
       if (!u.on) bits.push(`${odds(u.chance)} in 10`);
       if (s.wind > 50) bits.push(`wind to ${Math.round((s.wind * 1.1) / 5) * 5} km/h`);
       if (s.hail > 0.8) bits.push(`hail ${s.hail.toFixed(0)} cm`);
-      if (u.as === 'deluge') bits.push('river will rise');
+      if (u.as === 'deluge') bits.push(u.great ? 'the river will rise above every mark' : 'river will rise');
+      if (u.great && u.as === 'heat') bits.push('deadly heat for days');
+      if (u.great && u.on && u.s.fr) bits.push('deep cold for days');
       if (s.cold >= 1 && u.as !== 'icestorm') bits.push('deep cold');
       if (u.as === 'icestorm') bits.push('ice loads the roofs');
       if (u.as === 'icejam') bits.push('river blocked, then a surge');
@@ -554,11 +557,16 @@ export class UI {
       if (!u.on && u.s.fr && u.as === u.s.type && u.s.fr.kind === 'cold')
         bits.push(`then ${Math.round(u.s.fr.drop + u.s.fr.warm)}° colder`);
       if (!u.on && u.s.front > 0.2 && u.as === u.s.type) bits.push('a wall of dust in front');
-      html = `<div><b>${u.on ? `${SYS[u.as].name} ${u.as === 'icejam' ? 'upstream' : u.as === 'twister' && !g.weather.twister ? 'forming' : u.as === 'twister' ? 'on the ground' : 'overhead'}` : `${u.chance > 0.6 ? '' : 'Perhaps '}${u.chance > 0.6 ? SYS[u.as].name : SYS[u.as].name.toLowerCase()} ${hours(u.eta)}`}</b><span>${bits.join(', ')}</span></div>`;
+      html = `<div><b>${u.on ? `${skyName(u.as, u.great)} ${u.as === 'icejam' ? 'upstream' : u.as === 'twister' && !g.weather.twister ? 'forming' : u.as === 'twister' ? 'on the ground' : 'overhead'}` : `${u.chance > 0.6 ? '' : 'Perhaps '}${u.chance > 0.6 ? skyName(u.as, u.great) : skyName(u.as, u.great).toLowerCase()} ${hours(u.eta)}`}</b><span>${bits.join(', ')}</span></div>`;
       cls = u.on ? '' : 'watch';
     } else if (g.weather.discharge > 34 || q12 > 38) {
       html = `<div><b>${g.weather.discharge > 34 ? 'River over its banks' : 'Flood on the way'}</b><span>${g.weather.discharge > q12 - 3 ? 'The crest is passing.' : 'Still rising. Check your levees.'}</span></div>`;
       cls = g.weather.discharge > 34 ? '' : 'watch';
+    }
+    const deep = !u && g.weather.extremeNow(g.t);
+    if (deep?.fr) {
+      html = `<div><b>${skyName(deep.type, true)}</b><span>deep cold for days, keep every fire fed</span></div>`;
+      cls = '';
     }
     const R = g.raid;
     if (R?.units) {
@@ -649,7 +657,11 @@ export class UI {
 
   report(r) {
     const facts = [
-      [`${Math.round(r.wind)} km/h`, 'strongest gust'],
+      r.great && r.type === 'heat'
+        ? [`${Math.round(r.hi)}°`, 'at the hottest']
+        : r.great && r.type !== 'deluge'
+          ? [`${Math.round(r.lo)}°`, 'at the coldest']
+          : [`${Math.round(r.wind)} km/h`, 'strongest gust'],
       r.hail > 0.4
         ? [`${r.hail.toFixed(1)} cm`, 'hail']
         : [`${this.stage(r.crest) >= 0 ? '+' : ''}${(this.stage(r.crest) * 2).toFixed(1)} m`, 'river at the bank'],
@@ -1103,7 +1115,7 @@ export class UI {
                 if (s.wind > 50)
                   b.push(`${Math.round((s.wind * (1 - sp)) / 5) * 5} to ${Math.round((s.wind * (1.1 + sp)) / 5) * 5} km/h`);
                 if (s.hail > 0.7) b.push(`hail to ${Math.max(1, s.hail * (1 + sp)).toFixed(0)} cm`);
-                return `<div class="warn">${icon(clear ? u.as : 'cloud')}<div><em>${clear ? SYS[u.as].name + (!u.on && u.chance < 0.62 ? `, or ${SYS[u.alt].name.toLowerCase()}` : '') : 'Something unsettled'}</em><p>${clear ? (u.on ? '' : `About ${odds(u.chance)} in 10. `) + (b.length ? b.join(', ') + '. ' : '') + tip[u.as] + (u.s.front > 0.2 && u.as === u.s.type ? ' It drives a wall of dust ahead of it.' : '') + (u.s.fr && u.as === u.s.type ? ` ${tellFront(u.s)}` : '') : 'Too far off to read. A sky watch would tell you more.'}</p></div><b>${u.on ? 'Now' : when(u)}</b></div>`;
+                return `<div class="warn">${icon(clear ? u.as : 'cloud')}<div><em>${clear ? skyName(u.as, u.great) + (!u.on && u.chance < 0.62 ? `, or ${SYS[u.alt].name.toLowerCase()}` : '') : 'Something unsettled'}</em><p>${clear ? (u.on ? '' : `About ${odds(u.chance)} in 10. `) + (b.length ? b.join(', ') + '. ' : '') + (u.great ? GREAT[u.as].tip : tip[u.as]) + (u.s.front > 0.2 && u.as === u.s.type ? ' It drives a wall of dust ahead of it.' : '') + (u.s.fr && u.as === u.s.type ? ` ${tellFront(u.s)}` : '') : 'Too far off to read. A sky watch would tell you more.'}</p></div><b>${u.on ? 'Now' : when(u)}</b></div>`;
               })
               .join('')
           : `<p>Nothing within sight${g.skill === 0 ? ', though without a sky watch you barely see half a day ahead' : ''}.</p>`
@@ -1821,7 +1833,7 @@ export class UI {
         );
       if (b.kind === 'earthpit')
         rows.push(
-          `<div class="line"><span>Earth ready to use</span><b>${g.earth}</b></div><p>${b.stuck === 'flood' ? '<b>Under water. Nobody can dig.</b>' : b.stuck ? '<b>Frozen too hard to dig.</b>' : b.full ? 'The heap is high enough. The digging goes on when you use some.' : !g.assigned(b) ? '<b>Nobody digs here.</b>' : g.earthShort ? `Levelling still lacks <b>${g.earthShort}</b>.` : 'Adds 1 to 3 a day, for levees and levelling in Ground.'}</p>`,
+          `<div class="line"><span>Earth ready to use</span><b>${g.earth}</b></div><p>${b.stuck === 'flood' ? '<b>Under water. Nobody can dig.</b>' : b.stuck ? '<b>Frozen too hard to dig.</b>' : b.full ? 'The heap is high enough. The digging goes on when you use some.' : !g.assigned(b) ? '<b>Nobody digs here.</b>' : g.earthShort ? `Levelling still lacks <b>${g.earthShort}</b>.` : 'Adds 5 to 8 a day, for levees and levelling in Ground.'}</p>`,
         );
       if (b.kind === 'claypit')
         rows.push(

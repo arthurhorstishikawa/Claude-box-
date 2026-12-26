@@ -70,7 +70,7 @@ export function swelter(g, dt, hurt) {
       (hasWater(g) ? 0.35 : 1) *
       (g.buildings.some(b => b.kind === 'icehouse' && b.prog >= 1 && b.ice > 0.02) ? 0.5 : 1) *
       (1 - 0.5 * (g.fans || 0)),
-    worn = 1 + 0.25 * g.swelt;
+    worn = (1 + 0.25 * g.swelt) * (1 + 0.12 * Math.max(0, T - 40));
   for (const p of g.people)
     if (!p.dead && !p.away) {
       const over = feltBy(g, p, T) - (frail(p, g.t) > 1 ? 32 : 37);

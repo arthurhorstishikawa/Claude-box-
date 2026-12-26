@@ -8,7 +8,8 @@ import { SITES, coastOf, latOf, siteOf } from './terrain.js';
 import { dress, lineAt, overhead, squallRain, squallWind, PART } from './storms.js';
 import { flipOf, leanOf, swingOf } from './climate.js';
 import { dampness, dawn, layOf, showers, waves } from './airs.js';
-import { AT, airOf, coldAir, edge, gapOf, setsOff, warmAir } from './fronts.js';
+import { GREAT, deepen, extreme, polar } from './extremes.js';
+import { AT, airOf, coldAir, edge, gapOf, passing, setsOff, warmAir } from './fronts.js';
 
 export const SEASON = 6,
   YEAR = 24;
@@ -36,6 +37,8 @@ export const SYS = {
   cold: { name: 'Cold front', dur: [0.4, 0.6], cloud: 0.72 },
   warm: { name: 'Warm front', dur: [0.7, 1.1], cloud: 0.92 },
 };
+/** The name of a kind of weather, or of its extreme. */
+export const called = (type, great) => (great && GREAT[type] ? GREAT[type].name : SYS[type].name);
 /** Worth a warning, and worth ringing the bell for. */
 export const BIG = ['thunder', 'hail', 'gale', 'blizzard', 'deluge', 'squall', 'twister', 'icestorm', 'dust', 'dry', 'icejam'];
 export const BELL = BIG.filter(k => k !== 'deluge' && k !== 'icejam');
@@ -365,7 +368,8 @@ export class Weather {
     if (this.jams(at)) type = 'icejam';
     const span = SYS[type].dur;
     let len = r.range(span[0], span[1]),
-      dome = false;
+      dome = false,
+      great = false;
     // Once in a long while the heat settles over the land and will not move for days, and mostly in a hot summer.
     if (
       type === 'heat' &&
@@ -381,6 +385,12 @@ export class Weather {
       power = r.range(0.6, 0.95);
       this.lastDome = at;
     }
+    if (type === 'heat' && thaw > 5 && thaw < 10 && this.anomaly(at) > 0 && extreme(this, 'heat', at)) {
+      great = dome = true;
+      len = r.range(5.4, 6.8);
+      power = r.range(0.85, 1);
+      this.lastDome = at;
+    }
     // Storms that feed on heat wait for the afternoon, and if the day stays cool they come to nothing but rain.
     if (HEATED[type]) {
       const hour = r.range(0.52, 0.8),
@@ -391,11 +401,22 @@ export class Weather {
     } else if (!this.plausible(type, at)) type = this.instead(type, at);
     if (type === 'twister') this.lastTwist = at;
     if (type === 'icejam') this.lastJam = at;
-    if (type === 'deluge') this.lastBig = at;
+    if (type === 'deluge') {
+      this.lastBig = at;
+      if (this.airTemp(at) > 5 && this.airTemp(at + 1) > 5 && extreme(this, 'deluge', at)) {
+        great = true;
+        len = r.range(2.2, 2.8);
+        power = r.range(0.88, 1);
+      }
+    }
     if (type === 'dust') power = clamp(0.3 + this.parch * 0.5, 0.3, 0.95);
     // the hotter the afternoon, the more violent the storm
     if (['thunder', 'hail', 'squall'].includes(type)) power += clamp((this.airTemp(at) - 22) * 0.02, 0, 0.14);
     const made = this.add(type, at, len, power);
+    if (great && GREAT[type]) {
+      made.great = true;
+      made.sly = false;
+    }
     if (dome && type === 'heat') {
       made.dome = true;
       made.sly = false;
@@ -457,10 +478,19 @@ export class Weather {
       0.95,
     );
     if (year === 0 && HEATED[type]) power = Math.min(power, 0.45);
+    const great = (type === 'cold' || type === 'blizzard') && polar(this, season) && extreme(this, 'cold', at);
+    if (great) {
+      deepen(fr, r, this.lat);
+      power = r.range(0.8, 0.95);
+    }
     if (type === 'dust') power = clamp(0.3 + this.parch * 0.5, 0.3, 0.95);
     if (CHILLED[type]) fr.warm = clamp(CHILLED[type] - 0.1 - this.airTemp(at), 0, fr.warm); // never so mild ahead that the snow would be rain
     const s = this.add(type, at, len, power);
     s.dir = r.range(-0.5, 0.5);
+    if (great) {
+      s.great = true;
+      s.sly = false;
+    }
     fr.at = len * AT[type];
     fr.lead = clamp((at - this.head) * 0.9 + fr.at, 0.1, 0.8);
     s.fr = fr;
@@ -536,6 +566,12 @@ export class Weather {
       made.sly = false;
     }
     if (s.breaks) made.breaks = true;
+    if (s.great && type === s.type) {
+      made.great = true;
+      made.sly = false;
+      made.power = Math.max(made.power, 0.8);
+      (this.greats ||= {})[type === 'blizzard' ? 'cold' : type] = at;
+    }
     if (s.fr && !s.ghost) made.fr = { ...s.fr, at: len * (s.fr.at / s.dur) };
     if (s.ghost) {
       made.ghost = true;
@@ -609,6 +645,11 @@ export class Weather {
     return this.systems.find(s => s.dome && t > s.t0 && t < s.t0 + s.dur);
   }
 
+  /** An extreme that is over the land now. */
+  extremeNow(t) {
+    return this.systems.find(s => s.great && t > (s.fr ? passing(s) : s.t0) && t < s.t0 + (s.fr ? s.fr.at + s.fr.rec : s.dur));
+  }
+
   /** Air temperature before any storm touches it: season, hour, and the passing warm and cool spells, and whatever fronts have been through. */
   airTemp(t, see = null) {
     return (
@@ -659,6 +700,8 @@ export class Weather {
       rime: 0,
       sky: layOf(this.systems, t, warp),
     };
+    let worst = 0.65,
+      most = 1.1;
     const L = o.sky;
     if (L.fresh) {
       // clean air behind the cold: the glass climbs, the wind goes round, and the cloud breaks into heaps
@@ -737,7 +780,8 @@ export class Weather {
           o.up += e * 0.1;
         }
       } // a gust, a shower and a turn of the wind
-      const near = smooth(0, 0.35, k),
+      const great = s.great && type === s.type,
+        near = smooth(0, 0.35, k),
         r = waves(t - shift, this.seed);
       o.cloud = lerp(o.cloud, def.cloud, near);
       o.dir = lerp(o.dir, s.dir, near);
@@ -750,7 +794,11 @@ export class Weather {
           break;
         case 'deluge':
           o.rain += k * r * (0.34 + 0.46 * p);
-          o.up += k * (0.3 + 0.72 * p);
+          o.up += k * (0.3 + 0.72 * p) * (great ? 1.55 : 1);
+          if (great) {
+            o.rain += k * 0.15;
+            most = 1.6;
+          }
           o.wind += k * (14 + 26 * p);
           o.temp -= 4 * k;
           if (p > 0.6) o.bolt += k * 0.12;
@@ -777,11 +825,12 @@ export class Weather {
           o.temp -= 2 * k;
           break;
         case 'heat':
-          o.temp += k * (6 + 6 * p);
+          o.temp += k * (6 + 6 * p + (great ? 4.5 : 0));
+          if (great) worst = lerp(worst, 0.85, k);
           o.wind *= 1 - 0.4 * k;
           break;
         case 'frost':
-          o.temp -= k * (7 + 6 * p);
+          o.temp -= k * (7 + 6 * p) * (this.extremeNow(t)?.fr ? 0.3 : 1); // air from the pole has hardly any warmth left to lose
           o.wind *= 1 - 0.5 * k;
           break;
         case 'snow':
@@ -832,7 +881,7 @@ export class Weather {
           o.jam += k * (0.4 + 0.6 * p);
           break;
         case 'cold':
-          o.wind += k * (4 + 10 * p);
+          o.wind += k * (4 + 10 * p) * (great ? 1.8 : 1);
           break;
         case 'warm':
           o.rain += k * r * (0.08 + 0.17 * p);
@@ -845,7 +894,7 @@ export class Weather {
           break;
       }
     }
-    if (o.temp > 34) o.temp = 34 + (o.temp - 34) * 0.65; // the worst heat has a ceiling
+    if (o.temp > 34) o.temp = 34 + (o.temp - 34) * worst; // the worst heat has a ceiling
     if (o.temp < 0.5 && o.rain > 0 && o.glaze < 0.05) {
       o.snow += o.rain * 0.8;
       o.rain = 0;
@@ -853,7 +902,7 @@ export class Weather {
     }
     o.rain = clamp(o.rain);
     o.snow = clamp(o.snow);
-    o.up = clamp(o.up, 0, 1.1);
+    o.up = clamp(o.up, 0, most);
     o.dust = clamp(o.dust) * (1 - 0.85 * smooth(0.1, 0.5, o.rain));
     o.glaze = clamp(o.glaze);
     o.jam = clamp(o.jam);
@@ -1066,6 +1115,7 @@ export class Weather {
         eta: Math.max(0, s.t0 + w.shift - now),
         on: s.t0 <= now,
         p: clamp(s.power * w.scale, 0.1, 1),
+        great: !!s.great && w.as === s.type && w.lead < 0.7 + 0.35 * skill, // from far off it looks like any other
         err: w.err,
       });
     }
@@ -1092,6 +1142,7 @@ export class Weather {
       dryness: this.dryness,
       lastTwist: this.lastTwist,
       lastBig: this.lastBig,
+      greats: this.greats,
       met: this.met ? { ...this.met } : null,
     };
   }

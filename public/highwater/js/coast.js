@@ -2,7 +2,7 @@
 // the south-west with low pressure piles the sea up in front of it: a storm surge. Fishing boats go out past the bar.
 // Rules only: the boats are drawn in fixtures.js.
 import { N, coastOf, idx } from './terrain.js';
-import { SYS } from './weather.js';
+import { called } from './weather.js';
 import { clamp, smooth } from './util.js';
 import { remember, worth } from './people.js';
 
@@ -97,7 +97,7 @@ export function skipper(g, b) {
     const w = g.weather
       .warnings(g.t, g.skill)
       .find(u => !u.on && u.eta < OUT + 0.08 && DREAD.includes(u.as) && (g.skill > 0 ? u.chance > 0.4 : u.eta < 0.12));
-    if (w) return `The watchers expect ${SYS[w.as].name.toLowerCase()} before the boats could be back.`;
+    if (w) return `The watchers expect ${called(w.as, w.great).toLowerCase()} before the boats could be back.`;
   }
   return '';
 }
@@ -179,7 +179,7 @@ export function fleet(g, dt) {
         const n = Math.max(0.05, Math.min(g.t - f.out, f.back - g.t));
         f.back = g.t + n;
         g.stats.called = (g.stats.called || 0) + 1;
-        g.say(`Radio: ${SYS[w.as].name.toLowerCase()} is coming. The boats are heading home`, 'good', b && g.center(b));
+        g.say(`Radio: ${called(w.as, w.great).toLowerCase()} is coming. The boats are heading home`, 'good', b && g.center(b));
       }
     }
     if (rough > 0.12 && !f.run) {

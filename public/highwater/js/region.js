@@ -3,7 +3,7 @@
 import { note } from './almanac.js';
 import { Rng, clamp, lerp, smooth } from './util.js';
 import { N, SITES, siteOf } from './terrain.js';
-import { BIG, SYS, Weather, YEAR } from './weather.js';
+import { BIG, SYS, Weather, YEAR, called } from './weather.js';
 import { Globe } from './globe.js';
 import { SEATS, bearings, layOut, live, newVillage } from './folk.js';
 import { warmOf, BUILD, LOW, RECIPE, crew, hailproof, resist, rooms, shutters, retire } from './defs.js';
@@ -223,7 +223,7 @@ export class Realm {
         W.assure(s);
         const h = Math.max(1, Math.round((s.t0 - t) * 24));
         this.game.say(
-          `Signal fires from ${T.name}: ${SYS[o.type].name.toLowerCase()} there now. ${s.type === o.type ? 'It' : `Expect ${SYS[s.type].name.toLowerCase()} here. It`} should reach us in about ${h} hour${h > 1 ? 's' : ''}.`,
+          `Signal fires from ${T.name}: ${called(o.type, o.great).toLowerCase()} there now. ${s.type === o.type ? 'It' : `Expect ${SYS[s.type].name.toLowerCase()} here. It`} should reach us in about ${h} hour${h > 1 ? 's' : ''}.`,
           'warn',
         );
         break;

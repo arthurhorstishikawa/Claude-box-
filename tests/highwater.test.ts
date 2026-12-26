@@ -133,7 +133,7 @@ describe('Highwater weather', () => {
         w.ensure(t);
         for (const s of w.systems) if (s.breaks && !seen.has(s.id)) {
           seen.add(s.id); n++; expect(seasonOf(s.t0) === 1 || seasonOf(s.t0) === 2).toBe(true);
-          const before = w.sample(s.t0).temp, during = w.sample(s.t0 + s.dur * 0.5).temp;
+          const before = w.sample(s.t0).temp, during = Math.min(w.sample(s.t0 + s.dur * 0.5).temp, w.sample(s.t0 + s.dur).temp);
           if (before > 30) hot++; if (before >= 35 && s.type === 'squall') squalls35++;
           expect(before - during).toBeGreaterThan(6);
         }
@@ -149,7 +149,7 @@ describe('Highwater weather', () => {
         expect(Math.abs(w.baseTemp(t + 0.05) - w.baseTemp(t))).toBeLessThan(0.35);
         const v = w.update(t, 0.05, t * 55).temp;
         if (Math.floor(t / YEAR) !== year) { const a = w.yearHeat(year); if (a > 2) hot.push(hi); if (a < -2) cool.push(hi); hi = -99; year = Math.floor(t / YEAR); }
-        hi = Math.max(hi, v); expect(v).toBeLessThan(45);
+        hi = Math.max(hi, v); expect(v).toBeLessThan(w.extremeNow(t) ? 51 : 45);
       }
     }
     const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;

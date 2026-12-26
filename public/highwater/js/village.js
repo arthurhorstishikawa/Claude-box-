@@ -1,5 +1,6 @@
 // The tribe: people, buildings, crops, trade, and what the weather does to all of them.
 // No rendering here, so the whole game can be run and balanced headless.
+import { GREAT } from './extremes.js';
 import { newBook, note } from './almanac.js';
 import { halfDay } from './climate.js';
 import { Rng, clamp, hash2, lerp, packBytes, smooth, unpackBytes } from './util.js';
@@ -7,7 +8,7 @@ import { N, Terrain, idx, inside, KIND, makeTree } from './terrain.js';
 import { Water } from './water.js';
 import { battle, foeNear, isPost, landed, orders, stepRaid, warClock, whither } from './war.js';
 import { catchIn, plume, pool, stacks, taint } from './smoke.js';
-import { BELL, BIG, Weather, YEAR, runs, severity, SYS } from './weather.js';
+import { BELL, BIG, Weather, YEAR, runs, severity, called } from './weather.js';
 import {
   PACE,
   TRADE,
@@ -3031,6 +3032,8 @@ export class Game {
         this.settle(b, cause);
       }
     }
+    // days of deep cold on end get into walls and bones
+    this.bitter = clamp((this.bitter || 0) + (now.temp < -7 ? 1 : -0.8) * dt, 0, 5);
     // people caught outside
     for (const p of this.people) {
       if (p.inside || p.away) continue;
@@ -3039,7 +3042,7 @@ export class Game {
       if (gust > 98) this.hurt(p, (gust - 98) * 0.02 * dt, 'wind');
       const tw = this.weather.twistAt(p.x, p.z);
       if (tw > 70) this.hurt(p, (tw / 100) * 6 * dt, 'wind');
-      if (now.temp < -4) this.hurt(p, (-4 - now.temp) * 0.012 * dt * (1 + gust / 60), 'cold');
+      if (now.temp < -4) this.hurt(p, (-4 - now.temp) * 0.012 * dt * (1 + gust / 60) * (1 + 0.7 * this.bitter), 'cold');
     }
     snap(this, dt);
     // ice brings limbs and whole trees down; a twister cuts a lane through them
@@ -3208,6 +3211,12 @@ export class Game {
       0.15,
       1,
     );
+    const worst = this.weather.extremeNow(this.t);
+    if (worst && this.warned.great !== worst.id && this.t > (worst.fr ? passing(worst) + 0.12 : worst.t0 + 0.35)) {
+      this.warned.great = this.warned.dome = worst.id;
+      this.stats.extremes = (this.stats.extremes || 0) + 1;
+      this.say(GREAT[worst.type].say, 'bad', { sky: worst.fr ? 'front' : 'storm' });
+    }
     const spell = this.weather.heatSpell(this.t);
     if (spell && this.warned.dome !== spell.id && this.t > spell.t0 + 0.35) {
       this.warned.dome = spell.id;
@@ -3379,7 +3388,9 @@ export class Game {
     this.res.food -=
       this.res.food * (1 - 0.7 * this.kept) * dt * (this.known.smoke ? 0.006 : 0.018) * spoil(now.temp, this.buildings);
     const chill = Math.max(0, 7 - now.temp);
-    let burn = this.pop * chill * 0.017 * dt * (1 - this.warmth) + (this.known.boil ? this.pop * 0.012 * dt : 0);
+    let burn =
+      this.pop * chill * 0.017 * dt * (1 + 0.3 * (this.bitter || 0)) * (1 - this.warmth) +
+      (this.known.boil ? this.pop * 0.012 * dt : 0);
     if (this.res.coal > 5) {
       const c = burn * 0.75;
       this.res.coal -= c / COAL;
@@ -3391,7 +3402,7 @@ export class Game {
       kindly = Math.min(0.05, (this.people.reduce((n, p) => n + (p.trait === 'kind'), 0) / Math.max(1, this.pop)) * 0.25);
     for (const p of this.people) {
       if (this.starving) this.hurt(p, (0.06 + (p.id % 7) * 0.03) * dt, 'hunger');
-      if (this.cold && now.temp < 2) this.hurt(p, 0.2 * dt, 'cold');
+      if (this.cold && now.temp < 2) this.hurt(p, (0.2 + 0.03 * Math.max(0, -8 - now.temp)) * dt, 'cold');
       if ((!p.home || (this.bmap.get(p.home)?.roof ?? 1) < 0.25) && this.isNight && (now.temp < 4 || now.rain > 0.3))
         this.hurt(p, 0.35 * dt, 'cold');
       if (!this.starving && p.hp < 1 && !p.swept && !(p.sick > 0))
@@ -4284,7 +4295,12 @@ export class Game {
     const now = this.weather.now,
       W = this.weather;
     const s = now.storm;
-    if (!this.report && s && now.stormK > 0.12 && !['fog', 'heat', 'frost', 'rain', 'snow', 'cold', 'warm'].includes(s.type)) {
+    if (
+      !this.report &&
+      s &&
+      now.stormK > 0.12 &&
+      (s.great || !['fog', 'heat', 'frost', 'rain', 'snow', 'cold', 'warm'].includes(s.type))
+    ) {
       this.report = {
         type: s.type,
         p: s.power,
@@ -4297,7 +4313,8 @@ export class Game {
         food: 0,
         trees: 0,
         lost: [],
-        until: s.t0 + s.dur + (s.type === 'icejam' ? 0.45 : 0),
+        great: !!s.great,
+        until: s.great && s.fr ? s.t0 + s.fr.at + s.fr.rec * 0.8 : s.t0 + s.dur + (s.type === 'icejam' ? 0.45 : 0),
         t0: this.t,
       };
       this.emit('storm', { s });
@@ -4306,18 +4323,21 @@ export class Game {
     if (r) {
       if (s && s.type !== r.type && now.stormK > 0.4) {
         r.until = Math.max(r.until, s.t0 + s.dur);
-        if (severity(s.type, s.power).wind > severity(r.type, r.p).wind) {
+        if (!r.great && (s.great || severity(s.type, s.power).wind > severity(r.type, r.p).wind)) {
+          r.great = !!s.great;
           r.type = s.type;
           r.p = s.power;
         }
       }
       r.wind = Math.max(r.wind, W.gust);
       r.hail = Math.max(r.hail, now.hail);
+      r.hi = Math.max(r.hi ?? -99, now.temp);
+      r.lo = Math.min(r.lo ?? 99, now.temp);
       r.crest = Math.max(r.crest, W.discharge);
       if (this.t > r.until && (W.discharge < 24 || W.discharge < r.crest * 0.55)) {
         const hurt = r.dead * 3 + r.lost.length * 1.5 + r.dmg + r.crop * 1.5;
-        r.name = SYS[r.type].name;
-        const base = 1.5 + 4 * r.p;
+        r.name = called(r.type, r.great);
+        const base = 1.5 + 4 * r.p + (r.great ? 4 : 0);
         r.lore = Math.max(1, Math.round(base * (hurt < 0.4 ? 1.4 : hurt < 3 ? 1 : 0.6)));
         r.verdict = r.dead ? 'A bitter day' : hurt < 0.4 ? 'Hardly a scratch' : hurt < 3 ? 'The tribe holds' : 'Hard-won ground';
         this.lore += r.lore;
@@ -4547,6 +4567,7 @@ export class Game {
         'soak',
         'scars',
         'swelt',
+        'bitter',
         'siesta',
         'wage',
         'paid',
@@ -4762,6 +4783,7 @@ export class Game {
     g.soak = d.soak || 0;
     g.scars = d.scars || [];
     g.swelt = d.swelt || 0;
+    g.bitter = d.bitter || 0;
     g.siesta = d.siesta ?? true;
     for (const [q] of g.scars) T.kind[q] = KIND.DIRT;
     g.res = { ...none(), ...g.res }; // villages from before the kilns
