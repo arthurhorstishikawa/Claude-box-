@@ -1604,7 +1604,10 @@ export class World {
   }
   updatePeople(time) {
     const units = this.g.raid?.units || [],
-      all = units.length || this.g.guests?.length ? [...this.g.people, ...units, ...(this.g.guests || [])] : this.g.people,
+      all =
+        units.length || this.g.guests?.length || this.g.movers?.who
+          ? [...this.g.people, ...units, ...(this.g.guests || []), ...(this.g.movers?.who || [])]
+          : this.g.people,
       guard = new Set();
     for (const b of this.g.buildings) if (b.kind === 'guard' || b.kind === 'tower' || b.kind === 'ballista') guard.add(b.id);
     const babe = this.g.t - 1.6 / PACE;

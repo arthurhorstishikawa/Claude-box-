@@ -51,6 +51,7 @@ import { GROWN, OLD, TRADES, TRAITS, ageOf, best, childrenOf, grown, old, skillW
 import { icon, iconImage } from './icons.js';
 import { callIn, frailOnes, sendAway, tripWords } from './trips.js';
 import { ALBUM } from './press.js';
+import { FROM, answer, fame } from './moves.js';
 import { ALARMS, hoursLeft } from './gauge.js';
 
 /** Things with no roof to raise, rope or strap. */
@@ -212,7 +213,7 @@ export class UI {
     g.on((t, d) => {
       const s = this.app.sound;
       if (
-        ['raidseen', 'raidin', 'report', 'request', 'era', 'over', 'twister', 'breach'].includes(t) ||
+        ['raidseen', 'raidin', 'report', 'request', 'movers', 'era', 'over', 'twister', 'breach'].includes(t) ||
         (t === 'say' && (d.tone === 'bad' || d.tone === 'warn'))
       )
         this.app.notice(['raidin', 'raidseen', 'twister', 'breach'].includes(t) || (t === 'say' && d.tone === 'bad'));
@@ -243,6 +244,7 @@ export class UI {
       }
       if (t === 'report') this.report(d);
       if (t === 'request') this.request(d);
+      if (t === 'movers') this.newcomers(d);
       if (t === 'raidseen') this.raidSeen(d);
       if (t === 'raidin') {
         s.play('bad');
@@ -306,6 +308,7 @@ export class UI {
     }
     this.drawGauge();
     this.alert();
+    if (this.askCard && g.movers?.phase !== 'wait') this.hideCard();
     const goal = g.guide !== false && g.goalAt(g.goal),
       gh = goal
         ? `<b>${esc(goal.text)}</b><span>${this.place}${eraName(g.era)}, ${SEASONS[g.season].toLowerCase()} of year ${yearOf(g.t) + 1}</span>`
@@ -628,6 +631,7 @@ export class UI {
     setTimeout(() => b.remove(), tone === 'bad' ? 8000 : 5500);
   }
   card(html) {
+    this.askCard = false;
     this.raidCard = false;
     const c = $('#card');
     c.innerHTML = html;
@@ -635,6 +639,7 @@ export class UI {
     clearTimeout(this.cardT);
   }
   hideCard() {
+    this.askCard = false;
     $('#card').hidden = true;
     clearTimeout(this.cardT);
   }
@@ -658,6 +663,26 @@ export class UI {
       `<h2>${r.verdict}</h2><p>The ${r.name.toLowerCase()} has passed. ${lost.length ? esc(lost.join('; ').replace(/^./, c => c.toUpperCase())) + '.' : 'Nothing was lost.'}${r.tale ? ` People have begun to call it <b>${esc(r.tale.name)}</b>.` : ''}</p><div class="facts">${facts.map(f => `<div><b>${f[0]}</b>${f[1]}</div>`).join('')}</div><div class="row"><button class="btn go" data-act="hide">Carry on</button></div>`,
     );
     this.cardT = setTimeout(() => this.hideCard(), 14000);
+  }
+  /** More people want to live here than there are homes for. */
+  newcomers(M) {
+    const g = this.g,
+      n = M.who.length,
+      room = Math.max(0, g.housing - g.pop);
+    this.card(
+      `<h2>${n} people from ${esc(M.name)}</h2><p>${esc(M.why)}. They ask to live here, and ${room ? `there are homes for ${room} of them` : 'no home stands empty'}. They will wait most of a day, and move in if you build enough homes.</p><button class="btn go" data-act="movers" data-k="all">Take everyone in</button><div class="row">${room ? `<button class="btn" data-act="movers" data-k="room">Only ${room}</button>` : ''}<button class="btn" data-act="movers" data-k="none">Say no</button><button class="btn" data-act="hide">Let them wait</button></div>`,
+    );
+    this.askCard = true;
+  }
+  /** What draws people here from elsewhere, what keeps them away, and who came last. */
+  movingRows() {
+    const g = this.g,
+      f = fame(g),
+      L = g.movings || [],
+      list = a => a.join(', ').replace(/, ([^,]*)$/, ' and $1');
+    if (g.era < FROM)
+      return `<div class="panel"><h3>Moving here</h3><p>Wanderers find you now and then. Once this is a village of ${eraPop(FROM)}, families will move here from other places.</p></div>`;
+    return `<div class="panel"><h3>Moving here</h3>${meter(f.v, '#a5d66a')}<p>${f.good.length ? `People are drawn by ${list(f.good)}. ` : ''}${f.bad.length ? `They are put off by ${list(f.bad)}. ` : ''}${g.laws?.includes('closed') ? '<b>Your gates are closed.</b>' : ''}</p>${g.movers?.phase === 'wait' ? `<button class="btn go" data-act="asked">${g.movers.who.length} people wait for an answer</button>` : ''}${L.map(q => `<div class="line"><span>${esc(q.name)}<small> ${esc(q.why.replace(/^./, c => c.toLowerCase()))}</small></span><b>${q.n}</b></div>`).join('')}</div>`;
   }
   request(q) {
     const f = FOLK.find(v => v.id === q.id);
@@ -836,6 +861,7 @@ export class UI {
       <div class="panel"><div class="line"><span>Spirit</span><b>${Math.round(g.spirit * 100)}</b></div>${meter(g.spirit, '#f0c457')}<div class="line"><span>Food lasts</span><b>${g.foodDays > 99 ? 'over 99' : Math.floor(g.foodDays)} days</b></div><p>Homes for <b>${g.housing}</b>, storage for <b>${g.capacity}</b> of each good. ${g.pop < g.housing ? 'Wanderers will come if food and spirit hold.' : 'Build homes and more will come.'}</p></div>
       <div class="panel"><h3>Laws</h3><p>${g.era < NEED ? `A camp needs no laws. They come once you are a ${eraName(NEED).toLowerCase()} of ${eraPop(NEED)}.` : g.laws?.length ? `<b>${g.laws.map(k => LAWS[k].name).join(', ')}</b>.${restDay(g) ? ' Today is a free day.' : ''}` : 'None yet. People vote, and you decide.'}</p>${g.era < NEED ? '' : '<button class="btn" data-act="laws">Open the law book</button>'}</div>
       ${this.census()}
+      ${this.movingRows()}
       <div class="panel"><h3>Work</h3><div class="line"><span>Free hands</span><b>${free}</b></div>${away ? `<div class="line"><span>On the road</span><b>${away}</b></div>` : ''}${Object.entries(
         kinds,
       )
@@ -2701,6 +2727,10 @@ export class UI {
         this.show('building', n.b);
       } else if (n?.act === 'ropes') {
         $('#sbody [data-act=ropeall]')?.scrollIntoView({ block: 'center' });
+      } else if (n?.act === 'movers') {
+        this.close();
+        if (g.movers?.who) this.newcomers(g.movers);
+        return;
       } else if (n?.act === 'mats') {
         $('#sbody [data-act=matall]')?.scrollIntoView({ block: 'center' });
       } else if (n?.act === 'grove') {
@@ -2715,6 +2745,18 @@ export class UI {
         this.tab = { food: 'Food', wood: 'Work', homes: 'Homes', store: 'Food', health: 'Folk', water: 'Weather' }[n.act];
         this.show('build');
       }
+    }
+    if (a === 'asked' && g.movers?.phase === 'wait') {
+      s.play('tap');
+      this.close();
+      this.newcomers(g.movers);
+      return;
+    }
+    if (a === 'movers') {
+      this.hideCard();
+      answer(g, app.realm, d.k);
+      s.play(d.k === 'none' ? 'tap' : 'place');
+      return;
     }
     if (a === 'matall') {
       const n = g.matAll();

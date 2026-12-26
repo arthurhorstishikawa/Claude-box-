@@ -114,6 +114,7 @@ import { IDLE, allot, cutEarly, ration, standing, weigh, whyEmpty } from './work
 import { clear, damFault, damSpan, damStone, deckAt, shape, sluiceway, stored } from './dams.js';
 import { fleet, salt, sea, seaside, wallUp } from './coast.js';
 import { boarding, stroll } from './trips.js';
+import { FROM, trudge } from './moves.js';
 import { HEED, heeded } from './press.js';
 import { read as readPost } from './gauge.js';
 import { berth, railTo, reroute, fire as stokeTrain, depart, office, HASTE, HAUL } from './rails.js';
@@ -1130,6 +1131,8 @@ export class Game {
       (this.season === 1 || W.warnings(this.t, this.skill).some(u => ['gale', 'squall', 'blizzard'].includes(u.as)))
     )
       add(`${ropes} roofs are not roped`, false, null, 'ropes');
+    if (this.movers?.phase === 'wait')
+      add(`${this.movers.who.length} newcomers wait to hear if they may stay`, false, null, 'movers');
     const open = this.bare.length;
     if (
       open &&
@@ -3410,7 +3413,7 @@ export class Game {
       );
     }
     // newcomers follow good fires
-    if (this.t > this.arriveT) {
+    if (this.t > this.arriveT && !(this.drawn && this.era >= FROM)) {
       const calm = now.wind < 60 && !this.bell && !this.isNight;
       const open = has(this, 'open');
       this.arriveT = this.t + (calm ? r.range(0.7, 1.25) * (open ? 0.5 : 1) * pull(this) : 0.12);
@@ -4405,6 +4408,7 @@ export class Game {
 
     this.movePeople(dt);
     stroll(this, dt);
+    trudge(this, dt);
     rowers(this, dt);
     if (this.raid) stepRaid(this, dt);
     for (const t of this.trees)
@@ -4538,6 +4542,10 @@ export class Game {
         'trains',
         'refuge',
         'guests',
+        'movers',
+        'movings',
+        'moveT',
+        'askT',
         'coming',
         'guestT',
         'fleeing',
@@ -4705,6 +4713,10 @@ export class Game {
       'trains',
       'refuge',
       'guests',
+      'movers',
+      'movings',
+      'moveT',
+      'askT',
       'coming',
       'guestT',
       'fleeing',

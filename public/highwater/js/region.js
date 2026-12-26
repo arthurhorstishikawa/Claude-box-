@@ -23,6 +23,7 @@ import { REBUILD, refill } from './dams.js';
 import { HASTE, LOAD, depart, fire, freight, mirror, railTo, tendLines, wireNews } from './rails.js';
 import { recall } from './coast.js';
 import { callIn, trips } from './trips.js';
+import { answer, moves } from './moves.js';
 import { printing } from './press.js';
 import { below } from './reaches.js';
 import { COALS, away, cooling, piped } from './grid.js';
@@ -623,6 +624,8 @@ export class Realm {
   store(T, g) {
     recall(g);
     callIn(g);
+    answer(g, this, 'room');
+    if (g.movers?.phase !== 'train') g.movers = null;
     let raid = null;
     if (landed(g)) raid = g.raid.units.filter(u => u.side === 'foe').length;
     g.raid = null;
@@ -744,6 +747,7 @@ export class Realm {
       wireNews(g, this);
       freight(g, this);
       trips(g, this);
+      moves(g, this);
       printing(g, this.home.name, this.album);
     }
   }
