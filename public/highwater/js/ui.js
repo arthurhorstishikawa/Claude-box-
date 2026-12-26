@@ -60,6 +60,7 @@ const FLAT = [
   ...LOW,
   ...DEEP,
   'pylon',
+  'wheel',
   'hydro',
   'plant',
   'cell',
@@ -1553,14 +1554,16 @@ export class UI {
     if (GIVES[b.kind])
       out.push(
         n
-          ? `<div class="line"><span>Power on the shaft</span><b>${num(n.have || 0)}, needs ${num(n.need || 0)}</b></div>${meter(n.need ? Math.min(1, n.have / n.need) : n.have ? 1 : 0, '#ff9a3c')}<p>Joined to ${n.use.length ? `<b>${n.use.length}</b> workshop${n.use.length > 1 ? 's' : ''}` : 'nothing yet'}, over ${n.cells.length} paces of shaft.${b.ungeared ? ' The stones stand still, so all its power goes to the shaft.' : ''}</p>`
-          : '<p>Lay a shaft from here, in Ground, to drive workshops with it.</p>',
+          ? `<div class="line"><span>Power on the shaft</span><b>${num(n.have || 0)}, needs ${num(n.need || 0)}</b></div>${meter(n.need ? Math.min(1, n.have / n.need) : n.have ? 1 : 0, '#ff9a3c')}<p>Joined to ${n.use.length ? `<b>${n.use.length}</b> workshop${n.use.length > 1 ? 's' : ''}` : 'nothing yet'}, ${n.cells.length ? `over ${n.cells.length} paces of shaft` : 'with no shaft needed'}.${b.ungeared ? ' The stones stand still, so all its power goes to the shaft.' : ''}</p>`
+          : b.kind === 'wheel'
+            ? ''
+            : '<p>Lay a shaft from here, in Ground, to drive workshops with it.</p>',
       );
     else
       out.push(
         n
-          ? `<div class="line"><span>Power</span><b>${Math.round((b.drive || 0) * 100)}%</b></div>${meter(b.drive || 0, '#ff9a3c')}<p>${!n.src.length ? '<b>No mill on this shaft.</b> ' : g.wantsPower(b) <= 0 ? 'No use for it just now. ' : (b.drive || 0) < 0.05 ? '<b>The shaft stands still.</b> ' : ''}${DOES[b.kind]}</p>`
-          : `<p>A shaft from a mill could drive this. ${DOES[b.kind]}</p>`,
+          ? `<div class="line"><span>Power</span><b>${Math.round((b.drive || 0) * 100)}%</b></div>${meter(b.drive || 0, '#ff9a3c')}<p>${!n.src.length ? '<b>Nothing turns this shaft.</b> ' : g.wantsPower(b) <= 0 ? 'No use for it just now. ' : (b.drive || 0) < 0.05 ? '<b>The shaft stands still.</b> ' : ''}${DOES[b.kind]}</p>`
+          : `<p>A shaft from a mill or waterwheel could drive this. ${DOES[b.kind]}</p>`,
       );
     return out;
   }
@@ -1663,6 +1666,24 @@ export class UI {
         return [
           `${line('Bees flying', pc(b.power), b.power, '#f0c457')}<p>${b.power > 0.1 ? 'Busy. Crops within 12 paces grow a fifth faster.' : g.isNight ? 'Asleep in the hive.' : now.rain > 0.05 ? 'They stay in out of the rain.' : now.temp < 10 ? 'Too cold for them to fly.' : 'Too windy or dull for them to fly.'}</p>`,
         ];
+      case 'wheel': {
+        const L = {};
+        for (const k of g.nets?.find(q => q.src.includes(b.id))?.use || []) {
+          const n = BUILD[g.byId(k)?.kind]?.name.toLowerCase();
+          if (n) L[n] = (L[n] || 0) + 1;
+        }
+        const who = Object.entries(L).map(([k, n]) => (n > 1 ? `${k} (${n})` : k));
+        return [
+          `${line('The wheel', pc(b.power), b.power, '#8fd3e8')}<p>${{ flood: '<b>The river is too high for the wheel.</b>', frost: '<b>The wheel is iced up.</b>', low: '<b>Too little water to turn the wheel.</b>', dry: '<b>No stream on the side its wheel faces.</b> Turn it.' }[b.stuck] || 'Turning. Nobody needs to tend it.'}</p>`,
+          who.length
+            ? `<p>It drives: <b>${who.join(', ')}</b>.</p>`
+            : `<p>It drives nothing yet. Build a workshop against it, or lay a shaft to one with Ground. It can turn: ${Object.keys(
+                DRAW,
+              )
+                .map(k => BUILD[k].name.toLowerCase())
+                .join(', ')}.</p>`,
+        ];
+      }
       case 'watermill':
         return [
           `${line('The wheel', pc(b.power), b.power, '#8fd3e8')}<p>${b.stuck === 'flood' ? '<b>The river is too high for the wheel.</b>' : b.stuck === 'frost' ? '<b>The wheel is iced up.</b>' : b.stuck === 'low' ? '<b>Too little water to turn the wheel.</b>' : b.stuck === 'dry' ? '<b>No stream on the side its wheel faces.</b> Turn it, or drive it by a shaft.' : !crew ? '<b>No miller.</b>' : `Bread for <b>${Math.round(45 * (b.power || 0))}</b>. They eat a third less grain.`}</p>`,
@@ -1978,7 +1999,7 @@ export class UI {
     }
     if (b.kind === 'harbour' && b.prog >= 1)
       up.push(`<button class="switch" data-act="bold" aria-pressed="${!!b.bold}">Put out even when a storm is forecast</button>`);
-    if (GIVES[b.kind] && !['engine', 'dam'].includes(b.kind) && b.prog >= 1 && g.known.gears)
+    if (GIVES[b.kind] && !['engine', 'dam', 'wheel'].includes(b.kind) && b.prog >= 1 && g.known.gears)
       up.push(
         `<button class="btn" data-act="gear">${b.ungeared ? 'Grind grain again' : 'Stop grinding, all power to the shaft'}</button>`,
       );

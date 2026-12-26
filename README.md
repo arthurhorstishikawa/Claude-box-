@@ -228,6 +228,7 @@ JavaScript with a vendored three.js, so it needs no build step.
   saws, bellows, hammers and pumps. A line shares what the mill gives, loses 1% a pace, and stops with
   the wind or the river. Gales and floods bring parts of it down. Water wheels hang in the stream itself,
   joined to the mill by an axle (`Game.hang`).
+  A bare waterwheel (`wheel`) has no mill and no crew: it drives workshops that touch it, or any on its shaft.
 - **Replanting** (`forest.js`): woodcutters set a sapling of the same kind where each tree stood, clear of
   homes and laid roads, unless told not to. Plant in Ground marks every stump at once.
 - **Ground marks** (`marks.js`): work laid out but not yet dug always shows on the ground in its own

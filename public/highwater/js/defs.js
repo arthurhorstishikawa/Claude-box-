@@ -587,6 +587,20 @@ export const BUILD = {
     keeps: 160,
     desc: 'Raised on staddle stones. Keeps 160 food dry in a flood and slow to spoil.',
   },
+  wheel: {
+    name: 'Waterwheel',
+    w: 1,
+    d: 1,
+    cost: { wood: 26, stone: 8 },
+    work: 1.1,
+    resist: 104,
+    hail: 9,
+    near: 'water',
+    reach: 1,
+    era: 1,
+    lore: 'gears',
+    desc: 'Just a wheel in the stream, with no mill and no crew. It drives any workshop that touches it, or that a shaft joins to it.',
+  },
   sawmill: {
     name: 'Sawmill',
     w: 3,
@@ -1082,6 +1096,7 @@ export const GROUPS = {
   ],
   Work: [
     'lumber',
+    'wheel',
     'sawmill',
     'quarry',
     'weaver',
@@ -1130,7 +1145,7 @@ export const RECIPE = {
 /** Built in runs. They stop raiders, not your own people. */
 export const WALLS = ['wall', 'rampart'];
 /** Buildings a river wheel turns. */
-export const WHEELS = ['sawmill', 'watermill', 'hydro'];
+export const WHEELS = ['wheel', 'sawmill', 'watermill', 'hydro'];
 export const LOW = [
   'sluice',
   'field',
@@ -1254,7 +1269,7 @@ export const LORE = {
   gears: {
     name: 'Shafts and gears',
     cost: 8,
-    desc: 'Lets you lay shafts from a mill, in Ground, to drive saws, looms, bellows, hammers and pumps. Also lets you build a threshing barn.',
+    desc: 'Lets you lay shafts from a mill, in Ground, to drive saws, looms, bellows, hammers and pumps. Also lets you build a waterwheel and a threshing barn.',
   },
   muck: { name: 'Composting', cost: 7, desc: 'Fields lose half as much heart at each harvest, and rested ones mend faster.' },
   seed: { name: 'Hardy seed', cost: 8, desc: 'Crops stand cold and drought far better.' },

@@ -135,6 +135,12 @@ export function crafts(g, b, dt, n, k, eff, cells) {
       b.power = wet ? 0 : beeing(now) * (g.isNight ? 0 : 1) * (0.4 + 0.6 * b.hp);
       g.gain('food', 4.5 * b.power * dt);
       return true;
+    case 'wheel': {
+      const q = g.weather.discharge;
+      b.stuck = b.race === 0 ? 'dry' : wheelStuck(q, now.temp, wet);
+      b.power = lerp(b.power || 0, (b.race === 0 ? 0 : wheelRun(q, now.temp, wet)) * (0.4 + 0.6 * b.hp), Math.min(1, dt * 20));
+      return true;
+    }
     case 'watermill': {
       const q = g.weather.discharge;
       b.stuck = b.race === 0 ? 'dry' : wheelStuck(q, now.temp, wet);

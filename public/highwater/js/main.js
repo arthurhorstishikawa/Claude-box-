@@ -786,7 +786,7 @@ class App {
           'Shaft',
           g.known.gears
             ? '1 wood a pace. Drag from a mill up to the walls of what it should drive, or on past more workshops. People walk under it. Each pace loses 1% of the power.'
-            : 'Learn shafts and gears in Lore first. Then a mill can drive saws, looms, bellows and pumps.',
+            : 'Learn shafts and gears in Lore first. Then a mill or waterwheel can drive saws, looms, bellows and pumps.',
         ],
         save: [
           'Save',

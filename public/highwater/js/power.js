@@ -3,7 +3,7 @@ import { N } from './terrain.js';
 import { clamp, lerp } from './util.js';
 
 /** What a mill gives at full turn: with its own stones grinding, and with them out of gear. */
-export const GIVES = { mill: [3, 6], watermill: [5, 9], engine: [12, 12], dam: [14, 14] };
+export const GIVES = { mill: [3, 6], watermill: [5, 9], wheel: [6, 6], engine: [12, 12], dam: [14, 14] };
 /** What each machine takes to run at full speed. */
 export const DRAW = {
   weaver: 1,
@@ -20,6 +20,8 @@ export const DRAW = {
   colliery: 2,
   dynamo: 4,
   watertower: 1,
+  claypit: 1,
+  mint: 1,
 };
 /** What the power does there. */
 export const DOES = {
@@ -35,23 +37,29 @@ export const DOES = {
   colliery: 'Pumps keep the pit dry, and the crew digs up to 30% more.',
   dynamo: 'It makes electricity.',
   watertower: 'It pumps the tank full.',
+  claypit: 'A chain of buckets lifts up to 50% more clay.',
+  mint: 'The stamping press strikes coins up to 60% faster.',
   windpump: 'It pumps even when the wind is still.',
   thresher: 'Beats up to 25% more grain out of every harvest.',
 };
 /** Turning lost to every square of shaft. */
 const LOSS = 0.01;
 
-/** Groups of mills and machines joined by shafts. Shafts run on through any building that is part of the line. */
+/** Groups of mills and machines joined by shafts. Shafts run on through any building that is part of the line,
+ *  and a bare waterwheel drives whatever stands against it with no shaft at all. */
 export function nets(shaft, occ, buildings) {
   const id = new Map(buildings.filter(b => b.prog >= 1 && (GIVES[b.kind] || DRAW[b.kind])).map(b => [b.id, b])),
     seen = new Set(),
     out = [];
-  for (const start of shaft.keys()) {
-    if (seen.has(start)) continue;
+  const done = new Set(),
+    wheels = [...id.values()].filter(b => b.kind === 'wheel');
+  for (const start of [...shaft.keys(), ...wheels]) {
+    const lone = start.id;
+    if (lone ? done.has(lone) : seen.has(start)) continue;
     const net = { src: [], use: [], cells: [] },
       met = new Set(),
-      todo = [start];
-    seen.add(start);
+      todo = lone ? [] : [start];
+    if (!lone) seen.add(start);
     const visit = j => {
       if (shaft.has(j)) {
         if (!seen.has(j)) {
@@ -63,10 +71,16 @@ export function nets(shaft, occ, buildings) {
       const b = id.get(occ[j]);
       if (!b || met.has(b.id)) return;
       met.add(b.id);
+      done.add(b.id);
       (GIVES[b.kind] ? net.src : net.use).push(b.id);
-      for (let z = b.z; z < b.z + b.d; z++) for (const x of [b.x - 1, b.x + b.w]) if (shaft.has(z * N + x)) visit(z * N + x);
-      for (let x = b.x; x < b.x + b.w; x++) for (const z of [b.z - 1, b.z + b.d]) if (shaft.has(z * N + x)) visit(z * N + x);
+      const next = (x, z) => {
+        const q = z * N + x;
+        if (x >= 0 && x < N && (shaft.has(q) || (occ[q] && (b.kind === 'wheel' || id.get(occ[q])?.kind === 'wheel')))) visit(q);
+      };
+      for (let z = b.z; z < b.z + b.d; z++) for (const x of [b.x - 1, b.x + b.w]) next(x, z);
+      for (let x = b.x; x < b.x + b.w; x++) for (const z of [b.z - 1, b.z + b.d]) next(x, z);
     };
+    if (lone) visit(start.z * N + start.x);
     while (todo.length) {
       const i = todo.pop();
       net.cells.push(i);

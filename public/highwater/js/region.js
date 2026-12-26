@@ -879,7 +879,7 @@ export class Realm {
         b.full = plenty(d.earth || 0, 1);
         if (now.temp > -4 && !b.full) d.earth = (d.earth || 0) + delve(b, k * SPADE * bad * crowd(n));
       } else if (b.kind === 'claypit') {
-        if (now.temp > -2) gain('clay', k * 10 * bad);
+        if (now.temp > -2) gain('clay', k * 10 * bad * (1 + 0.5 * (b.drive || 0)));
       } else if (b.kind === 'fisher')
         gain(
           'food',
@@ -1075,6 +1075,9 @@ export class Realm {
       case 'hive':
         gain('food', wet ? 0 : 4.5 * 0.55 * beeing(now) * dt);
         return true; // bees sleep at night: a little over half the day is left
+      case 'wheel':
+        b.power = (b.race === 0 ? 0 : wheelRun(q, now.temp, wet)) * (0.4 + 0.6 * b.hp);
+        return true;
       case 'watermill':
         b.power = (b.race === 0 ? 0 : wheelRun(q, now.temp, wet)) * Math.min(1, n) * eff;
         return true;

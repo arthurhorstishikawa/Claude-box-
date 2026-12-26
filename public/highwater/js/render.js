@@ -83,7 +83,7 @@ const EDGE = [
     [1, 0],
   ]; // corners on each side of a cell, and the same corners as its neighbour counts them
 /** Buildings with a wheel or sails, buildings that change by themselves, and how those look just now. */
-const TURNS = new Set(['mill', 'sawmill', 'watermill', 'hydro', 'windpump']),
+const TURNS = new Set(['mill', 'wheel', 'sawmill', 'watermill', 'hydro', 'windpump']),
   MOVES = new Set([
     ...TURNS,
     'cistern',

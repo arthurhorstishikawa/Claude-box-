@@ -248,12 +248,12 @@ function sails(hp, B, y = MILL_Y, z = 1.36, furl = false) {
   B.push([-0.16, y - 0.16, z - 0.04, 0.32, 0.32, 0.2, C.dark]);
 }
 /** A river wheel of radius `R` about its own axle, `far` out from the wall it is joined to. */
-function wheel(B, x = 0, y = 0, R = 1.05, far = 0) {
+function wheel(B, x = 0, y = 0, R = 1.05, far = 0, wall = 1) {
   const r = R - 0.14,
     W = far ? 0.5 : 0.32,
     n = Math.round(10 * R),
     m = n * 2;
-  if (far) B.push([x - far + 1, y - 0.08, -0.08, far - 0.5, 0.16, 0.16, C.log, { bottom: 1 }]);
+  if (far) B.push([x - far + wall, y - 0.08, -0.08, far + 0.5 - wall, 0.16, 0.16, C.log, { bottom: 1 }]);
   for (let k = 0; k < m; k++) {
     const a = ((k + 0.5) / m) * 6.283,
       c = Math.cos(a) * r * 0.86,
@@ -285,7 +285,8 @@ const IRON = { [C.log]: '#4a5056', [C.log2]: '#59626a', [C.plank]: '#7c8890' },
 const AXLE = 0.32,
   hung = (B, b) => {
     trestle(B, b.race);
-    if (b.sails && b.race !== 0) wheel(B, b.race || 1.32, b.race ? AXLE : 0.62, b.big || 1.05, b.race);
+    if (b.sails && b.race !== 0)
+      wheel(B, b.race || 1.32, b.race ? AXLE : 0.62, b.big || 1.05, b.race, b.kind === 'wheel' ? 0 : 1);
   };
 /** Where the turning part of a building sits, and whether it is the kind that hangs in the river. */
 export const wheelAt = b => [b.race || 1.32, b.race ? AXLE : 0.62, 0];
@@ -293,7 +294,7 @@ export const wheelAt = b => [b.race || 1.32, b.race ? AXLE : 0.62, 0];
 export function rotor(b) {
   if (WHEELS.includes(b.kind)) {
     const B = [];
-    if (b.race !== 0) wheel(B, 0, 0, b.big || 1.05, b.race);
+    if (b.race !== 0) wheel(B, 0, 0, b.big || 1.05, b.race, b.kind === 'wheel' ? 0 : 1);
     if (b.kind === 'hydro') iron(B);
     return mesh(B, b.id);
   }
@@ -1316,6 +1317,27 @@ function boxes(b) {
           [-0.9 + k * 0.33, 0, 0.36, 0.07, 0.2 + (k % 3) * 0.06, 0.07, C.green],
           [-0.92 + k * 0.33, 0.2 + (k % 3) * 0.06, 0.34, 0.11, 0.09, 0.11, ['#e98aa0', '#ffe27a', '#a76bb0'][k % 3]],
         );
+      break;
+    }
+    case 'wheel': {
+      // a stone pier, the pit wheel on the axle, and an upright shaft that lifts the turning to the height of the workshops
+      courses(0.84, 0.84, 0.2, 0, C.stone, C.stone2, B, 0.2);
+      for (const x of [-0.4, 0.28]) for (const z of [-0.4, 0.28]) B.push([x, 0.1, z, 0.12, 1.98, 0.12, C.log]);
+      for (const y of [1.42, 1.98]) {
+        for (const z of [-0.42, 0.3]) B.push([-0.46, y, z, 0.92, 0.1, 0.12, C.log2, { bottom: 1 }]);
+        for (const x of [-0.42, 0.3]) B.push([x, y, -0.46, 0.12, 0.1, 0.92, C.log2, { bottom: 1 }]);
+      }
+      B.push([-0.06, 0.2, -0.06, 0.12, 1.7, 0.12, C.iron], [0.16, 0.24, -0.1, 0.16, 0.2, 0.2, C.iron]);
+      for (const [y, r] of [
+        [0.56, 0.2],
+        [1.6, 0.24],
+      ])
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * 6.283;
+          B.push([Math.cos(a) * r - 0.06, y, Math.sin(a) * r - 0.06, 0.12, 0.09, 0.12, k % 2 ? C.plank : C.log2, { bottom: 1 }]);
+        }
+      gable(0.92, 0.92, 2.08, hp, '#7a4d3a', '#6b4231', B, s, 0.2, 0.14);
+      hung(B, b);
       break;
     }
     case 'watermill': {

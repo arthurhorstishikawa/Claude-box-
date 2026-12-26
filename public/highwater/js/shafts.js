@@ -95,6 +95,22 @@ export class Shafts {
           w = into.get(b.id + ':' + net.get(i));
         if (!w || d < w[0]) into.set(b.id + ':' + net.get(i), [d, i, j]);
       }
+    // a waterwheel turns whatever stands against it by a stub of shaft straight through the wall
+    for (const b of g.buildings) {
+      if (b.kind !== 'wheel' || b.prog < 1) continue;
+      const k = (g.nets || []).findIndex(n => n.src.includes(b.id)),
+        met = new Set(),
+        at = new THREE.Vector3(b.x + 0.5, b.y + 1.75, b.z + 0.5);
+      for (const [dx, dz] of D4) {
+        const o = g.occ[(b.z + dz) * N + b.x + dx],
+          q = o && !met.has(o) && g.bmap?.get(o);
+        if (!q || q.prog < 1 || !this.ends[q.kind]) continue;
+        met.add(o);
+        const far = new THREE.Vector3(at.x + dx * 0.98, at.y, at.z + dz * 0.98);
+        link(at, far, k);
+        cog(new THREE.Vector3(at.x + dx * 0.3, at.y, at.z + dz * 0.3), dx, dz, k);
+      }
+    }
     for (const i of S) {
       const cx = (i % N) + 0.5,
         cz = ((i / N) | 0) + 0.5,

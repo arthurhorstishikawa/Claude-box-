@@ -631,7 +631,9 @@ export class Game {
       const dry = WHEELS.includes(kind) ? !this.race(f, this.riverSide(f, 0)) : !this.nearKind(f, KIND.BED, def.reach || 5);
       if (dry && !(kind === 'sawmill' && this.known.gears)) {
         r.why = WHEELS.includes(kind)
-          ? 'Place it right at the bank, so its wheel hangs in the stream'
+          ? kind === 'wheel'
+            ? 'Place it at the edge of the river, where the bank is low, so the wheel reaches the water'
+            : 'Place it right at the bank, so its wheel hangs in the stream'
           : 'Needs the river close by';
         return r;
       }
@@ -820,9 +822,10 @@ export class Game {
       cz = f.z + (f.d >> 1),
       T = this.terrain,
       at = (k, e) => (inside(cx + dx * k + dz * e, cz + dz * k + dx * e) ? idx(cx + dx * k + dz * e, cz + dz * k + dx * e) : -1);
-    let k = 2;
-    while (k < 4 && !(at(k, 0) >= 0 && T.kind[at(k, 0)] === KIND.BED)) k++;
-    if (k > 3) return 0; // the mill stands at the bank, or one pace back
+    const near = (f.w >> 1) + 1;
+    let k = near;
+    while (k < near + 2 && !(at(k, 0) >= 0 && T.kind[at(k, 0)] === KIND.BED)) k++;
+    if (k > near + 1) return 0; // the mill stands at the bank, or one pace back
     const high = n =>
         Math.max(
           ...[-1, 0, 1].map(e => {
@@ -832,7 +835,8 @@ export class Game {
         ),
       L = [k, k + 1, k + 2].map(high),
       best = Math.min(...L);
-    return best > 90 ? 0 : k + L.findIndex(v => v <= best + 0.3);
+    if (f.w === 1 && T.base[idx(f.x, f.z)] - best > 2) return 0; // a bare wheel on a high bank would hang clear of the water
+    return best > 90 ? 0 : k + L.findIndex(v => v <= best + (f.w === 1 ? 0.05 : 0.3));
   }
   /** Hang the wheel where it dips into the river as it usually runs. */
   hang(b) {
@@ -1021,6 +1025,7 @@ export class Game {
             ![
               'dome',
               'pylon',
+              'wheel',
               'hydro',
               'plant',
               'cell',
@@ -1839,7 +1844,8 @@ export class Game {
           b.drive = 0;
           b.net = false;
         }
-      this.nets = this.shaft.size ? nets(this.shaft, this.occ, this.buildings) : [];
+      this.nets =
+        this.shaft.size || this.buildings.some(b => b.kind === 'wheel') ? nets(this.shaft, this.occ, this.buildings) : [];
       for (const n of this.nets)
         for (const k of [...n.src, ...n.use]) {
           const b = this.byId(k);
@@ -3550,7 +3556,7 @@ export class Game {
       const wet = this.water.h[i] > 0.12;
       b.mud = clamp((b.mud || 0) + (wet ? 1.6 : -0.12) * dt);
       b.stuck = wet ? 'flood' : now.temp < -2 ? 'frost' : '';
-      if (!b.stuck) out('clay', k * 10 * bad * (1 + 0.6 * b.mud));
+      if (!b.stuck) out('clay', k * 10 * bad * (1 + 0.6 * b.mud) * (1 + 0.5 * (b.drive || 0)));
       return true;
     }
     if (b.kind === 'mine' || b.kind === 'colliery') {
