@@ -6,7 +6,7 @@ import { Realm } from '../public/highwater/js/region.js';
 // @ts-ignore
 import { rooms, resist } from '../public/highwater/js/defs.js';
 // @ts-ignore
-import { countLinks, join, linksOf, near, spanAt } from '../public/highwater/js/spans.js';
+import { countLinks, hitch, join, linksOf, near, noPair, pairs, spanAt } from '../public/highwater/js/spans.js';
 
 /** Two houses on a level field, `gap` paces apart. */
 const pair = (gap = 3, la = 1, lb = 1, kinds = ['brickhouse', 'brickhouse'], dz = 0) => {
@@ -40,6 +40,10 @@ describe('Highwater: bridge rooms', () => {
   it('says why not: too far, uneven floors, something between', () => {
     expect(spanAt(pair(6).g, ...(Object.values(pair(6)).slice(2, 4) as [any, any]))).toBeNull(); let q = pair(3, 1, 1, ['hut', 'longhouse'], 0); expect(spanAt(q.g, q.A, q.B).why || '').not.toMatch(/two floors/);
     q = pair(); q.B.y += 0.8; expect(spanAt(q.g, q.A, q.B).why).toMatch(/not level/); q = pair(); q.g.place('well', q.A.x + 4, q.A.z + 1, 0, true); expect(spanAt(q.g, q.A, q.B).why).toMatch(/something stands/);
+  });
+  it('the Build menu knows which homes can be joined, and why others cannot', () => {
+    let q = pair(3, 0, 1); expect(pairs(q.g)).toEqual([]); expect(hitch(q.g, q.A)).toMatch(/only one floor/); expect(noPair(q.g)).toMatch(/2 floors each/);
+    q = pair(); const P = pairs(q.g); expect(P).toHaveLength(1); expect([P[0].a, P[0].b]).toEqual([q.A, q.B]); expect(P[0].f.look).toBe('brick'); join(q.g, q.A, q.B); expect(linksOf(q.g, q.A)[0].look).toBe('brick'); expect(pairs(q.g)).toEqual([]);
   });
   it('is there after a save', () => { const { r, g, A, B, tick } = pair(); join(g, A, B); linksOf(g, A)[0].prog = 1; tick(); const L = Realm.load(JSON.parse(JSON.stringify(r.save()))); const l = L.game.buildings.find((b: any) => b.kind === 'link'); expect([l.a, l.b]).toEqual([A.id, B.id]); L.game.update(0.05); expect(L.game.byId(A.id).tied).toBe(1); });
 });

@@ -2045,6 +2045,7 @@ export class World {
           kind,
           race: WHEELS.includes(kind) ? this.g.race(f, rot) : undefined,
           big: 1.5,
+          look: f.look,
           w: f.w,
           d: f.d,
           rot,
@@ -2098,6 +2099,30 @@ export class World {
     G.position.set(f.x + f.w / 2, y + 0.02, f.z + f.d / 2);
     this.gh = G;
     this.root.add(G);
+  }
+
+  /** Light up the ground under some buildings: [building, colour] each. */
+  light(list) {
+    if (this.lit) {
+      this.root.remove(this.lit);
+      for (const m of this.lit.children) {
+        m.geometry.dispose();
+        m.material.dispose();
+      }
+      this.lit = null;
+    }
+    if (!list.length) return;
+    this.lit = new THREE.Group();
+    for (const [b, color] of list) {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(b.w + 0.7, b.d + 0.7).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, depthTest: false }),
+      );
+      m.position.set(b.x + b.w / 2, b.y + 0.12, b.z + b.d / 2);
+      m.renderOrder = 8;
+      this.lit.add(m);
+    }
+    this.root.add(this.lit);
   }
 
   /** Small portraits of every building, for the build sheet. */

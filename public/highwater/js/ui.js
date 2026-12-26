@@ -1923,7 +1923,7 @@ export class UI {
           );
         for (const e of can)
           up.push(
-            `<button class="btn" data-act="span" data-k="${e.b.id}" ${g.afford(BUILD.link.cost) ? '' : 'disabled'}>Bridge room ${e.f.rot ? (e.b.z < b.z ? 'north' : 'south') : e.b.x < b.x ? 'west' : 'east'} to the ${BUILD[e.b.kind].name.toLowerCase()}, ${e.f.gap} pace${e.f.gap > 1 ? 's' : ''}${cost(BUILD.link.cost, g.res)}</button>`,
+            `<button class="btn" data-act="span" data-k="${e.b.id}" ${g.afford(g.costOf('link')) ? '' : 'disabled'}>Bridge room ${e.f.rot ? (e.b.z < b.z ? 'north' : 'south') : e.b.x < b.x ? 'west' : 'east'} to the ${BUILD[e.b.kind].name.toLowerCase()}, ${e.f.gap} pace${e.f.gap > 1 ? 's' : ''}${cost(g.costOf('link'), g.res)}</button>`,
           );
         if (!can.length && !mine.length)
           up.push(

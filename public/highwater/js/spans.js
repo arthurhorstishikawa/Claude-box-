@@ -72,29 +72,50 @@ export const linkOf = (g, a, b) =>
   g.buildings.find(q => q.kind === 'link' && ((q.a === a.id && q.b === b.id) || (q.a === b.id && q.b === a.id)));
 export const linksOf = (g, b) => g.buildings.filter(q => q.kind === 'link' && (q.a === b.id || q.b === b.id));
 
+const lookFor = (A, B) =>
+  [A, B].some(b => ['brickhouse', 'town', 'court'].includes(b.kind)) ? 'brick' : A.kind === 'cob' ? 'cob' : 'log';
+/** Every two homes that could be joined as they stand now: {a, b, f}. */
+export function pairs(g) {
+  const L = g.buildings.filter(b => holds(b.kind) && b.prog >= 1 && floors(b) > 1),
+    out = [];
+  L.forEach((a, i) => {
+    for (const b of L.slice(i + 1)) {
+      const f = spanAt(g, a, b);
+      if (f && !f.why && !linkOf(g, a, b)) out.push({ a, b, f: { ...f, look: lookFor(a, b) } });
+    }
+  });
+  return out;
+}
+/** What stands in the way of joining this home to another, in words for the player. */
+export function hitch(g, b) {
+  if (!holds(b.kind)) return 'Only homes with upright walls can be joined';
+  if (b.prog < 1) return 'This home is still being built';
+  if (floors(b) < 2) return 'This home has only one floor. Tap it later and choose Add a floor';
+  const e = near(g, b)[0];
+  return !e
+    ? `No other home faces it squarely, 1 to ${FAR} paces away`
+    : `It cannot join the ${BUILD[e.b.kind].name.toLowerCase()}: ${e.f.why}`;
+}
+/** Why no two homes in the whole village can be joined. */
+export function noPair(g) {
+  const H = g.buildings.filter(b => holds(b.kind) && b.prog >= 1);
+  if (H.filter(b => floors(b) > 1).length < 2) return 'You need two homes with 2 floors each. Tap a home and choose Add a floor';
+  const why = H.filter(b => floors(b) > 1).flatMap(b => near(g, b))[0]?.f.why;
+  return why
+    ? `The closest two cannot be joined: ${why}`
+    : `Homes must face each other squarely, 1 to ${FAR} paces apart, and not be joined already`;
+}
+
 /** Order one. Returns why not, or ''. */
 export function join(g, A, B) {
   const f = spanAt(g, A, B);
   if (!f) return 'They stand too far apart';
   if (f.why) return f.why.replace(/^./, c => c.toUpperCase());
-  const c = BUILD.link.cost;
+  const c = g.costOf('link');
   if (!g.afford(c)) return 'Not enough in store';
   g.pay(c);
-  const brick = [A, B].filter(b => ['brickhouse', 'town', 'court'].includes(b.kind)).length,
-    { x, z, w, d, y, rot } = f,
-    b = {
-      id: g.nextId++,
-      kind: 'link',
-      x,
-      z,
-      w,
-      d,
-      y,
-      rot,
-      a: A.id,
-      b: B.id,
-      look: brick ? 'brick' : A.kind === 'cob' ? 'cob' : 'log',
-    };
+  const { x, z, w, d, y, rot } = f,
+    b = { id: g.nextId++, kind: 'link', x, z, w, d, y, rot, a: A.id, b: B.id, look: lookFor(A, B) };
   Object.assign(b, { prog: 0, hp: 1, roof: 1, wall: 1, base: 1, stilts: false, brace: false, want: 0, fire: 0 });
   g.buildings.push(b);
   g.shaftV++;

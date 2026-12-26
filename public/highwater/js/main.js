@@ -17,6 +17,7 @@ import { icon } from './icons.js';
 import { SYS, runs } from './weather.js';
 import { risk, forecast } from './floodworker.js';
 import { joinNote } from './grid.js';
+import { floors, hitch, join, noPair, pairs } from './spans.js';
 import { dateOf } from './almanac.js';
 import { paste, subject } from './press.js';
 import { shoot } from './camera.js';
@@ -623,6 +624,7 @@ class App {
   // ---------------------------------------------------------------- placing
   startPlace(k, from) {
     this.nearHome();
+    if (k === 'link') return this.startSpan();
     const r = this.world.rig;
     r.tlift = 0;
     r.tpitch = Math.max(r.tpitch, 0.6);
@@ -672,6 +674,82 @@ class App {
       }
     }
     this.moveGhost();
+  }
+  /** Joining two homes: choose one, then the other, then build. */
+  startSpan() {
+    const r = this.world.rig,
+      away = p => Math.hypot(p.f.x + p.f.w / 2 - r.tx, p.f.z + p.f.d / 2 - r.tz),
+      best = pairs(this.game).sort((p, q) => away(p) - away(q))[0];
+    this.mode = { kind: 'span', what: 'link', a: null, b: null, why: '' };
+    if (best) this.goTo(best.f.x + best.f.w / 2, best.f.z + best.f.d / 2);
+    r.tpitch = Math.max(r.tpitch, 0.7);
+    this.spanNote();
+  }
+  /** The home drawn under a finger. */
+  homeAt(x, y) {
+    let best = null,
+      bd = 1e9;
+    for (const b of this.game.buildings) {
+      if (b.kind === 'link' || !BUILD[b.kind].house) continue;
+      const c = this.game.center(b),
+        s = this.world.screen(c.x, b.y + 0.4 + floors(b) * 0.55, c.z),
+        e = this.world.screen(b.x + b.w, b.y + 0.4 + floors(b) * 0.55, b.z + b.d),
+        d = Math.hypot(s.x - x, s.y - y);
+      if (d < Math.max(28, Math.hypot(e.x - s.x, e.y - s.y)) && d < bd) {
+        bd = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+  tapSpan(x, y) {
+    const m = this.mode,
+      b = this.homeAt(x, y);
+    if (!b) return;
+    const pairsWith = q => pairs(this.game).some(p => (p.a === q && p.b === b) || (p.b === q && p.a === b));
+    m.why = '';
+    if (b === m.a || b === m.b) {
+      m.a = b === m.a ? m.b : m.a;
+      m.b = null;
+    } else if (m.a && pairsWith(m.a)) m.b = b;
+    else if (pairs(this.game).some(p => p.a === b || p.b === b)) {
+      m.a = b;
+      m.b = null;
+    } else m.why = hitch(this.game, b);
+    this.sound.play(m.why ? 'no' : 'tap');
+    this.spanNote();
+  }
+  spanNote() {
+    const m = this.mode,
+      g = this.game,
+      P = pairs(g),
+      name = b => BUILD[b.kind].name.toLowerCase(),
+      hit = m.b && P.find(p => (p.a === m.a && p.b === m.b) || (p.a === m.b && p.b === m.a)),
+      can = new Set(P.filter(p => !m.a || p.a === m.a || p.b === m.a).flatMap(p => [p.a, p.b]));
+    this.world.ghost(hit ? 'link' : null, hit?.f, hit?.f.rot, true);
+    this.world.light([...can].map(b => [b, b === m.a || b === m.b ? '#ffd45e' : '#5df0a8']));
+    const note = m.why
+      ? `${m.why}.`
+      : hit
+        ? `From the ${name(m.a)} to the ${name(m.b)}. Both get more beds, and people walk beneath.`
+        : m.a
+          ? 'Now tap the second home. Green ones can be joined to it.'
+          : P.length
+            ? 'Tap the first home. Green ones can be joined.'
+            : `${noPair(g)}.`;
+    this.ui.tool(
+      `<p class="${m.why || !P.length ? 'no' : ''}"><b>${BUILD.link.name}.</b> ${note}</p><div class="row"><button class="btn" id="tx" aria-label="Cancel">${icon('x')}</button><button class="btn go grow" id="tok" ${hit ? '' : 'disabled'}>${icon('ok')}Build here</button></div>`,
+    );
+    $('#tx').onclick = () => {
+      this.endMode();
+      this.sound.play('tap');
+    };
+    $('#tok').onclick = () => {
+      const why = join(g, m.a, m.b);
+      this.sound.play(why ? 'no' : 'place');
+      if (why) this.ui.toast(why, 'warn');
+      this.endMode();
+    };
   }
   moveGhost() {
     const m = this.mode,
@@ -1080,6 +1158,7 @@ class App {
   endMode() {
     this.mode = null;
     this.world.ghost(null);
+    this.world.light([]);
     $('#tool').onclick = null;
     this.ui.tool('');
   }
@@ -1184,12 +1263,12 @@ class App {
       }
       w.overlay = this.thirst.o;
       on = 0.8;
-    } else if (this.mode && this.game.risk) {
+    } else if (this.mode && this.mode.kind !== 'span' && this.game.risk) {
       w.overlay = this.game.risk;
       on = 0.8;
     }
     if (on) w.U.uWater.value = this.replay || this.mode?.lake ? 1 : 0;
-    if (this.mode && !['plant', 'save'].includes(this.mode.what) && this.game.risk && !this.told) {
+    if (this.mode && !['plant', 'save', 'link'].includes(this.mode.what) && this.game.risk && !this.told) {
       this.told = true;
       this.ui.toast('Orange stripes mark ground a flood can reach', 'info');
     }
@@ -1359,7 +1438,7 @@ class App {
         this.mode.rot = (this.mode.rot + 1) % 4;
         this.moveGhost();
       }
-      if (k === 'enter' && this.mode?.kind === 'place') $('#tok')?.click();
+      if (k === 'enter' && ['place', 'span'].includes(this.mode?.kind)) $('#tok')?.click();
     });
   }
   tap(x, y) {
@@ -1370,6 +1449,7 @@ class App {
       this.paint(x, y);
       return;
     }
+    if (m?.kind === 'span') return this.tapSpan(x, y);
     if (!h) {
       const f = !m && this.world.pickFar(x, y);
       if (f) {

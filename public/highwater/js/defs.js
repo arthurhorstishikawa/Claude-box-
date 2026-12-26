@@ -35,8 +35,7 @@ export const BUILD = {
     hail: 5,
     fire: 0.8,
     era: 1,
-    hidden: true,
-    desc: 'A room that hangs between two houses, from upper floor to upper floor.',
+    desc: 'Hangs in the air between two homes, up to 5 paces apart. Both need 2 floors. Each gets more beds, and people walk beneath it.',
   },
   hearth: {
     name: 'Hearth',
@@ -1078,7 +1077,7 @@ export const BUILD = {
   },
 };
 export const GROUPS = {
-  Homes: ['tent', 'hut', 'turf', 'cob', 'pile', 'raft', 'round', 'longhouse', 'brickhouse', 'dome', 'town', 'court'],
+  Homes: ['tent', 'hut', 'turf', 'cob', 'pile', 'raft', 'round', 'longhouse', 'brickhouse', 'dome', 'town', 'court', 'link'],
   Food: [
     'field',
     'orchard',
