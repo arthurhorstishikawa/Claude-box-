@@ -20,6 +20,10 @@ describe('Highwater: a bare waterwheel', () => {
     const raw = new Game(5); raw.era = 9; for (const k in raw.res) raw.res[k] = 300; expect(spots(raw)).toHaveLength(0);
     for (const seed of [5, 9, 21, 33]) { const g = wise(seed); for (let i = 0; i < 100; i++) g.update(0.1); const L = spots(g); expect(L.length, 'seed ' + seed).toBeGreaterThan(5); const b = put(g, L[0]), [dx, dz] = [[1, 0], [0, -1], [-1, 0], [0, 1]][b.rot], i = idx(b.x + dx * b.race, b.z + dz * b.race); expect(b.race).toBeGreaterThan(0); expect(g.terrain.kind[i]).toBe(KIND.BED); expect(b.y + 0.32 - b.big).toBeLessThan(g.terrain.bed[i] + g.water.h[i]); }
   });
+  it('never stands over a dry shelf beside the river, and nor does a mill', () => {
+    for (const seed of [1, 13]) { const g = wise(seed), h = g.terrain.home; for (let i = 0; i < 80; i++) g.update(0.1);
+      for (const kind of ['wheel', 'watermill']) { let n = 0; for (let z = -28; z < 32; z++) for (let x = -28; x < 38; x++) { const f = g.canPlace(kind, h.x + x, h.z + z); if (!f.ok) continue; const rot = g.riverSide(f, 0), k = g.race(f, rot), [dx, dz] = [[1, 0], [0, -1], [-1, 0], [0, 1]][rot]; expect(g.water.h[idx(f.x + (f.w >> 1) + dx * k, f.z + (f.d >> 1) + dz * k)], `${kind} ${seed}`).toBeGreaterThan(0.15); n++; } expect(n).toBeGreaterThan(40); } }
+  });
   it('turns with nobody at it, but not in drought, flood or hard frost', () => {
     const g = wise(), b = put(g, spots(g)[0]); turn(g, b); expect(b.power).toBeGreaterThan(0.9); for (const [q, t] of [[3, 15], [60, 15], [14, -12]]) { turn(g, b, q, t); expect(b.power).toBeLessThan(0.05); }
   });

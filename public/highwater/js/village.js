@@ -833,10 +833,22 @@ export class Game {
             return i < 0 ? 99 : T.bed[i];
           }),
         ),
-      L = [k, k + 1, k + 2].map(high),
+      L = [k, k + 1, k + 2].map(n => (this.runs(at(n, 0)) ? high(n) : 99)),
       best = Math.min(...L);
     if (f.w === 1 && T.base[idx(f.x, f.z)] - best > 2) return 0; // a bare wheel on a high bank would hang clear of the water
     return best > 90 ? 0 : k + L.findIndex(v => v <= best + (f.w === 1 ? 0.05 : 0.3));
+  }
+  /** Whether a square lies in the running river, not on a shelf beside it that is wet only in high water. */
+  runs(i) {
+    const T = this.terrain,
+      x = i % N;
+    if (i < 0 || T.kind[i] !== KIND.BED) return false;
+    let low = 99;
+    for (let a = Math.max(0, x - 14); a < Math.min(N, x + 15); a++) {
+      const j = i - x + a;
+      if (T.kind[j] === KIND.BED) low = Math.min(low, T.base[j]);
+    }
+    return T.base[i] - low < 0.62;
   }
   /** Hang the wheel where it dips into the river as it usually runs. */
   hang(b) {
