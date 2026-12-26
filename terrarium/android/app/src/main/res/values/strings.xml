@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Terrarium</string>
+    <string name="title_activity_main">Terrarium</string>
+    <string name="package_name">com.terrarium.simulator</string>
+    <string name="custom_url_scheme">com.terrarium.simulator</string>
+</resources>
