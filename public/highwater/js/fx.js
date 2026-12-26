@@ -12,12 +12,15 @@ const BASE = 46; // cloud base height
 
 const SKY_VS =
   'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }';
-const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uTime, uCover, uNight, uFlash, uGloom, uStorm; uniform float uDusty, uAur; uniform vec2 uOff, uStormDir, uLayDir; uniform vec4 uLay; uniform sampler2D uNoise;
+const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform float uTime, uCover, uNight, uFlash, uGloom, uStorm; uniform float uDusty, uAur, uLow; uniform vec2 uOff, uStormDir, uLayDir; uniform vec4 uLay; uniform sampler2D uNoise;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){ vec3 d = normalize(vD); float y = max(d.y, 0.0);
     vec3 c = mix(uHor, uZen, pow(smoothstep(0.0, 0.75, y), 0.65));
     float s = max(dot(d, uSun), 0.0); c += uSunCol * (pow(s, 900.0) * 6.0 * (1.0 - uGloom) + pow(s, 14.0) * 0.16 * (1.0 - uGloom)) * (1.0 - uNight * 0.55);
     if (uNight > 0.02) { vec2 q = d.xz / (0.35 + y) * 60.0; vec2 k = floor(q); float st = step(0.986, h(k)) * smoothstep(0.35, 0.0, length(fract(q) - 0.5)); c += st * uNight * (1.0 - uCover) * smoothstep(0.02, 0.3, y) * (0.6 + 0.4 * sin(uTime * 3.0 + h(k) * 50.0)); }
+    // a low sun: fire along the horizon beneath it, rose and violet across from it
+    if (uLow > 0.01) { float side = dot(normalize(d.xz + 1e-4), normalize(uSun.xz)) * 0.5 + 0.5;
+      c = mix(c, mix(vec3(0.62, 0.40, 0.52), vec3(1.45, 0.52, 0.12), side * side), min(uLow * 1.15, 1.0) * exp(-y * mix(7.0, 3.2, side)) * (0.5 + 0.45 * side)); c = mix(c, c * vec3(0.82, 0.86, 1.08), uLow * smoothstep(0.2, 0.8, y)); }
     // northern lights: folded curtains low in the north, green at the hem and violet above
     if (uAur > 0.01 && d.y > 0.0) { float az = atan(d.x, -d.z), north = smoothstep(2.0, 0.5, abs(az)); vec3 au = vec3(0.0);
       for (int i = 0; i < 3; i++) { float fi = float(i), w = texture2D(uNoise, vec2(az * 0.09 + uTime * 0.003 + fi * 0.31, fi * 0.27 + uTime * 0.0016)).b, foot = 0.13 + fi * 0.10 + (w - 0.5) * 0.42 + 0.018 * sin(az * 17.0 + w * 14.0 + uTime * 0.25), up = y - foot;
@@ -33,7 +36,7 @@ const SKY_FS = `varying vec3 vD; uniform vec3 uZen, uHor, uSun, uSunCol; uniform
     if (uLay.z > 0.01) { float comb = texture2D(uNoise, vec2(dot(p, uLayDir) * 0.45, dot(p, vec2(-uLayDir.y, uLayDir.x)) * 2.4) + uOff * 0.4).a, veil = uLay.z * (0.35 + 0.65 * smoothstep(0.3, 0.7, comb)) * smoothstep(0.0, 0.12, d.y);
       c = mix(c, uHor * 1.1 + uSunCol * 0.03, veil * 0.5); float sd = dot(d, uSun); c += uSunCol * veil * (1.0 - uNight) * (0.22 * smoothstep(0.016, 0.0, abs(sd - 0.927)) - 0.025 * smoothstep(0.930, 0.945, sd)); }
     float thick = smoothstep(0.35, 0.8, n);
-    vec3 lit = mix(uHor * 1.12 + uSunCol * 0.05, uZen * 0.55 + uHor * 0.18, clamp(uGloom * 1.1 + thick * 0.45 * uCover, 0.0, 1.0)); lit *= 0.84 + 0.32 * (1.0 - e);
+    vec3 lit = mix(uHor * 1.12 + uSunCol * 0.05, uZen * 0.55 + uHor * 0.18, clamp(uGloom * 1.1 + thick * 0.45 * uCover, 0.0, 1.0)); lit *= 0.84 + 0.32 * (1.0 - e); lit = mix(lit, lit * vec3(1.35, 0.92, 0.78), uLow * (1.0 - thick) * 0.9);
     lit = mix(lit, vec3(0.215, 0.245, 0.27) * dot(uHor, vec3(0.6)) * (0.75 + 0.8 * (1.0 - e)) * (1.0 + 0.9 * smoothstep(0.04, -0.02, x)), roll * 0.9); // slate grey, with light caught along its lip
     c = mix(c, lit, cov * 0.94);
     // the dark wall a storm pushes ahead of it
@@ -90,6 +93,7 @@ export class Fx {
       uStorm: { value: 0 },
       uDusty: { value: 0 },
       uAur: { value: 0 },
+      uLow: this.U.uLow,
       uOff: this.U.uCloudOff,
       uStormDir: { value: new THREE.Vector2(-1, 0) },
       uNoise: this.U.uNoise,
@@ -1161,7 +1165,7 @@ export class Fx {
     const lum = 1 - night * 0.7;
     this.cu.uTop.value
       .set('#ffffff')
-      .lerp(S.sun, 0.35)
+      .lerp(S.sun, 0.35 + 0.35 * (S.low || 0))
       .multiplyScalar(lerp(1.0, 0.6, w.gloom) * lum);
     this.cu.uBot.value
       .copy(S.zen)

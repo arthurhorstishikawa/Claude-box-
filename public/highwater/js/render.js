@@ -13,6 +13,7 @@ import { thinned } from './forest.js';
 import { Outland, TALL } from './outland.js';
 import { Marks, laidAt } from './marks.js';
 import { halfDay } from './climate.js';
+import { Ground } from './ground.js';
 import { BUILD, WHEELS, faces } from './defs.js';
 const THREE = window.THREE;
 
@@ -198,7 +199,10 @@ export class World {
     this.hgt = new Float32Array(N * N * 4);
     this.hgtTex = new THREE.DataTexture(this.hgt, N, N, THREE.RGBAFormat, THREE.FloatType);
     this.hgtTex.magFilter = this.hgtTex.minFilter = THREE.NearestFilter;
+    this.ground = new Ground();
     this.U = {
+      uSit: { value: this.ground.tex },
+      uLow: { value: 0 },
       uTime: { value: 0 },
       uWind: { value: new THREE.Vector2(1, 0) },
       uGust: { value: 0.2 },
@@ -282,7 +286,7 @@ export class World {
         vGlow = 0.0; vMask = 0.0; vThin = 0.0;
         ${kind === 'GROUND' ? 'vMask = mask;' : ''} ${kind === 'MODEL' ? 'vGlow = glow;' : ''} ${
           kind === 'TREE'
-            ? `vMask = leaf;
+            ? `vMask = leaf; vGlow = clamp((position.y - 0.7) * 0.36, 0.0, 1.0); // how high in the crown
         #ifdef USE_INSTANCING_COLOR
           vThin = floor(instanceColor.r / 8.0 + 0.001) / 8.0; vColor.rgb = leaf > 0.5 ? color * vec3(instanceColor.r - vThin * 64.0, instanceColor.gb) : color * instanceColor.g; // bark keeps its own colour, and the red channel also carries how thin the crown is
         #endif`
@@ -307,7 +311,7 @@ export class World {
           '#include <common>',
           `#include <common>
         varying vec3 vW; varying vec3 vWN; varying float vGlow; varying float vMask; varying float vThin;
-        uniform vec4 uLamp; uniform vec3 uLampCol; uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uWater, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData;
+        uniform vec4 uLamp; uniform vec3 uLampCol; uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uWater, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky, uSun, uSunCol; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData, uSit; uniform float uLow;
         float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`,
         )
         .replace(
@@ -324,6 +328,7 @@ export class World {
           vec3 g = uGrass * (0.86 + 0.3 * patchy) * mix(vec3(1.13, 1.04, 0.72), vec3(0.92, 1.0, 0.95), smoothstep(0.05, 0.55, dt.r));
           diffuseColor.rgb *= mix(vec3(1.0), g, vMask);
           diffuseColor.rgb *= 0.9 + 0.2 * grain;
+          vec2 sit = texture2D(uSit, uv).rg * on; diffuseColor.rgb *= 1.0 - 0.72 * sit.r * (0.55 + 0.45 * up); // shade gathers where things stand
           float mud = smoothstep(0.04, 0.5, dt.g + (grain - 0.5) * 0.12) * up;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.215, 0.135) * (0.85 + 0.3 * grain), mud * 0.88);
           float damp = max(uWet * 0.75, smoothstep(0.6, 1.0, dt.r));
@@ -346,6 +351,7 @@ export class World {
             ? `
           float id = h13(floor(vW * 0.2)); vec3 leafC = uLeaf;
           diffuseColor.rgb *= mix(vec3(1.0), leafC, vMask);
+          diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.74, 0.86), vec3(1.20, 1.12, 0.92), vGlow), vMask); // deep shade low in the crown, sunlit tips
           if (vMask > 0.5 && grain < max(uBare, vThin)) discard; lie *= mix(1.0, 0.9, vMask);`
             : ''
         }
@@ -363,16 +369,33 @@ export class World {
         .replace(
           '#include <opaque_fragment>',
           `
+        if (uNight > 0.0) outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.3, 0.55, 0.15)) * vec3(0.86, 1.10, 1.58), uNight * 0.45); // eyes see little colour by moonlight
         if (uLamp.w > 0.0) { vec3 to = uLamp.xyz - vW; float far = length(to), q = clamp(1.0 - pow(far / 26.0, 4.0), 0.0, 1.0);
           outgoingLight += diffuseColor.rgb * uLampCol * uLamp.w * 0.31831 * max(dot(vWN, to / far), 0.0) * q * q / max(pow(far, 1.6), 0.01); }
         float cl = texture2D(uNoise, vW.xz * 0.0052 + uCloudOff).b;
         float shade = 1.0 - 0.42 * smoothstep(0.72 - uCover * 0.5, 0.86 - uCover * 0.45, cl) * (1.0 - uNight);
         outgoingLight *= shade;
-        vec3 vd = normalize(cameraPosition - vW); float fr = pow(1.0 - max(dot(vd, vWN), 0.0), 4.0);
-        outgoingLight += uSky * gloss * up * (0.06 + 0.7 * fr);
-        outgoingLight += diffuseColor.rgb * vec3(0.72, 0.82, 1.0) * uFlash * (0.55 + 0.6 * up);
-        outgoingLight += vGlow * vec3(1.0, 0.55, 0.2) * uNight * (1.7 + 0.25 * sin(uTime * 7.0 + vW.x));
+        ${kind === 'GROUND' ? 'outgoingLight += diffuseColor.rgb * uLampCol * sit.g * uNight * 1.05;' : ''}
+        vec3 vd = normalize(cameraPosition - vW);
+        if (gloss * up > 0.0) { float fr = 1.0 - max(dot(vd, vWN), 0.0); fr *= fr; outgoingLight += uSky * gloss * up * (0.06 + 0.7 * fr * fr); }
+        if (uFlash > 0.0) outgoingLight += diffuseColor.rgb * vec3(0.72, 0.82, 1.0) * uFlash * (0.55 + 0.6 * up);
+        float toSun = max(dot(-vd, uSun), 0.0);
+        ${
+          kind === 'TREE' || kind === 'TUFT' || kind === 'CROP'
+            ? `outgoingLight += diffuseColor.rgb * uSunCol * ${kind === 'TREE' ? 'vMask * ' : ''}shade * toSun * toSun * toSun * 0.3; // light comes through leaves`
+            : 'if (uNight > 0.0) outgoingLight += vGlow * vec3(1.0, 0.55, 0.2) * uNight * (1.7 + 0.25 * sin(uTime * 7.0 + vW.x));'
+        }
         #include <opaque_fragment>`,
+        )
+        .replace(
+          '#include <fog_fragment>',
+          `#ifdef USE_FOG
+          // haze glows towards a low sun
+          float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+          vec3 haze = fogColor;
+          if (uLow > 0.0) { float s2 = toSun * toSun; haze += vec3(0.30, 0.13, -0.02) * uLow * s2 * s2; }
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogFactor);
+        #endif`,
         );
     };
     mat.customProgramCacheKey = () => 'hw-' + kind;
@@ -1757,15 +1780,15 @@ export class World {
     const seasonLen = halfDay(g.t, g.weather.lat); // half the daylight span: long summer days far north, even ones at the equator
     const a = ((day - 0.53) / seasonLen) * (Math.PI / 2),
       el = Math.cos(clamp(a, -2.4, 2.4)); // noon = 1, horizon = 0
-    const night = (this.night = 1 - smooth(-0.12, 0.2, el)),
-      low = smooth(0.55, 0.05, el) * (1 - night);
+    const night = (this.night = 1 - smooth(-0.14, 0.13, el)),
+      low = smooth(0.6, 0.14, el) * (1 - night);
     const gloom = (this.gloom = clamp(smooth(0.35, 1, now.cloud) * 0.55 + now.rain * 0.32 + now.hail * 0.06 + now.snow * 0.1));
     const C = h => hue(h).clone(),
       k = Math.min(1, dt * 2.5);
     const sunC = C('#fff1d8')
         .lerp(C('#ff9a55'), low * 0.85)
         .lerp(C('#7f9fd8'), night),
-      sunI = lerp(lerp(3.0, 1.8, low), 1.25, night) * (1 - gloom * lerp(0.74, 0.6, night));
+      sunI = lerp(lerp(3.1, 2.7, low), 1.25, night) * (1 - gloom * lerp(0.74, 0.6, night));
     const zen = C('#4c8fc9').lerp(C('#5a6fa8'), low).lerp(C('#13213f'), night),
       hor = C('#bfd9e6')
         .lerp(C('#f2b98a'), low * 0.9)
@@ -1790,7 +1813,7 @@ export class World {
     S.hor.lerp(hor, k);
     S.sun.lerp(sunC, k);
     S.i = lerp(S.i, sunI, k);
-    S.amb = lerp(S.amb, lerp(lerp(1.5, 1.4, low), 1.5, night) * (1 - gloom * 0.12), k);
+    S.amb = lerp(S.amb, lerp(lerp(1.45, 1.1, low), 1.5, night) * (1 - gloom * 0.12), k);
     const az = -a * 0.75 + 0.5;
     let sx = Math.sin(az) * 0.85,
       sz = 0.55,
@@ -1874,6 +1897,8 @@ export class World {
     U.uFlash.value = flash;
     U.uNight.value = night;
     U.uCover.value = now.cloud;
+    S.low = lerp(S.low ?? low, low * (1 - gloom * 0.85), k);
+    U.uLow.value = S.low < 0.004 ? 0 : S.low;
     U.uSky.value.copy(S.zen).lerp(S.hor, 0.55);
     U.uSun.value.copy(this.sunDir);
     U.uSunCol.value.copy(S.sun).multiplyScalar(S.i * 0.42);
@@ -2174,6 +2199,7 @@ export class World {
     }
     if (this.frame % (this.lite > 0 || this.water.geometry.drawRange.count > 36000 ? 3 : 2) === 0) this.updateWater(); // a wide flood is a lot of water to shape
     if (this.frame % 8 === 0) this.updateData();
+    if (this.frame % 40 === 5) this.ground.update(g);
     if (this.frame % 15 === 0) this.updateCrops();
     if (this.frame % 10 === 0)
       for (const b of g.buildings)
