@@ -1,5 +1,5 @@
 // Shapes for the electric age and its neighbours: the power station, poles, batteries, the radio mast, the water tower,
-// the cold store and the drying racks. Boxes only, in the same form as models.js.
+// and the drying racks. Boxes only, in the same form as models.js.
 import { hash2 } from './util.js';
 
 const C = {
@@ -165,38 +165,6 @@ export function shape(b, w0, d0, hp) {
       const n = Math.round((b.charge ?? (b.sails ? 1 : 0)) * 4);
       for (let k = 0; k < 4; k++)
         B.push([-0.62, 0.4 + k * 0.18, 0.68, 0.2, 0.12, 0.03, k < n ? '#5fd07a' : '#33413a', { glow: k < n ? 1 : 0 }]);
-      break;
-    }
-    case 'coldstore': {
-      // thick white walls, no windows, a heavy door and the machines that carry the heat away
-      B.push([-1.4, 0, -1.3, 2.8, 0.16, 2.6, C.stone2]);
-      wall(B, 0, 0.16, -0.05, 2.5, 1.75, 2.2, '#e9e6da', '#dfdccf', 0.29);
-      lid(B, 0, 1.91, -0.05, 2.5, 2.2);
-      for (const x of [-1.27, 1.17]) for (const z of [-1.17, 0.97]) B.push([x, 0.16, z, 0.1, 1.75, 0.1, C.iron2]);
-      B.push(
-        [-0.62, 0.16, 1.05, 0.9, 1.3, 0.1, '#b9c4c6'],
-        [-0.68, 0.16, 1.03, 0.06, 1.36, 0.1, C.iron],
-        [0.28, 0.16, 1.03, 0.06, 1.36, 0.1, C.iron],
-        [0.1, 0.7, 1.15, 0.08, 0.3, 0.05, C.iron],
-        [-0.64, 0.45, 1.15, 0.3, 0.06, 0.03, C.iron],
-        [-0.64, 1.1, 1.15, 0.3, 0.06, 0.03, C.iron],
-        [0.55, 1.05, 1.06, 0.5, 0.36, 0.03, '#3f8aa0'],
-        [0.77, 1.1, 1.09, 0.06, 0.26, 0.02, C.white],
-        [0.67, 1.2, 1.09, 0.26, 0.06, 0.02, C.white],
-      );
-      for (const x of [-0.7, 0.25]) {
-        B.push(
-          [x, 2.06, -0.65, 0.72, 0.42, 0.72, C.iron2],
-          [x + 0.08, 2.48, -0.57, 0.56, 0.05, 0.56, C.dark],
-          [x + 0.32, 2.52, -0.57, 0.08, 0.03, 0.56, '#aab2b4'],
-          [x + 0.08, 2.52, -0.33, 0.56, 0.03, 0.08, '#aab2b4'],
-        );
-      }
-      B.push(
-        [1.25, 0.6, -0.5, 0.08, 1.5, 0.1, '#c98f3a'],
-        [0.9, 2.06, -0.5, 0.42, 0.09, 0.1, '#c98f3a'],
-        [0.42, 1.55, 1.07, 0.1, 0.1, 0.05, b.cool > 0.35 || b.sails ? '#5fd07a' : '#e05a45', { glow: 1 }],
-      );
       break;
     }
     case 'watertower': {

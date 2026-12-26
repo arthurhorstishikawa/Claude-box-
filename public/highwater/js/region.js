@@ -1130,7 +1130,6 @@ export class Realm {
       'hydro',
       'cell',
       'watertower',
-      'coldstore',
       'radio',
       'lighthouse',
       'seawall',

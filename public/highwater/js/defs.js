@@ -975,21 +975,6 @@ export const BUILD = {
     lore: 'cell',
     desc: 'Stores what is made to spare by day, for the dark hours and for low water. Floodwater drains it.',
   },
-  coldstore: {
-    name: 'Cold store',
-    w: 3,
-    d: 3,
-    cost: { brick: 34, iron: 14, wood: 12 },
-    work: 2.4,
-    cap: 160,
-    resist: 134,
-    hail: 12,
-    rot: 0.4,
-    fire: 0.3,
-    era: 3,
-    lore: 'cool',
-    desc: 'Holds 160 more, and food hardly spoils while it has electricity. In a long power cut it warms up.',
-  },
   radio: {
     name: 'Radio mast',
     w: 2,
@@ -1041,7 +1026,6 @@ export const GROUPS = {
     'watermill',
     'glass',
     'dryer',
-    'coldstore',
     'warehouse',
   ],
   Work: [
@@ -1294,10 +1278,10 @@ export const LORE = {
     desc: 'Lets you build battery houses, to keep power for dark hours and low water.',
   },
   cool: {
-    name: 'Cooling',
-    cost: 12,
+    name: 'Electric fans',
+    cost: 7,
     after: 'spark',
-    desc: 'Lets you build a cold store, and puts a fan in every home with electricity: heat waves harm half as many there.',
+    desc: 'Puts a fan in every home with electricity: heat waves harm half as many there.',
   },
   radio: {
     name: 'Radio',
@@ -1384,6 +1368,7 @@ const GONE = {
     turbine: { iron: 24, wood: 12, cloth: 4 },
     solar: { iron: 16, brick: 12, stone: 6 },
     radar: { iron: 34, brick: 24, wood: 10 },
+    coldstore: { iron: 14, brick: 34, wood: 12 },
   },
   HEIR = { vane: 'hydro', solar: 'plant' };
 export function retire(d) {

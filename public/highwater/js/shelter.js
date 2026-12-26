@@ -31,7 +31,6 @@ export const ROOF = {
   lighthouse: 4,
   boathouse: 6,
   icehouse: 6,
-  coldstore: 6,
   sky: 3,
   cell: 3,
 };

@@ -984,7 +984,6 @@ export class Game {
               'cell',
               'radio',
               'watertower',
-              'coldstore',
               'engine',
               'dynamo',
               'balloon',

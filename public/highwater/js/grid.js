@@ -24,8 +24,8 @@ export const REACH = { dynamo: 24, pylon: 24, plant: 30, hydro: 14, cell: 14 },
 export const isNode = b => REACH[b.kind] !== undefined;
 /** What each gives at its best, what each machine takes, and in which order they are served. */
 export const GIVE = { dynamo: 8, hydro: 5, plant: 24 },
-  TAKES = { watertower: 1.5, coldstore: 2, radio: 1 },
-  ORDER = ['watertower', 'coldstore', 'radio'];
+  TAKES = { watertower: 1.5, radio: 1 },
+  ORDER = ['watertower', 'radio'];
 /** A lamp and a fan, for each building joined; what a battery holds in a day's worth of power, and how fast it can give it back. */
 export const LAMP = 0.1,
   FAN = 0.16,
@@ -255,15 +255,11 @@ export const PIPES = -9;
 const wantsPump = (g, b) => (b.water || 0) < 0.97 && g.weather.now.temp > PIPES;
 /** Clean water in the pipes. */
 export const piped = list => list.some(b => b.kind === 'watertower' && up(b) && b.water > 0.05 && !b.iced);
-export const COLD = 0.35; // a store is cold enough above this
-export const chilled = list => list.some(b => b.kind === 'coldstore' && up(b) && b.cool > COLD && !(b.flood > 0.1));
 export const onAir = g => g.buildings.some(b => b.kind === 'radio' && up(b) && volted(b) && g.assigned(b) > 0);
 
 /** How a tank fills and empties: pumped by a shaft or by electricity, drawn on by everyone. */
 export const tank = (water, pump, mouths, temp, dt) =>
   temp < PIPES ? water : clamp((water || 0) + (pump * 2.6 - 0.006 * mouths) * dt);
-/** How a cold store cools while it has power, and warms when it has not. */
-export const chill = (cool, volt, temp, dt) => clamp((cool || 0) + (volt > 0.6 ? 3.5 : -Math.max(0.25, (temp - 2) / 16)) * dt);
 /** Racks dry on a breezy, dry day, warm or freezing, and a shower undoes the day's work. */
 export const airing = now =>
   now.rain > 0.04 || now.snow > 0.05 || now.fog > 0.4
@@ -323,12 +319,6 @@ export function works(g, b, dt, eff) {
       }
       return true;
     }
-    case 'coldstore': {
-      const was = b.cool || 0;
-      b.cool = b.flood > 0.1 ? 0 : chill(b.cool, b.volt, now.temp, dt);
-      if (was > COLD && b.cool <= COLD) g.say('The cold store has warmed up. Food is spoiling faster.', 'bad', c);
-      return true;
-    }
     case 'radio':
       return true;
   }
@@ -361,6 +351,5 @@ export function away(d, now, W, t, dt) {
     if (TAKES[b.kind]) {
       b.volt = f;
       if (b.kind === 'watertower') b.water = tank(b.water, Math.max(f, b.drive || 0), d.people.length, now.temp, dt);
-      if (b.kind === 'coldstore') b.cool = chill(b.cool, f, now.temp, dt);
     } else if (b.kind === 'dryer') rack(b, now, d.res.food, false, dt);
 }

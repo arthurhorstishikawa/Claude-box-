@@ -36,7 +36,7 @@ import { KINDS, ends, layLine, lineCost, lineTo, words } from './rails.js';
 import { called, calendar, fest, nextFest, taleOf, telling, unmarked } from './tales.js';
 import { LAWS, NEED, barred, has, restDay, room as lawRoom, vote } from './laws.js';
 import { HOSE, burns } from './engines.js';
-import { CELL, COALS, COLD, GIVE, PIPES, RACK, REACH, SPAN, TAKES, airing, gridOf, isNode, volted, why } from './grid.js';
+import { CELL, COALS, GIVE, PIPES, RACK, REACH, SPAN, TAKES, airing, gridOf, isNode, volted, why } from './grid.js';
 import { EASE, FAIR, KEEP, WAGES, WARES, WARE_NAME, priceOf } from './market.js';
 import { DOES, DRAW, GIVES } from './power.js';
 import { aim, chance, defence, force, landed, marchOut, marchers, payOff, soldiers, whither } from './war.js';
@@ -60,7 +60,6 @@ const FLAT = [
   'cell',
   'radio',
   'watertower',
-  'coldstore',
   'dryer',
   'dome',
   'engine',
@@ -1491,10 +1490,6 @@ export class UI {
       case 'watertower':
         return [
           `${line('Water in the tank', pc(b.water), b.water || 0, '#8fd3e8')}<p>${b.iced ? `<b>The pipes are frozen.</b> They thaw above −2°.` : b.dry ? '<b>The river and the wells are too low to pump.</b>' : (b.water || 0) < 0.05 ? '<b>Empty.</b> It needs a shaft or electricity to pump.' : 'Clean water at every door, and hydrants within 26 paces.'} The pipes freeze below ${String(PIPES).replace('-', '−')}°.</p>`,
-        ];
-      case 'coldstore':
-        return [
-          `${line('Cold', pc(b.cool), b.cool || 0, '#bfe6f4')}<p>${(b.cool || 0) > COLD ? 'Cold inside. Food here hardly spoils, and there is something cold to drink in the heat.' : '<b>Warm inside.</b> Food spoils as it would anywhere.'}</p>`,
         ];
       case 'radio':
         return [

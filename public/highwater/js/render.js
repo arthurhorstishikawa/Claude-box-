@@ -97,7 +97,6 @@ const TURNS = new Set(['mill', 'sawmill', 'watermill', 'hydro', 'windpump']),
     'memorial',
     'dryer',
     'cell',
-    'coldstore',
     'watertower',
     'radio',
     'earthpit',
@@ -109,33 +108,29 @@ const TURNS = new Set(['mill', 'sawmill', 'watermill', 'hydro', 'windpump']),
         ? Math.ceil((b.dried || 0) / 24) + (b.hung > 0.03 ? 'h' : '')
         : b.kind === 'cell'
           ? '' + Math.round((b.charge || 0) * 4)
-          : b.kind === 'coldstore'
-            ? b.cool > 0.35
-              ? 'c'
+          : b.kind === 'watertower'
+            ? b.iced
+              ? 'i'
               : ''
-            : b.kind === 'watertower'
-              ? b.iced
-                ? 'i'
+            : b.kind === 'radio'
+              ? b.on
+                ? 'on'
                 : ''
-              : b.kind === 'radio'
-                ? b.on
+              : b.kind === 'lighthouse'
+                ? b.lit
                   ? 'on'
                   : ''
-                : b.kind === 'lighthouse'
-                  ? b.lit
-                    ? 'on'
+                : b.kind === 'harbour'
+                  ? b.atsea
+                    ? 'out'
                     : ''
-                  : b.kind === 'harbour'
-                    ? b.atsea
-                      ? 'out'
-                      : ''
-                    : b.kind === 'memorial'
-                      ? '' + (b.tale || 0)
-                      : b.kind === 'orchard'
-                        ? b.look || ''
-                        : b.kind === 'icehouse'
-                          ? '' + Math.round((b.ice || 0) * 5)
-                          : '';
+                  : b.kind === 'memorial'
+                    ? '' + (b.tale || 0)
+                    : b.kind === 'orchard'
+                      ? b.look || ''
+                      : b.kind === 'icehouse'
+                        ? '' + Math.round((b.ice || 0) * 5)
+                        : '';
 // Most squares of ground are wholly in the sun or wholly in the shade, so five looks at the shadow map settle them and only the
 // edges pay for all sixteen. A face turned away from the sun is dark already and needs none.
 {
@@ -2220,19 +2215,9 @@ export class World {
         continue;
       }
       if (
-        [
-          'orchard',
-          'icehouse',
-          'lighthouse',
-          'harbour',
-          'memorial',
-          'dryer',
-          'cell',
-          'coldstore',
-          'watertower',
-          'radio',
-          'earthpit',
-        ].includes(b.kind)
+        ['orchard', 'icehouse', 'lighthouse', 'harbour', 'memorial', 'dryer', 'cell', 'watertower', 'radio', 'earthpit'].includes(
+          b.kind,
+        )
       ) {
         if (m.userData.look !== lookOf(b)) this.syncBuilding(b);
         continue;
