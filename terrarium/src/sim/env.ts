@@ -6,7 +6,7 @@
  * Everything that crosses the glass is booked in `out`, so the totals can be audited (see ledger()).
  */
 import { ContainerDef, perimeter, radiusAt, volume, wallFrame, wallU } from './container';
-import { CELL, Terrain } from './terrain';
+import { Terrain } from './terrain';
 import { clamp, fbm3, lerp, smooth } from './rng';
 
 export const WU = 56, WV = 20;
@@ -16,11 +16,11 @@ export const Q10 = (T: number, q = 2) => Math.pow(q, (T - 20) / 10);
 const O2_L = 102.9, CO2_L = 0.196; // mg C equivalent per litre of outside air
 export const MIC_NC = 0.13;
 
-export interface Settings { roomTemp: number; roomRH: number; light: number; dayLength: number; lid: number }
+export interface Settings { roomTemp: number; roomRH: number; light: number; dayLength: number; lid: number; /** the keeper brings seed and water every morning */ care?: boolean }
 export interface Chem { c: number; n: number }
 
 export class Env {
-  A = CELL * CELL;
+  A = 0.2;
   /** Water, cm depth per cell: standing, top centimetre, everything below. */
   surf: Float64Array; top: Float64Array; deep: Float64Array;
   /** Per cell, mg: litter-derived detritus, stable humus, microbes and fungi, mineral nitrogen, moss, fungal spores present. */
@@ -42,10 +42,10 @@ export class Env {
   leafFlux = 0; flow = { evap: 0, cond: 0, trans: 0, resp: 0, photo: 0, decay: 0 };
 
   constructor(public c: ContainerDef, public t: Terrain) {
-    const F = () => new Float64Array(t.n), G = () => new Float32Array(t.n);
+    this.A = t.s * t.s; const F = () => new Float64Array(t.n), G = () => new Float32Array(t.n);
     this.surf = F(); this.top = F(); this.deep = F(); this.detC = F(); this.detN = F(); this.humC = F(); this.humN = F(); this.mic = F(); this.minN = F(); this.moss = F();
     this.tcap = F(); this.dcap = F(); this.mossDry = G(); this.aer = G(); this.lai = G(); this.light = G().fill(1);
-    this.set.lid = c.lid === 'none' ? 1 : 0;
+    this.set.lid = c.lid === 'none' || c.lid === 'mesh' ? 1 : 0; if (c.birds) { this.set.care = true; this.set.roomRH = 0.62; }
     this.measure();
   }
   /** Recomputes the air space after the ground changes, keeping gas concentrations' totals. */
@@ -105,9 +105,9 @@ export class Env {
   private mouth() { return this.c.shape === 'box' ? this.c.w * this.c.d : 3.14 * (this.c.id === 'cloche' ? this.c.profile[0][0] * 0.55 : radiusAt(this.c, this.c.height)) ** 2; }
   /** Air exchanged with the room, cm³ per day. */
   private vent() {
-    if (this.c.lid === 'none') return this.mouth() * 11000;
+    if (this.c.lid === 'none' || this.c.lid === 'mesh') return this.mouth() * 11000;
     // corks and loose glass lids still breathe a little, which is what keeps a closed terrarium alive
-    return this.airVol * { cork: 0.3, glass: 0.55, dome: 0.45 }[this.c.lid] + this.set.lid ** 1.5 * this.mouth() * 5000;
+    return this.airVol * { mesh: 1, cork: 0.3, glass: 0.55, dome: 0.45 }[this.c.lid] + this.set.lid ** 1.5 * this.mouth() * 5000;
   }
 
   private vapour(dt: number, leafG: number, L: number, wallHit: (u: number) => number) {

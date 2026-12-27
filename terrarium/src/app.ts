@@ -7,21 +7,22 @@ import { Assets } from './render/assets';
 import { QUALITY, QualityId, guessQuality } from './render/quality';
 import { SCENES, SceneId, Stage } from './render/stage';
 import { lengthOf } from './sim/agents';
-import { CONTAINERS, ContainerId, wallU } from './sim/container';
-import { DECOR, DecorKind } from './sim/decor';
+import { CONTAINERS, ContainerId, scaleOfCon, wallU } from './sim/container';
+import { BIRD_DECOR, DECOR, DecorKind } from './sim/decor';
 import { PLANTS, PlantId, leafPose } from './sim/plants';
 import { PRESETS, emptyWorld } from './sim/presets';
 import { loadWorld, saveWorld } from './sim/save';
-import { ANIMALS, ANIMAL_IDS, AnimalId } from './sim/species';
+import { ANIMALS, AnimalId, BIRD_IDS, SMALL_IDS, isBird } from './sim/species';
 import { clamp } from './sim/rng';
 import { DAY, GroundTool, World } from './sim/world';
 import { Meta, Prefs, Store, loadPrefs, savePrefs } from './store';
+import { Boot } from './ui/boot';
 import { h, icon } from './ui/dom';
-import { Facts, PLURAL, agentFacts, census, clockText, days, itemFacts, plantFacts, troubles } from './ui/facts';
+import { Facts, PLURAL, agentFacts, census, clockText, days, decorFacts, eggFacts, itemFacts, nestFacts, plantFacts, troubles } from './ui/facts';
 import { trends } from './ui/trends';
 
 const SPEEDS = [0, 1, 5, 20, 60]; const stepFor = (s: number) => (s <= 1 ? 0.05 : s <= 5 ? 0.1 : 0.2);
-type Pick = { type: 'agent' | 'plant' | 'item' | 'decor' | 'egg'; id: number };
+type Pick = { type: 'agent' | 'plant' | 'item' | 'decor' | 'egg' | 'nest'; id: number };
 interface Tool { name: string; hint: string; brush?: GroundTool | 'moss'; tap?: (x: number, z: number) => void; size?: boolean; pic?: string }
 const base = import.meta.env.BASE_URL, pic = (k: string) => `${base}cards/${k}.webp`;
 
@@ -33,15 +34,15 @@ export class Game {
   private panel = h('section.panel', { 'aria-live': 'off' }); private speeds = h('div.speeds', { role: 'group', 'aria-label': 'Speed' }); private nav: Record<string, HTMLButtonElement> = {}; private live: (() => void) | null = null;
 
   async start() {
-    const bar = h('u'), note = h('p', null, 'Preparing the glasshouse'), load = h('div.load', null, h('h1', null, 'Terrarium'), bar, note); document.body.append(load);
+    const boot = new Boot(this.prefs.logos);
     try {
-      await this.store.open(); const q = (this.prefs.quality || guessQuality()) as QualityId; if (!(q in QUALITY)) this.prefs.quality = ''; await this.as.load(QUALITY[q].aniso, (f) => bar.style.setProperty('--p', `${f * 85}%`));
-      this.st = new Stage(this.canvas, this.as, q); this.st.dof = this.prefs.dof ? 1 : 0; await this.st.setScene((this.prefs.scene in SCENES ? this.prefs.scene : 'forest') as SceneId); bar.style.setProperty('--p', '92%');
-    } catch (e) { console.error(e); note.textContent = `This device could not start the 3D view (${(e as Error).message}). WebGL 2 is needed.`; return; }
-    this.build(); const metas = await this.store.all(), m = metas.find((x) => x.id === this.prefs.last) ?? metas[0]; let ok = false; if (m) ok = await this.load(m, note); if (!ok) this.fresh('woodland', 'Woodland jar');
+      await this.store.open(); const q = (this.prefs.quality || guessQuality()) as QualityId; if (!(q in QUALITY)) this.prefs.quality = ''; boot.quality(q in QUALITY ? q : guessQuality()); await this.as.load(QUALITY[q].aniso, (f) => boot.progress(f * 0.85));
+      this.st = new Stage(this.canvas, this.as, q); this.st.dof = this.prefs.dof ? 1 : 0; await this.st.setScene((this.prefs.scene in SCENES ? this.prefs.scene : 'forest') as SceneId); boot.progress(0.92);
+    } catch (e) { console.error(e); boot.fail(`This device could not start the 3D view (${(e as Error).message}). WebGL 2 is needed.`); return; }
+    this.build(); const metas = await this.store.all(), m = metas.find((x) => x.id === this.prefs.last) ?? metas[0]; let ok = false; if (m) ok = await this.load(m, boot.note); if (!ok) this.fresh('woodland', 'Woodland jar');
     this.input(); this.resize(); addEventListener('resize', () => this.resize()); document.addEventListener('visibilitychange', () => { if (document.hidden) void this.save(true); this.last = 0; }); addEventListener('pagehide', () => void this.save()); if (Capacitor.isNativePlatform()) { void Native.addListener('backButton', () => { if (!this.back()) void Native.minimizeApp(); }); void Native.addListener('pause', () => void this.save()); }
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); void this.save().then(() => location.reload()); });
-    this.busy = false; bar.style.setProperty('--p', '100%'); requestAnimationFrame((t) => { this.loop(t); setTimeout(() => load.classList.add('gone'), 60); setTimeout(() => load.remove(), 900); }); if (!this.prefs.met) { setTimeout(() => this.toast('Drag to look around. Tap an animal to meet it.', 6000), 1500); this.prefs.met = true; this.keep(); }
+    this.st.render(0.016, 1, 1); await boot.done(!this.prefs.met); this.busy = false; requestAnimationFrame(this.loop); if (!this.prefs.met) { setTimeout(() => this.toast('Drag to look around. Tap an animal to meet it.', 6000), 1500); this.prefs.met = true; this.keep(); }
   }
   private keep() { savePrefs(this.prefs); }
   private resize() { this.st.resize(innerWidth, innerHeight); this.shift(); }
@@ -86,9 +87,14 @@ export class Game {
     const p = this.hit(x, y); if (!p && this.open && !this.pick) { this.close(); return; } this.select(p);
   }
   /** A long press taps the glass: anything close by is startled. */
-  private knock(x: number, y: number) { const g = this.st.groundAt(x, y); if (!g || this.tool) return; this.w.knock(g.x, g.y, g.z, 4.5); navigator.vibrate?.(12); this.toast('You tap the glass'); }
+  private knock(x: number, y: number) { const g = this.st.groundAt(x, y); if (!g || this.tool) return; this.w.knock(g.x, g.y, g.z, 4.5 * scaleOfCon(this.w.con)); navigator.vibrate?.(12); this.toast('You tap the glass'); }
   private hit(x: number, y: number): Pick | null {
-    const { w, st } = this, ray = st.rayAt(x, y), g = st.groundAt(x, y), gd = g ? g.distanceTo(ray.origin) : 1e9, px = (2 * Math.tan((st.rig.cam.fov * Math.PI) / 360)) / innerHeight; const a = st.creatures.pick(ray, 20 * px); if (a) { const p = st.creatures.posOf(a); if (p && p.distanceTo(ray.origin) < gd + 1.2) return { type: 'agent', id: a }; }
+    const { w, st } = this, ray = st.rayAt(x, y), g = st.groundAt(x, y), gd = g ? g.distanceTo(ray.origin) : 1e9, px = (2 * Math.tan((st.rig.cam.fov * Math.PI) / 360)) / innerHeight; const a = st.creatures.pick(ray, 20 * px), at = a ? st.creatures.posOf(a) : null, ad = at ? at.distanceTo(ray.origin) : 1e9, near: Pick | null = a && ad < gd + 1.2 ? { type: 'agent', id: a } : null;
+    if (w.con.birds && !(near && isBird(w.agentById(a)!.sp))) { // nests, boxes and trees stand above the ground, where the height field cannot see them
+      for (const n of w.nests) { const q = new THREE.Vector3(n.x, n.y + 1, n.z), d = q.distanceTo(ray.origin); if (n.built > 0 && d < ad && ray.distanceToPoint(q) < 3.4 + 8 * px * d) { const e = w.eggs.find((x) => x.nest === n.id); return e ? { type: 'egg', id: e.id } : { type: 'nest', id: n.id }; } }
+      const d = st.decor.pick(st.caster, BIRD_DECOR); if (d && d.dist < gd + 1.5 && d.dist < ad - 2) return { type: 'decor', id: d.id };
+    }
+    if (near) return near;
     let best: Pick | null = null, bt = gd + 0.2; const v = new THREE.Vector3(), night = 1 - w.env.sun;
     for (const p of w.plants) for (const l of p.leaves) { const o = leafPose(p, l, w.ter, w.con, night); v.set(o.bx + o.dx * o.len * 0.5, o.by + o.dy * o.len * 0.5, o.bz + o.dz * o.len * 0.5); const t = v.clone().sub(ray.origin).dot(ray.direction); if (t < bt && ray.distanceToPoint(v) < Math.max(o.wid * 0.5, Math.min(o.len * 0.3, 0.9)) + 6 * px * t) { bt = t; best = { type: 'plant', id: p.id }; } }
     if (best || !g) return best; for (const e of w.eggs) if (Math.hypot(e.x - g.x, e.z - g.z) < 0.35 && Math.abs(e.y - g.y) < 0.5) return { type: 'egg', id: e.id };
@@ -97,7 +103,7 @@ export class Game {
 
   // ---------------------------------------------------------------- tools
   private arm(t: Tool) {
-    this.tool = t; this.select(null); if (innerWidth < 820) this.close(); this.st.rig.onDrag = t.brush ? (x, y, ph) => { this.dirtyBrush = ph === 'end' ? null : { x, y }; } : null; const size = h('input', { type: 'range', min: 0.8, max: 4, step: 0.1, value: this.radius, 'aria-label': 'Brush size', oninput: (e: Event) => { this.radius = +(e.target as HTMLInputElement).value; fill(e.target as HTMLInputElement); } });
+    this.tool = t; this.select(null); if (innerWidth < 820) this.close(); this.st.rig.onDrag = t.brush ? (x, y, ph) => { this.dirtyBrush = ph === 'end' ? null : { x, y }; } : null; const size = h('input', { type: 'range', min: 0.8, max: this.w.con.birds ? 11 : 4, step: 0.1, value: this.radius, 'aria-label': 'Brush size', oninput: (e: Event) => { this.radius = +(e.target as HTMLInputElement).value; fill(e.target as HTMLInputElement); } });
     this.armed.replaceChildren(h('div', null, h('b', null, t.name), h('small', null, t.hint)), ...(t.brush || t.size ? [size] : []), h('button.btn', { onclick: () => this.disarm(true) }, 'Done')); fill(size); this.armed.hidden = false; this.marks();
   }
   private disarm(reopen = false) { this.tool = null; this.dirtyBrush = null; if (this.st) this.st.rig.onDrag = null; this.armed.hidden = true; if (reopen && innerWidth < 820) this.show('add'); else this.marks(); }
@@ -107,14 +113,14 @@ export class Game {
   }
   private place(name: string, hint: string, tap: (x: number, z: number) => void, img?: string): Tool { return { name, hint, tap, pic: img }; }
   private tools(): Record<string, Tool[]> {
-    const w = () => this.w; const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+    const w = () => this.w, birds = !!this.w.con.birds, big = birds ? 9 : 1; const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
     return {
-      Animals: ANIMAL_IDS.map((k) => this.place(ANIMALS[k].name, ANIMALS[k].blurb, (x, z) => { const d = ANIMALS[k], room = Math.max(2, Math.round(d.cap * Math.min(1.3, w().ter.cells.length / 900))); if (w().count[k] >= room) { this.toast(`${cap(PLURAL[k])} are already crowded in here.`); return; } w().addAnimal(k, x, z, Math.min(d.group, k === 'springtail' ? 12 : d.group > 3 ? 3 : 1)); this.placed(); }, k)),
+      ...Object.fromEntries((birds ? [['Birds', BIRD_IDS], ['Animals', SMALL_IDS]] : [['Animals', SMALL_IDS]] as const).map(([t, ids]) => [t, (ids as AnimalId[]).map((k) => this.place(ANIMALS[k].name, ANIMALS[k].blurb, (x, z) => { const d = ANIMALS[k], room = isBird(k) ? Math.round(d.cap * 1.3) : Math.max(2, Math.round(w().cap(k) * Math.min(1.3, w().ter.cells.length / 900))); if (w().count[k] >= room) { this.toast(`${cap(PLURAL[k])} are already crowded in here.`); return; } w().addAnimal(k, x, z, Math.min(d.group, k === 'springtail' ? 12 : d.group > 3 && !isBird(k) ? 3 : isBird(k) ? 2 : 1)); this.placed(); }, k))])),
       Plants: (Object.keys(PLANTS) as PlantId[]).map((k) => this.place(PLANTS[k].name, PLANTS[k].blurb, (x, z) => { if (w().plants.length >= 60) { this.toast('There is no room for another plant.'); return; } w().addPlant(k, x, z, 0.5); this.placed(); }, k)).concat([{ name: 'Moss', hint: 'Drag to lay a living carpet', brush: 'moss', pic: 'moss' }]),
       Ground: ([['soil', 'Soil', 'Drag to heap it up'], ['sand', 'Sand', 'Drains fast, holds no food'], ['gravel', 'Gravel', 'A drainage layer below the soil'], ['pond', 'Pool', 'Presses a lined hollow for water'], ['dig', 'Dig', 'Drag to take ground away']] as const).map(([k, n, t]) => ({ name: n, hint: t, brush: k as GroundTool, pic: k })),
-      'Wood and stone': (Object.keys(DECOR) as DecorKind[]).map((k) => this.place(DECOR[k].name, DECOR[k].blurb, (x, z) => { if (w().decor.length >= 24) { this.toast('There is no room for more.'); return; } w().addDecor(k, x, z); this.placed(); }, k)),
+      'Wood and stone': (Object.keys(DECOR) as DecorKind[]).filter((k) => birds || !BIRD_DECOR.includes(k)).sort((a, b) => +BIRD_DECOR.includes(b) - +BIRD_DECOR.includes(a)).map((k) => this.place(DECOR[k].name, DECOR[k].blurb, (x, z) => { if (w().decor.length >= 24) { this.toast('There is no room for more.'); return; } w().addDecor(k, x, z); this.placed(); }, k)),
       'Soil life': [this.place('Leaf mould', 'Live bacteria and fungi to rot the litter', (x, z) => { w().inoculate(x, z); this.placed('Microbes added'); }, 'mould'), this.place('Dead leaves', 'Food for woodlice, worms and fungi', (x, z) => { w().addLitter(x, z, 4); this.placed(); }, 'litter'), this.place('Algae', 'A green film on the glass for snails', () => { w().seedAlgae(0.05); this.placed('Algae wiped on the glass'); }, 'algae')],
-      Water: [this.place('Pour', 'A tablespoon at a time', (x, z) => { w().pour(x, z, 12); this.placed(); }, 'pour')],
+      Water: [this.place('Pour', birds ? 'A cupful at a time' : 'A tablespoon at a time', (x, z) => { w().pour(x, z, 12 * big, birds ? 5 : undefined); this.placed(); }, 'pour')],
     };
   }
   private placed(msg?: string) { navigator.vibrate?.(8); if (msg) this.toast(msg); }
@@ -122,7 +128,7 @@ export class Game {
   // ---------------------------------------------------------------- selection
   private select(p: Pick | null) { this.unfollow(); this.pick = p; if (!p) { this.ret.hidden = true; if (this.open === 'card') this.close(); return; } this.show('card'); }
   private unfollow() { if (!this.following) return; this.following = false; this.st.rig.follow = null; this.st.pipe.lock = 0; this.refresh(); }
-  private follow() { const p = this.pick; if (p?.type !== 'agent') return; const a = this.w.agentById(p.id); if (!a) return; this.following = true; const g = () => this.st.creatures.posOf(p.id); this.st.rig.follow = g; this.st.rig.zoomTo(clamp(lengthOf(a) * 6.5, 4.5, 16)); this.refresh(); }
+  private follow() { const p = this.pick; if (p?.type !== 'agent') return; const a = this.w.agentById(p.id); if (!a) return; this.following = true; const g = () => this.st.creatures.posOf(p.id); this.st.rig.follow = g; this.st.rig.zoomTo(isBird(a.sp) ? lengthOf(a) * 5.5 : clamp(lengthOf(a) * 6.5, 4.5, 16)); this.refresh(); }
   private reticle() {
     const p = this.pick; if (!p) return; const c = this.st.rig.cam, v = new THREE.Vector3(); let r = 0; if (p.type === 'agent') { const a = this.w.agentById(p.id), q = this.st.creatures.posOf(p.id); if (a && q) { v.copy(q); r = lengthOf(a) * 0.7; if (this.following) this.st.pipe.lock = q.distanceTo(c.position); } } if (!r || this.following) { this.ret.hidden = true; return; }
     const d = v.distanceTo(c.position), s = Math.max(17, (r / d / Math.tan((c.fov * Math.PI) / 360)) * innerHeight * 0.5), b = this.canvas.getBoundingClientRect(); v.project(c); this.ret.hidden = false; this.ret.style.cssText = `width:${s * 2}px;height:${s * 2}px;transform:translate(${((v.x + 1) / 2) * b.width + b.left - s}px,${((1 - v.y) / 2) * b.height + b.top - s}px)`;
@@ -147,15 +153,15 @@ export class Game {
   private addPanel(): [string, Node[], string] {
     const all = this.tools(), grid = h('div'), tabs = h('div.tabs', { role: 'tablist' }); const draw = () => {
       [...tabs.children].forEach((b) => { const on = b.textContent === this.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
-      grid.replaceChildren(h('div.things', null, all[this.tab].map((t) => { const k = t.pic as AnimalId, n = this.tab === 'Animals' ? this.w.count[k] : this.tab === 'Plants' && t.pic !== 'moss' ? this.w.plants.filter((p) => p.sp === (t.pic as string)).length : 0; return h('button.thing', { 'data-name': t.name, onclick: () => (this.tool?.name === t.name ? this.disarm() : this.arm(t)) }, h('img', { src: pic(t.pic!), alt: '', loading: 'lazy' }), h('b', null, t.name), n ? h('span.n', { 'aria-label': `${n} living here` }, n) : null); })),
-        ...(this.tab === 'Water' ? [h('div.btns', null, h('button.btn.go', { onclick: () => { this.w.mist(8); this.toast('A fine mist settles on everything'); } }, 'Mist'), h('button.btn', { onclick: () => { this.w.drain(25); this.toast('Drained a little water from the gravel'); } }, 'Drain'), h('button.btn', { onclick: () => { this.w.wipeGlass(); this.toast('Glass wiped clean'); } }, 'Wipe the glass'))] : [])); this.marks();
+      grid.replaceChildren(h('div.things', null, all[this.tab].map((t) => { const k = t.pic as AnimalId, n = this.tab === 'Animals' || this.tab === 'Birds' ? this.w.count[k] : this.tab === 'Plants' && t.pic !== 'moss' ? this.w.plants.filter((p) => p.sp === (t.pic as string)).length : 0; return h('button.thing', { 'data-name': t.name, onclick: () => (this.tool?.name === t.name ? this.disarm() : this.arm(t)) }, h('img', { src: pic(t.pic!), alt: '', loading: 'lazy' }), h('b', null, t.name), n ? h('span.n', { 'aria-label': `${n} living here` }, n) : null); })),
+        ...(this.tab === 'Water' ? [h('div.btns', null, h('button.btn.go', { onclick: () => { this.w.mist(this.w.con.birds ? 90 : 8); this.toast('A fine mist settles on everything'); } }, 'Mist'), h('button.btn', { onclick: () => { this.w.drain(this.w.con.birds ? 250 : 25); this.toast('Drained a little water from the gravel'); } }, 'Drain'), h('button.btn', { onclick: () => { this.w.wipeGlass(); this.toast('Glass wiped clean'); } }, 'Wipe the glass'))] : [])); this.marks();
     };
-    for (const k of Object.keys(all)) tabs.append(h('button', { role: 'tab', onclick: () => { this.tab = k; this.disarm(); draw(); } }, k)); draw(); return ['Add to the terrarium', [tabs, grid], 'fit'];
+    if (!all[this.tab]) this.tab = Object.keys(all)[0]; for (const k of Object.keys(all)) tabs.append(h('button', { role: 'tab', onclick: () => { this.tab = k; this.disarm(); draw(); } }, k)); draw(); return ['Add to the terrarium', [tabs, grid], 'fit'];
   }
   private slider(label: string, min: number, max: number, step: number, v: number, fmt: (v: number) => string, set: (v: number) => void) { const out = h('output', null, fmt(v)), i = h('input', { type: 'range', min, max, step, value: v, 'aria-label': label, oninput: () => { set(+i.value); out.textContent = fmt(+i.value); fill(i); } }) as HTMLInputElement; i.value = String(v); fill(i); return h('label.sl', null, label, out, i); }
   private climatePanel(): [string, Node[], string] {
     const e = this.w.env, s = e.set, read = h('div.read'), adv = h('div'); this.live = () => { const E = this.w.env; let wet = 0; for (const i of this.w.ter.cells) wet += E.wet(i); wet /= this.w.ter.cells.length; read.replaceChildren(...([[`${E.tAir.toFixed(1)}°`, 'air'], [`${Math.round(E.rh * 100)}%`, 'humidity'], [`${Math.round(wet * 100)}%`, 'soil water'], [`${E.o2pct.toFixed(1)}%`, 'oxygen'], [E.co2ppm > 9999 ? `${(E.co2ppm / 1e4).toFixed(1)}%` : `${Math.round(E.co2ppm)}`, E.co2ppm > 9999 ? 'carbon dioxide' : 'ppm carbon dioxide'], [clockText(E.clock), E.sun > 0.05 ? 'daylight' : 'night']] as const).map(([a, b]) => h('div', null, a, h('small', null, b)))); const t = troubles(this.w); adv.replaceChildren(...t.map((x) => h('div.row', null, icon('warn'), h('span', { style: 'flex:1' }, h('b', null, x.text), h('small', null, x.advice))))); };
-    const lid = this.w.con.lid; return ['Climate', [read, adv, this.slider('Room temperature', 5, 36, 0.5, s.roomTemp, (v) => `${v} °C`, (v) => (s.roomTemp = v)), this.slider('Light', 0.05, 1, 0.01, s.light, (v) => (v < 0.3 ? 'Dim' : v < 0.6 ? 'Shade' : v < 0.85 ? 'Bright' : 'Full sun'), (v) => (s.light = v)), this.slider('Day length', 0.25, 0.8, 0.01, s.dayLength, (v) => `${Math.round(v * 24)} h`, (v) => (s.dayLength = v)), this.slider('Room humidity', 0.15, 0.95, 0.01, s.roomRH, (v) => `${Math.round(v * 100)}%`, (v) => (s.roomRH = v)), ...(lid === 'none' ? [h('p.hint', null, 'This bowl has no lid. It trades air and water with the room.')] : [this.slider(lid === 'cork' ? 'Cork' : lid === 'dome' ? 'Cloche' : 'Lid', 0, 1, 0.01, s.lid, (v) => (v < 0.02 ? 'Closed' : v < 0.35 ? 'Ajar' : 'Open'), (v) => (s.lid = v < 0.02 ? 0 : v))])], ''];
+    const lid = this.w.con.lid; return ['Climate', [read, adv, this.slider('Room temperature', 5, 36, 0.5, s.roomTemp, (v) => `${v} °C`, (v) => (s.roomTemp = v)), this.slider('Light', 0.05, 1, 0.01, s.light, (v) => (v < 0.3 ? 'Dim' : v < 0.6 ? 'Shade' : v < 0.85 ? 'Bright' : 'Full sun'), (v) => (s.light = v)), this.slider('Day length', 0.25, 0.8, 0.01, s.dayLength, (v) => `${Math.round(v * 24)} h`, (v) => (s.dayLength = v)), this.slider('Room humidity', 0.15, 0.95, 0.01, s.roomRH, (v) => `${Math.round(v * 100)}%`, (v) => (s.roomRH = v)), ...(this.w.con.birds ? [this.toggle('Morning round', 'Fresh seed, clean water, and a can for dry plants, every day at dawn', !!s.care, (v) => (s.care = v))] : []), ...(lid === 'mesh' ? [h('p.hint', null, 'The mesh roof lets the air of the room straight through.')] : lid === 'none' ? [h('p.hint', null, 'This bowl has no lid. It trades air and water with the room.')] : [this.slider(lid === 'cork' ? 'Cork' : lid === 'dome' ? 'Cloche' : 'Lid', 0, 1, 0.01, s.lid, (v) => (v < 0.02 ? 'Closed' : v < 0.35 ? 'Ajar' : 'Open'), (v) => (s.lid = v < 0.02 ? 0 : v))])], ''];
   }
   private journalPanel(): [string, Node[], string] {
     const logs = [...this.w.notes].reverse().slice(0, 60), when = (t: number) => `Day ${Math.floor(t) + 1}`, s = this.w.stats; const box = h('div', null, trends(this.w)); let n = this.w.history.length; let busy = false; box.addEventListener('pointerenter', () => (busy = true)); box.addEventListener('pointerleave', () => (busy = false)); this.live = () => { if (!busy && this.w.history.length > n) { n = this.w.history.length; box.replaceChildren(trends(this.w)); } };
@@ -163,7 +169,7 @@ export class Game {
   }
   private cardPanel(): [string, Node[], string] {
     const p = this.pick!, w = this.w, box = h('div.label'), btns = h('div.btns'); let title = '';
-    const facts = (): Facts | null => { if (p.type === 'agent') { const a = w.agentById(p.id); return a ? agentFacts(w, a) : null; } if (p.type === 'plant') { const q = w.plants.find((x) => x.id === p.id); return q ? plantFacts(w, q) : null; } if (p.type === 'item') { const q = w.itemById(p.id); return q ? itemFacts(q) : null; } if (p.type === 'egg') { const q = w.eggs.find((x) => x.id === p.id); return q ? { title: `${ANIMALS[q.sp].name} eggs`, latin: ANIMALS[q.sp].latin, line: `${q.k} laid together`, now: `Hatching in about ${days(Math.max(0.05, q.t))}`, notes: [], meters: [{ label: 'Development', v: clamp(1 - q.t / q.total) }] } : null; } const d = w.decor.find((x) => x.id === p.id); return d ? { title: DECOR[d.kind].name, latin: '', line: DECOR[d.kind].blurb, now: '', notes: [], meters: [] } : null; };
+    const facts = (): Facts | null => { if (p.type === 'agent') { const a = w.agentById(p.id); return a ? agentFacts(w, a) : null; } if (p.type === 'plant') { const q = w.plants.find((x) => x.id === p.id); return q ? plantFacts(w, q) : null; } if (p.type === 'item') { const q = w.itemById(p.id); return q ? itemFacts(q) : null; } if (p.type === 'egg') { const q = w.eggs.find((x) => x.id === p.id); return q ? eggFacts(w, q) : null; } if (p.type === 'nest') { const q = w.nests.find((x) => x.id === p.id); return q ? nestFacts(w, q) : null; } const d = w.decor.find((x) => x.id === p.id); return d ? decorFacts(w, d) : null; };
     let gone = false, shape = ''; const now = h('p.now'), line = h('p.line'), ms = h('div.meters'), ns = h('ul.notes'), lat = h('em');
     const draw = () => {
       const f = facts(); if (!f) { if (gone) return; gone = true; btns.replaceChildren(h('button.btn', { onclick: () => this.close() }, 'Close')); const why = p.type === 'agent' ? w.items.find((i) => i.kind === 'corpse' && i.seed === p.id) : null; now.textContent = why ? 'It has died' : 'It is gone'; ms.replaceChildren(); ns.replaceChildren(); if (this.following) this.unfollow(); return; }
@@ -171,7 +177,7 @@ export class Game {
     };
     const fb = p.type === 'agent' ? h('button.btn.go', { onclick: () => (this.following ? this.unfollow() : this.follow()) }, 'Follow') : null; const out = h('button.btn.bad', { onclick: () => { w.remove(p.id); this.close(); this.toast('Taken out of the terrarium'); } }, p.type === 'plant' ? 'Uproot' : 'Take out');
     if (fb) { btns.append(fb, h('button.btn', { onclick: () => { const a = w.agentById(p.id); const l = w.agents.filter((q) => q.sp === a?.sp && this.st.creatures.posOf(q.id)); if (l.length < 2) { this.toast('It is the only one in sight.'); return; } const n = l[(l.findIndex((q) => q.id === p.id) + 1) % l.length], f = this.following; this.select({ type: 'agent', id: n.id }); if (f) this.follow(); } }, 'Next one')); }
-    if (p.type === 'decor') { const d = w.decor.find((x) => x.id === p.id)!; btns.append(h('button.btn', { onclick: () => w.changeDecor(p.id, { rot: d.rot + 0.52 }) }, 'Turn'), h('button.btn', { onclick: () => w.changeDecor(p.id, { size: d.size * 1.15 }) }, 'Larger'), h('button.btn', { onclick: () => w.changeDecor(p.id, { size: d.size / 1.15 }) }, 'Smaller'), h('button.btn', { onclick: () => { this.close(); this.arm(this.place('Move', 'Tap where it should go', (x, z) => { w.changeDecor(p.id, { x, z }); this.disarm(); })); } }, 'Move')); } if (p.type !== 'egg') btns.append(out);
+    if (p.type === 'decor') { const d = w.decor.find((x) => x.id === p.id)!; if (d.food) btns.append(h('button.btn.go', { onclick: () => { w.fillDish(d); this.toast('Fresh seed in the dish'); } }, 'Fill it up')); btns.append(h('button.btn', { onclick: () => w.changeDecor(p.id, { rot: d.rot + 0.52 }) }, 'Turn'), h('button.btn', { onclick: () => w.changeDecor(p.id, { size: d.size * 1.15 }) }, 'Larger'), h('button.btn', { onclick: () => w.changeDecor(p.id, { size: d.size / 1.15 }) }, 'Smaller'), h('button.btn', { onclick: () => { this.close(); this.arm(this.place('Move', 'Tap where it should go', (x, z) => { w.changeDecor(p.id, { x, z }); this.disarm(); })); } }, 'Move')); } if (p.type !== 'egg' && p.type !== 'nest') btns.append(out);
     box.append(...(lat ? [lat] : []), line, now, ms, ns, btns); draw(); this.live = draw; return [title, [box], 'fit'];
   }
   private shelfPanel(): [string, Node[], string] {
@@ -184,13 +190,14 @@ export class Game {
   private async enter(m: Meta) { if (m.id === this.id) { this.close(); return; } this.busy = true; document.body.classList.add('busy'); await this.save(); await new Promise((r) => setTimeout(r, 30)); await this.load(m); this.busy = false; document.body.classList.remove('busy'); this.close(); }
   private newPanel(): [string, Node[], string] {
     const go = async (k: string, n: string) => { await this.save(); this.fresh(k, n); this.close(); if (!PRESETS.some((p) => p.id === k)) { this.tab = 'Ground'; this.show('add'); } }; const card = (k: string, n: string, t: string) => h('button.card', { onclick: () => void go(k, n) }, h('img', { src: pic(`${k}-set`), alt: '', loading: 'lazy' }), h('div', null, h('b', null, n), h('small', null, t)));
-    return ['New terrarium', [h('h3.sect', null, 'Planted and stocked'), h('div.shelf', null, PRESETS.map((p) => card(p.id, p.name, p.blurb))), h('h3.sect', null, 'Bare soil, yours to fill'), h('div.shelf', null, Object.values(CONTAINERS).map((c) => { const k = c.id; return h('button.card', { onclick: () => void go(k === 'globe' || k === 'cloche' ? `${k}!` : k, c.name) }, h('img', { src: pic(`${k}-empty`), alt: '', loading: 'lazy' }), h('div', null, h('b', null, c.name), h('small', null, c.blurb))); }))], 'tall'];
+    return ['New terrarium', [h('h3.sect', null, 'Planted and stocked'), h('div.shelf', null, PRESETS.map((p) => card(p.id, p.name, p.blurb))), h('h3.sect', null, 'Bare soil, yours to fill'), h('div.shelf', null, Object.values(CONTAINERS).map((c) => { const k = c.id; return h('button.card', { onclick: () => void go(PRESETS.some((p) => p.id === k) ? `${k}!` : k, c.name) }, h('img', { src: pic(`${k}-empty`), alt: '', loading: 'lazy' }), h('div', null, h('b', null, c.name), h('small', null, c.blurb))); }))], 'tall'];
   }
+  private toggle(t: string, d: string, on: boolean, set: (v: boolean) => void) { const k = h(on ? 'span.sw.on' : 'span.sw'); const b = h('button.row', { role: 'switch', 'aria-checked': String(on), onclick: () => { on = !on; k.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); set(on); } }, h('span', null, h('b', null, t), h('small', null, d)), k); return b; }
   private settingsPanel(): [string, Node[], string] {
     const seg = (opts: [string, string][], cur: string, set: (k: string) => void, label: string) => { const s = h('div.seg', { role: 'group', 'aria-label': label }); for (const [k, n] of opts) s.append(h('button', { 'aria-pressed': String(k === cur), onclick: (e: Event) => { [...s.children].forEach((b) => { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', String(b === e.currentTarget)); }); set(k); } }, n)); [...s.children].forEach((b, i) => b.classList.toggle('on', opts[i][0] === cur)); return s; };
-    const sw = (t: string, d: string, on: boolean, set: (v: boolean) => void) => { const k = h(on ? 'span.sw.on' : 'span.sw'); const b = h('button.row', { role: 'switch', 'aria-checked': String(on), onclick: () => { on = !on; k.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); set(on); this.keep(); } }, h('span', null, h('b', null, t), h('small', null, d)), k); return b; };
+    const sw = (t: string, d: string, on: boolean, set: (v: boolean) => void) => this.toggle(t, d, on, (v) => { set(v); this.keep(); });
     const q = (this.prefs.quality || guessQuality()) as QualityId; return ['Settings', [h('h3.sect', null, 'Surroundings'), seg((Object.keys(SCENES) as SceneId[]).map((k) => [k, SCENES[k].name]), this.st.scene, (k) => { this.prefs.scene = k; this.keep(); void this.st.setScene(k as SceneId); }, 'Surroundings'), h('h3.sect', null, 'Picture quality'), seg((Object.keys(QUALITY) as QualityId[]).map((k) => [k, QUALITY[k].name]), q, async (k) => { if (k === q) return; this.prefs.quality = k; this.keep(); await this.save(); location.reload(); }, 'Picture quality'), h('p.hint', { style: 'margin:8px 0 6px' }, 'Resolution also drops by itself when the device struggles.'),
-      sw('Depth of field', 'Blurs what the lens is not focused on', this.prefs.dof, (v) => { this.prefs.dof = v; this.st.dof = v ? 1 : 0; }), sw('Time passes while closed', 'Catches up on as much as three terrarium days', this.prefs.away, (v) => (this.prefs.away = v)), h('p.hint', { style: 'margin-top:14px' }, 'One terrarium day lasts four minutes at normal speed. Hold a finger on the glass to tap it. Surroundings from Poly Haven (CC0).')], ''];
+      sw('Depth of field', 'Blurs what the lens is not focused on', this.prefs.dof, (v) => { this.prefs.dof = v; this.st.dof = v ? 1 : 0; }), sw('Time passes while closed', 'Catches up on as much as three terrarium days', this.prefs.away, (v) => (this.prefs.away = v)), sw('Opening logos', 'Shown each time the game starts', this.prefs.logos, (v) => (this.prefs.logos = v)), h('p.hint', { style: 'margin-top:14px' }, 'One terrarium day lasts four minutes at normal speed. Hold a finger on the glass to tap it. Surroundings from Poly Haven (CC0). Thimblewren, Loamlight and Skitterwork are made up for this game; the techniques named while it loads are real.')], ''];
   }
 
   // ---------------------------------------------------------------- photographs

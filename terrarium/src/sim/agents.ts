@@ -5,18 +5,19 @@
  */
 import { confine, perimeter, wallDistance, wallFrame, wallU, WallFrame } from './container';
 import { WU } from './env';
-import { ANIMALS, ANIMAL_NC, AnimalDef, AnimalId } from './species';
+import { ANIMALS, ANIMAL_NC, AnimalDef, AnimalId, an, isBird, lower } from './species';
+import { startle, stepBird } from './birds';
 import { PLANTS, Plant, leafC, leafPose } from './plants';
 import { clamp, lerp, smooth, wrapAngle } from './rng';
 import type { Item, World } from './world';
 
-export type Act = 'explore' | 'forage' | 'eat' | 'hunt' | 'stalk' | 'pounce' | 'chase' | 'flee' | 'hide' | 'sleep' | 'rest' | 'seekWater' | 'drink' | 'court' | 'lay' | 'curl' | 'leap' | 'dormant' | 'burrow' | 'watch' | 'climb';
+export type Act = 'explore' | 'forage' | 'eat' | 'hunt' | 'stalk' | 'pounce' | 'chase' | 'flee' | 'hide' | 'sleep' | 'rest' | 'seekWater' | 'drink' | 'court' | 'lay' | 'curl' | 'leap' | 'dormant' | 'burrow' | 'watch' | 'climb' | 'fly' | 'sing' | 'preen' | 'bathe' | 'scratch' | 'gather' | 'build' | 'brood' | 'feed' | 'nestling' | 'follow';
 export const ACT_TEXT: Record<Act, string> = {
   explore: 'Exploring', forage: 'Looking for food', eat: 'Feeding', hunt: 'Hunting', stalk: 'Stalking prey', pounce: 'Pouncing', chase: 'Chasing prey', flee: 'Fleeing', hide: 'Hiding',
-  sleep: 'Sleeping', rest: 'Resting', seekWater: 'Seeking moisture', drink: 'Drinking', court: 'Courting', lay: 'Laying eggs', curl: 'Rolled up', leap: 'Leaping', dormant: 'Sealed up, waiting for rain', burrow: 'Burrowing', watch: 'Watching', climb: 'Climbing',
+  sleep: 'Sleeping', rest: 'Resting', seekWater: 'Seeking moisture', drink: 'Drinking', court: 'Courting', lay: 'Laying eggs', curl: 'Rolled up', leap: 'Leaping', dormant: 'Sealed up, waiting for rain', burrow: 'Burrowing', watch: 'Watching', climb: 'Climbing', fly: 'Flying', sing: 'Singing', preen: 'Preening', bathe: 'Bathing', scratch: 'Scratching in the litter', gather: 'Gathering nest material', build: 'Weaving its nest', brood: 'Keeping the eggs warm', feed: 'Feeding its chicks', nestling: 'Begging in the nest', follow: 'Keeping close to its mother',
 };
 /** Where the animal is: on the ground, on the glass, in the soil, in the air, on a plant. */
-export const enum On { Ground, Wall, Soil, Air, Plant }
+export const enum On { Ground, Wall, Soil, Air, Plant, Perch }
 export interface Genes { size: number; speed: number; bold: number; tint: number }
 export interface Brood { c: number; n: number; k: number; t: number; genes: Genes }
 
@@ -26,6 +27,7 @@ export interface Agent {
   body: number; res: number; rn: number; gutC: number; gutN: number; health: number; hyd: number; tired: number; age: number; female: boolean; genes: Genes;
   act: Act; tx: number; ty: number; tz: number; tid: number; until: number; next: number; v: number; vx: number; vy: number; vz: number;
   alarm: number; curl: number; cool: number; brood: Brood | null; holding: number; walked: number; phys: number; path: number[] | null; ps: number; food: string; why: string; kills: number; young: number;
+  /** Birds: the nest it belongs to, its mother, and whether its bill is full. */ nest?: number; mum?: number; carry?: number;
 }
 export const resMax = (a: Agent) => a.body * 0.5;
 export const gutCap = (a: Agent) => a.body * ANIMALS[a.sp].gut;
@@ -56,24 +58,25 @@ const inherit = (w: World, a: Genes, b: Genes): Genes => {
 };
 
 /** Surface height for an animal, given whether it is walking beneath or over decor. */
-export function footing(w: World, a: { under: number; on: On }, x: number, z: number) {
+export function footing(w: World, a: { under: number; on: On; sp?: AnimalId }, x: number, z: number) {
   if (a.under === 1) return w.ter.ground(x, z);
   let y = w.ter.top(x, z); const c = w.ter.at(x, z);
-  if (w.ter.mask[c]) { if (w.env.surf[c] > 0.05) y = Math.max(y, w.ter.ground(x, z) + w.env.surf[c]); y += Math.min(0.32, w.env.moss[c] * 0.34); }
+  if (w.ter.mask[c]) { if (w.env.surf[c] > 0.05 && !(a.sp && isBird(a.sp))) y = Math.max(y, w.ter.ground(x, z) + w.env.surf[c]); y += Math.min(0.32, w.env.moss[c] * 0.34); }
   return y;
 }
 /** How awake the species' clock says it should be, 0..1. */
 export function wakefulness(w: World, d: AnimalDef) { const s = w.env.sun; return clamp(0.5 + 0.5 * d.diel * (s * 2 - 1) + (1 - Math.abs(d.diel)) * 0.35); }
 
 // ------------------------------------------------------------------ perception
-function nearest(w: World, a: Agent, r: number, ok: (b: Agent) => boolean): Agent | null {
+export function nearest(w: World, a: Agent, r: number, ok: (b: Agent) => boolean): Agent | null {
   let best: Agent | null = null, bd = r * r;
-  for (const b of w.agents) { if (b === a) continue; const dx = b.x - a.x, dz = b.z - a.z; let d = dx * dx + dz * dz; if (d < bd) { const dy = b.y - a.y; d += dy * dy; if (d < bd && ok(b)) { bd = d; best = b; } } }
+  const g = w.grid, look = (l: Agent[]) => { for (const b of l) { if (b === a || b.health <= 0) continue; const dx = b.x - a.x, dz = b.z - a.z; let d = dx * dx + dz * dz; if (d < bd) { const dy = b.y - a.y; d += dy * dy; if (d < bd && ok(b)) { bd = d; best = b; } } } };
+  if (r > g.s * 3) look(w.agents); else { const x0 = g.at(a.x - r), x1 = g.at(a.x + r), z0 = g.at(a.z - r), z1 = g.at(a.z + r); for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) look(g.bins[i * g.k + j]); }
   return best;
 }
 const dist = (a: Agent, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 /** Animals under cover, in the soil or motionless in litter are hard to find. */
-const hidden = (w: World, b: Agent) => b.on === On.Soil || b.under === 1 || (b.v < 0.02 && w.shelter[w.ter.at(b.x, b.z)] > 0.55);
+export const hidden = (w: World, b: Agent) => b.on === On.Soil || b.under === 1 || (b.v < 0.02 && w.shelter[w.ter.at(b.x, b.z)] > 0.55);
 
 function preyFor(w: World, a: Agent, b: Agent) {
   if (b.on === On.Air || b.sp === a.sp) return false;
@@ -122,6 +125,7 @@ function pickItem(w: World, a: Agent, r: number, val: (i: Item) => number): Item
 function think(w: World, a: Agent) {
   const d = ANIMALS[a.sp], r = w.rng, t = w.time; a.next = t + r.range(0.6, 1.3);
   if (a.on === On.Air || a.act === 'pounce') return;
+  if (w.birds.length && a.on !== On.Soil && a.act !== 'curl') { let foe: Agent | null = null, q = d.sense * 1.2 + 7; for (const b of w.birds) if (b.on !== On.Perch && b.act !== 'sleep') { const l = dist(a, b); if (l < q) { q = l; foe = b; } } if (foe && r.chance((a.act === 'sleep' ? 0.1 : 0.4) * (1.5 - a.genes.bold) * (0.35 + Math.min(1, foe.v / 12)))) { alarm(w, a, foe.x, foe.z, Math.max(0.2, dist(a, foe) - 5)); return; } }
   const hun = hunger(a), awake = wakefulness(w, d), cell = w.ter.at(a.x, a.z);
   // 1. danger
   if (a.sp !== 'centipede' && a.act !== 'dormant') {
@@ -149,15 +153,15 @@ function think(w: World, a: Agent) {
   if ((a.tired > 0.85 || (awake < 0.4 && a.tired > 0.16)) && hun < 0.86) { if (a.on === On.Wall || w.shelter[cell] > 0.5 || a.under === 1 || a.on === On.Soil || a.act === 'hide') { a.act = 'sleep'; a.until = t + 60; } else seekShelter(w, a, 'hide'); return; }
   // 4. young
   if (a.brood && a.brood.t <= 0) { const p = d.id === 'woodlouse' ? a : wettest(w, a); go(w, a, 'lay', p.x, p.z, 14); return; }
-  if (!a.brood && a.cool <= 0 && isAdult(a) && a.res > resMax(a) * 0.5 && a.health > 0.7 && w.count[a.sp] < d.cap) {
-    if (a.sp === 'springtail') { if (r.chance(1 - w.count.springtail / d.cap)) conceive(w, a, a); }
+  if (!a.brood && a.cool <= 0 && isAdult(a) && a.res > resMax(a) * 0.5 && a.health > 0.7 && w.count[a.sp] < w.cap(a.sp)) {
+    if (a.sp === 'springtail') { if (r.chance(1 - (w.count.springtail + w.eggs.length * 2) / w.cap('springtail'))) conceive(w, a, a); }
     else {
       const m = nearest(w, a, 9 + d.sense, (b) => b.sp === a.sp && !b.brood && b.cool <= 0 && isAdult(b) && b.res > resMax(b) * 0.35 && (!d.sexes || b.female !== a.female) && b.act !== 'dormant' && b.on !== On.Air);
       if (m && (!d.sexes || !a.female || r.chance(0.3))) { go(w, a, 'court', m.x, m.z, 28, m.id); return; }
     }
   }
   // 5. food
-  if (hun > (a.sp === 'spider' || a.sp === 'centipede' ? 0.42 : 0.24) - (a.act === 'forage' ? 0.1 : 0)) { if (FEED[a.sp](w, a, hun)) return; }
+  if (hun > (a.sp === 'spider' || a.sp === 'centipede' ? 0.42 : 0.24) - (a.act === 'forage' ? 0.1 : 0)) { if (FEED[a.sp]!(w, a, hun)) return; }
   // 6. otherwise potter about, rest, keep to cover by day
   if (t < a.until && a.act !== 'eat') return;
   if (r.chance(0.35 + 0.25 * (1 - awake))) { a.act = a.sp === 'spider' ? 'watch' : 'rest'; a.until = t + r.range(2, 9); }
@@ -167,6 +171,7 @@ const preyLike = (a: Agent, foe: Agent) => a.sp !== 'snail' || a.body < foe.body
 
 /** Something frightening at (x, z). Each kind answers in its own way. */
 export function alarm(w: World, a: Agent, x: number, z: number, q: number) {
+  if (isBird(a.sp)) { startle(w, a, x, z); return; }
   if (a.on === On.Air) return; const r = w.rng, t = w.time; a.alarm = 1; if (a.act === 'sleep') a.act = 'rest'; a.path = null; if (a.on === On.Plant) { a.on = On.Ground; a.under = 0; }
   const away = Math.atan2(a.z - z, a.x - x) + r.gauss() * 0.5; let hx = a.x + Math.cos(away) * 6, hz = a.z + Math.sin(away) * 6; const p = { x: hx, z: hz }; confine(w.con, p, a.y, 0.4); hx = p.x; hz = p.z;
   if (a.sp === 'springtail') { leap(w, a, away, r.range(3, 6.5)); return; }
@@ -179,9 +184,9 @@ function leap(w: World, a: Agent, dir: number, len: number) {
   const vy = Math.sqrt(G * len) * 0.72, T = (2 * vy) / G; if (a.on === On.Wall) { wallFrame(w.con, a.u, a.y, wf); dir = Math.atan2(wf.nz, wf.nx) + w.rng.gauss() * 0.4; }
   a.on = On.Air; a.act = 'leap'; a.vx = Math.cos(dir) * len / T; a.vz = Math.sin(dir) * len / T; a.vy = vy; a.hd = dir; a.under = 0; a.until = w.time + 2;
 }
-function conceive(w: World, a: Agent, mate: Agent) {
+export function conceive(w: World, a: Agent, mate: Agent) {
   if (a.brood) return;
-  const d = ANIMALS[a.sp], free = Math.max(0, 1 - w.count[a.sp] / d.cap), room = d.clutch * (0.4 + 0.6 * free) * a.body / d.mass; let k = Math.min(room, (a.res * 0.55) / d.egg, a.rn / (d.egg * ANIMAL_NC)); k = Math.floor(k + 0.3);
+  const d = ANIMALS[a.sp], free = Math.max(0, 1 - w.count[a.sp] / w.cap(a.sp)), room = d.clutch * (0.4 + 0.6 * free) * a.body / d.mass; let k = Math.min(room, (a.res * 0.55) / d.egg, a.rn / (d.egg * ANIMAL_NC)); k = Math.floor(k + 0.3);
   if (k < 1) { a.cool = 0.6; return; }
   const c = Math.min(k * d.egg, a.res), n = Math.min(k * d.egg * ANIMAL_NC, a.rn); a.res -= c; a.rn -= n; a.cool = d.rest * w.rng.range(0.8, 1.25); if (mate !== a) mate.cool = d.rest * (d.sexes ? 0.35 : 0.8);
   a.brood = { c, n, k, t: a.sp === 'woodlouse' ? d.incub : 0.25, genes: inherit(w, a.genes, mate.genes) }; // woodlice carry their eggs in a pouch until they hatch
@@ -193,7 +198,7 @@ const atCell = (w: World, a: Agent, score: (c: number) => number, act: Act = 'fo
   let best = 0.02, bx = 0, bz = 0; for (let i = 0; i < 10; i++) { const s = i ? ANIMALS[a.sp].sense * 1.3 : 0, p = { x: a.x + w.rng.gauss() * s, z: a.z + w.rng.gauss() * s }; confine(w.con, p, a.y, 0.3); const c = w.ter.cell(p.x, p.z), v = score(c) / (1 + 0.25 * Math.hypot(p.x - a.x, p.z - a.z)); if (v > best) { best = v; bx = p.x; bz = p.z; } }
   if (best > 0.02) { go(w, a, act, bx, bz, a.sp === 'worm' ? 40 : a.sp === 'snail' ? 60 : 12); a.food = 'cell'; return true; } return false;
 };
-const FEED: Record<AnimalId, Feeder> = {
+const FEED: Partial<Record<AnimalId, Feeder>> = {
   springtail(w, a) {
     if (a.on === On.Wall) { a.ty = w.env.wallBase - 1; a.act = 'forage'; a.food = ''; a.until = w.time + 30; return true; }
     const it = pickItem(w, a, 4, (i) => (i.kind === 'corpse' ? 3 : i.kind === 'cap' ? 2 : i.kind === 'leaf' && i.c < i.c0 * 0.7 ? 0.25 : 0)); if (it && w.rng.chance(0.6)) { go(w, a, 'forage', it.x + w.rng.gauss() * 0.3, it.z + w.rng.gauss() * 0.3, 14, it.id); a.food = 'item'; return true; }
@@ -265,18 +270,18 @@ function bite(w: World, a: Agent, dt: number): boolean {
 
 // ------------------------------------------------------------------ movement
 /** Walks toward a heading. Returns false when something is in the way. */
-function walk(w: World, a: Agent, dir: number, speed: number, dt: number): boolean {
+export function walk(w: World, a: Agent, dir: number, speed: number, dt: number): boolean {
   const d = ANIMALS[a.sp], dh = wrapAngle(dir - a.hd), sz = lengthOf(a); a.hd = wrapAngle(a.hd + clamp(dh, -d.turn * dt, d.turn * dt));
   speed *= a.genes.speed * (0.55 + 0.45 * Math.cbrt(a.body / d.mass)) * lerp(0.45, 1, smooth(d.temp[0], d.temp[1], w.env.tAir)) * Math.max(0.12, Math.cos(dh)); a.v = speed;
   const c = Math.cos(a.hd), s = Math.sin(a.hd), y1 = footing(w, a, a.x + c * 0.1, a.z + s * 0.1), slope = clamp((y1 - a.y) / 0.1, -6, 6), step = (speed * dt) / Math.sqrt(1 + slope * slope), p = { x: a.x + c * step, z: a.z + s * step };
-  const hit = confine(w.con, p, a.y, Math.min(0.6, sz * 0.32) + 0.05), g = w.ter.gap(p.x, p.z), own = w.ter.ownerAt(p.x, p.z);
+  const hit = confine(w.con, p, a.y, d.bird ? sz * 0.52 : Math.min(0.6, sz * 0.32) + 0.05), g = w.ter.gap(p.x, p.z), own = w.ter.ownerAt(p.x, p.z);
   if (own >= 0 && a.under === 0) { const fits = g > sz * d.high + 0.05; a.under = fits && (a.act === 'hide' || a.act === 'flee' || w.rng.chance(0.55)) ? 1 : 2; }
   else if (own < 0) a.under = 0; else if (a.under === 1 && g < sz * d.high * 0.7) { a.hd += (w.rng.f() - 0.5) * 2.5; return false; }
   const cell = w.ter.at(p.x, p.z);
   if (!d.floats && w.env.surf[cell] > 0.14 && a.under !== 2 && w.env.surf[w.ter.at(a.x, a.z)] <= 0.14) { a.hd = wrapAngle(a.hd + (w.rng.chance(0.5) ? 1 : -1) * 0.9); return false; }
   a.x = p.x; a.z = p.z; const y = footing(w, a, a.x, a.z); a.y += (y - a.y) * Math.min(1, dt * 24); a.walked += speed * dt; return !hit;
 }
-function walkTo(w: World, a: Agent, x: number, z: number, speed: number, dt: number, near = 0.25): boolean {
+export function walkTo(w: World, a: Agent, x: number, z: number, speed: number, dt: number, near = 0.25): boolean {
   const dx = x - a.x, dz = z - a.z, q = Math.hypot(dx, dz); if (q < near) { a.v = 0; return true; }
   const wob = Math.sin(a.walked * 3.1 / ANIMALS[a.sp].len * 0.6 + a.id) * 0.25; if (!walk(w, a, Math.atan2(dz, dx) + wob * smooth(0.5, 2.5, q), speed, dt) && w.rng.chance(dt * 3)) return true; return false;
 }
@@ -298,6 +303,7 @@ function tunnel(w: World, a: Agent, x: number, y: number, z: number, speed: numb
 
 // ------------------------------------------------------------------ carrying the plan out
 export function stepAgent(w: World, a: Agent, dt: number) {
+  if (isBird(a.sp)) { stepBird(w, a, dt); return; }
   const d = ANIMALS[a.sp], t = w.time; a.px = a.x; a.py = a.y; a.pz = a.z; a.alarm = Math.max(0, a.alarm - dt * 0.4);
   if (a.on === On.Air) { fly(w, a, dt); physiology(w, a, dt); return; }
   if (t >= a.next) think(w, a);
@@ -360,7 +366,7 @@ function stalk(w: World, a: Agent, d: AnimalDef, dt: number) {
 function strike(w: World, a: Agent, m: Agent, skill: number) {
   const ratio = m.body / a.body, armour = m.sp === 'woodlouse' ? 0.25 + 0.55 * m.curl : m.sp === 'snail' ? 0.3 : 0, p = clamp(skill + 0.25 - 0.32 * ratio - armour - (m.alarm > 0.5 ? 0.18 : 0), 0.03, 0.95);
   if (!w.rng.chance(p)) { m.health -= 0.12 * w.rng.f() / Math.max(0.5, ratio); alarm(w, m, a.x, a.z, 0.5); a.act = 'rest'; a.until = w.time + w.rng.range(1.2, 3); a.on = a.on === On.Air ? On.Ground : a.on; return; }
-  a.kills++; const it = w.die(m, `caught by a ${ANIMALS[a.sp].name.toLowerCase()}`); it.holder = a.id; a.holding = it.id; a.act = 'eat'; a.food = 'item'; a.tid = it.id; a.until = w.time + 200; w.log('hunt', `${ANIMALS[a.sp].name} caught a ${ANIMALS[m.sp].name.toLowerCase()}`);
+  a.kills++; const it = w.die(m, `caught by ${an(lower(a.sp))}`); it.holder = a.id; a.holding = it.id; a.act = 'eat'; a.food = 'item'; a.tid = it.id; a.until = w.time + 200; w.log('hunt', `${ANIMALS[a.sp].name} caught ${an(lower(m.sp))}`);
 }
 function fly(w: World, a: Agent, dt: number) {
   a.x += a.vx * dt; a.z += a.vz * dt; a.vy -= G * dt; a.y += a.vy * dt; a.v = Math.hypot(a.vx, a.vz);
@@ -385,13 +391,13 @@ function onPlant(w: World, a: Agent, d: AnimalDef, dt: number) {
 }
 function layEggs(w: World, a: Agent) {
   const b = a.brood; if (!b) return; const d = ANIMALS[a.sp]; a.brood = null; a.young += b.k;
-  if (a.sp === 'woodlouse') { for (let i = 0; i < b.k; i++) w.hatch(a.sp, a.x + w.rng.gauss() * 0.3, a.z + w.rng.gauss() * 0.3, b.c / b.k, b.n / b.k, b.genes); w.log('birth', `${b.k} young ${d.name.toLowerCase()}s left their mother's pouch`); return; }
+  if (a.sp === 'woodlouse') { for (let i = 0; i < b.k; i++) w.hatch(a.sp, a.x + w.rng.gauss() * 0.3, a.z + w.rng.gauss() * 0.3, b.c / b.k, b.n / b.k, b.genes); w.log('birth', `${b.k} young ${lower(a.sp)}s left their mother's pouch`); return; }
   const y = a.on === On.Soil ? a.y : a.sp === 'snail' ? w.ter.ground(a.x, a.z) - 0.06 : footing(w, a, a.x, a.z);
   w.eggs.push({ id: w.nextId++, sp: a.sp, x: a.x, y, z: a.z, k: b.k, c: b.c, n: b.n, t: d.incub * w.rng.range(0.85, 1.2), total: d.incub, genes: b.genes }); w.log('egg', `${d.name} laid ${b.k} egg${b.k > 1 ? 's' : ''}`);
 }
 
 // ------------------------------------------------------------------ the body
-function physiology(w: World, a: Agent, dts: number) {
+export function physiology(w: World, a: Agent, dts: number) {
   a.phys += dts; if (a.phys < 0.5) return; const dt = a.phys / w.dayS; a.phys = 0;
   const d = ANIMALS[a.sp], env = w.env, cell = w.ter.cell(a.x, a.z), T = a.on === On.Soil ? env.tSoil : env.tAir, asleep = a.act === 'sleep' || a.act === 'dormant'; a.age += dt; a.cool -= dt;
   // digestion: fuel to reserves, nitrogen to its own store, the rest out as droppings
@@ -400,14 +406,15 @@ function physiology(w: World, a: Agent, dts: number) {
   }
   const nCap = a.body * ANIMAL_NC * 0.45; if (a.rn > nCap) { env.minN[cell] += a.rn - nCap; a.rn = nCap; }
   // breathing
-  const eff = a.act === 'dormant' ? 0.12 : asleep || a.act === 'curl' ? 0.55 : 0.8 + 0.7 * Math.min(1.6, a.v / d.speed), burn = d.resp * a.body * Math.pow(2.1, (T - 20) / 10) * eff * dt; let b = Math.min(burn, a.res); a.res -= b; env.respire(b);
+  const eff = a.act === 'dormant' ? 0.12 : asleep || a.act === 'curl' ? 0.55 : 0.8 + 0.7 * Math.min(1.6, a.v / d.speed), burn = d.resp * a.body * (d.bird ? 1 + 0.035 * Math.max(0, 27 - T) : Math.pow(2.1, (T - 20) / 10)) * eff * dt; // warm-blooded animals burn more in the cold, not less
+  let b = Math.min(burn, a.res); a.res -= b; env.respire(b);
   if (b < burn) { const s = Math.min(burn - b, a.body * 0.05); a.body -= s; a.rn += s * ANIMAL_NC; env.respire(s); a.health -= dt * 0.42; a.why = 'starvation'; }
   // growth
   const target = d.mass * a.genes.size ** 3; if (a.body < target && a.res > resMax(a) * 0.3) { let g = Math.min(a.body * d.grow * dt * smooth(d.temp[0], d.temp[1], T) * (a.res / resMax(a)) * 1.6 * (1 - 0.6 * a.body / target), a.res * 0.3, target - a.body); g = Math.min(g, (a.rn * 0.6) / ANIMAL_NC); a.body += g; a.res -= g; a.rn -= g * ANIMAL_NC; }
   if (a.brood) a.brood.t -= dt * Math.pow(2, (T - 20) / 10);
   // water: lost to dry air, regained from damp ground, dew and food
   const wet = env.wet(cell), air = a.on === On.Soil ? 1 : lerp(env.rh, 1, a.under === 1 ? 0.6 : 0.25 * wet), dew = a.on === On.Wall ? env.wallW[env.wallIndex(a.u, a.y)] * 90 : 0; const loss = d.dry * (1 - air) * (a.act === 'dormant' ? 0.06 : a.act === 'curl' ? 0.35 : 1) + (a.on === On.Soil ? d.dry * smooth(0.22, 0.05, wet) : 0);
-  a.hyd = clamp(a.hyd + dt * ((a.act === 'drink' ? 22 : 1.1) * smooth(0.12, 0.5, Math.max(wet * (a.on === On.Wall ? 0 : 1), dew)) + (a.act === 'eat' ? 1.5 : 0) - loss * 2.2)); if (a.act === 'drink' && a.hyd > 0.95) { a.act = 'rest'; a.until = w.time + 1; }
+  a.hyd = clamp(a.hyd + dt * ((a.act === 'drink' ? 22 : 1.1) * (d.bird ? (a.act === 'drink' ? 3 : 0) : smooth(0.12, 0.5, Math.max(wet * (a.on === On.Wall ? 0 : 1), dew))) + (a.act === 'eat' ? 1.5 : 0) - loss * 2.2)); if (a.act === 'drink' && a.hyd > 0.95) { a.act = 'rest'; a.until = w.time + 1; }
   a.tired = clamp(a.tired + dt * (asleep ? -4.2 : 1.7));
   // health
   let hurt = 0; const hit = (h: number, why: string) => { if (h > 0) { hurt += h; a.why = why; } };

@@ -1,9 +1,10 @@
 /** One terrarium: owns the ground, the environment and everything alive, and advances them together. */
 import { CONTAINERS, ContainerDef, ContainerId, confine, halfX, halfZ, wallDistance } from './container';
-import { Decor, DecorKind, DECOR } from './decor';
+import { DECOR, DISH_FULL, Decor, DecorKind, Perch, SEED_NC, perchesOf } from './decor';
+import { Nest, brood, dropNest, settle, tendNests } from './birds';
 import { Terrain } from './terrain';
 import { Env, WU, WV } from './env';
-import { ANIMALS, ANIMAL_IDS, ANIMAL_NC, AnimalId } from './species';
+import { ANIMALS, ANIMAL_IDS, ANIMAL_NC, AnimalId, an, isBird, lower } from './species';
 import { Agent, Genes, On, alarm, newAgent, stepAgent } from './agents';
 import { Leaf, PLANTS, Plant, PlantHost, PlantId, leafArea, leafC, leafPose, newPlant, plantTotals, prepare, stepPlants } from './plants';
 import { Rng, clamp, smooth } from './rng';
@@ -16,7 +17,7 @@ export interface Item {
   id: number; kind: 'leaf' | 'corpse' | 'cap'; sp: LitterKind | AnimalId | 'cap'; x: number; y: number; z: number; rot: number; seed: number;
   c: number; n: number; c0: number; len: number; wid: number; age: number; /** id of the animal carrying it */ holder: number;
 }
-export interface Egg { id: number; sp: AnimalId; x: number; y: number; z: number; k: number; c: number; n: number; t: number; total: number; genes: Genes }
+export interface Egg { id: number; sp: AnimalId; x: number; y: number; z: number; k: number; c: number; n: number; t: number; total: number; genes: Genes; /** birds: nest, last time anyone sat on it, days gone cold, mother */ nest?: number; sit?: number; cold?: number; mum?: number }
 export interface Note { t: number; kind: string; text: string }
 export interface Sample { t: number; n: number[]; plant: number; moss: number; rh: number; temp: number; o2: number; co2: number; water: number }
 export type GroundTool = 'soil' | 'sand' | 'gravel' | 'dig' | 'pond';
@@ -24,7 +25,7 @@ export type GroundTool = 'soil' | 'sand' | 'gravel' | 'dig' | 'pond';
 export class World implements PlantHost {
   con: ContainerDef; ter: Terrain; env: Env; rng: Rng; dayS = DAY;
   time = 0; nextId = 1; name = 'Terrarium';
-  plants: Plant[] = []; agents: Agent[] = []; items: Item[] = []; eggs: Egg[] = []; decor: Decor[] = [];
+  plants: Plant[] = []; agents: Agent[] = []; items: Item[] = []; eggs: Egg[] = []; decor: Decor[] = []; nests: Nest[] = [];
   notes: Note[] = []; history: Sample[] = [];
   count = Object.fromEntries(ANIMAL_IDS.map((k) => [k, 0])) as Record<AnimalId, number>;
   /** How well hidden an animal is in each cell, and the best hiding places. */
@@ -37,13 +38,24 @@ export class World implements PlantHost {
     this.con = CONTAINERS[id]; this.rng = new Rng(seed); this.ter = new Terrain(this.con); this.env = new Env(this.con, this.ter); this.shelter = new Float32Array(this.ter.n);
   }
   get day() { return this.env.clock; }
+  /** Most of one kind the container can hold before crowding stops them breeding. */
+  cap(sp: AnimalId) { return isBird(sp) ? ANIMALS[sp].cap : Math.round(ANIMALS[sp].cap * (this.con.room ?? 1)); }
+  private perchList: Perch[] = []; private perchAt = -1;
+  /** Every twig a bird could sit on. */
+  get perches() { if (this.perchAt !== this.ter.decorVersion) { this.perchAt = this.ter.decorVersion; this.perchList = this.con.birds ? this.decor.flatMap(perchesOf).filter((p) => p.y > this.ter.ground(p.x, p.z) + 4 && p.y < this.con.height - 8 && wallDistance(this.con, p.x, p.z, p.y) > 5.5) : []; } return this.perchList; }
   setup(o: { depth?: number; relief?: number; sandy?: number; wet?: number; rich?: number } = {}) {
     this.ter.fill(this.seed, o.depth, o.relief, o.sandy); this.env.measure(); this.env.init(this.seed, o.wet ?? 0.62, o.rich); this.ter.rasterise(this.decor); this.shade(); return this;
   }
 
   // ---------------------------------------------------------------- time
+  /** Animals sorted into squares, so that looking for a neighbour does not mean asking everyone. */
+  grid = { k: 1, s: 1e9, h: 0, bins: [[]] as Agent[][], at(v: number) { return clamp(Math.floor((v + this.h) / this.s), 0, this.k - 1); } }; birds: Agent[] = [];
+  private sort() {
+    const g = this.grid; if (g.s > 1e8) { g.h = Math.max(halfX(this.con), halfZ(this.con)); g.k = clamp(Math.round(g.h / 1.6), 6, 24); g.s = (g.h * 2) / g.k; g.bins = Array.from({ length: g.k * g.k }, () => []); }
+    for (const b of g.bins) b.length = 0; this.birds.length = 0; for (const a of this.agents) { g.bins[g.at(a.x) * g.k + g.at(a.z)].push(a); if (isBird(a.sp)) this.birds.push(a); }
+  }
   step(dt: number) {
-    this.time += dt; if (this.can.length) this.trickle(dt);
+    this.time += dt; this.sort(); if (this.can.length) this.trickle(dt);
     for (let i = this.agents.length - 1; i >= 0; i--) { const a = this.agents[i]; if (a && a.health > 0) stepAgent(this, a, dt); }
     this.sweep();
     this.acc += dt; while (this.acc >= 1) { this.acc -= 1; this.tick(1 / this.dayS); }
@@ -52,6 +64,7 @@ export class World implements PlantHost {
   private tick(d: number) {
     const G = prepare(this); this.env.step(d, G, (u) => this.env.foot(Math.floor(u * WU))); stepPlants(this, d); this.eggStep(d);
     if (++this.slow % 4 === 0) this.litter(d * 4); if (this.slow % 24 === 0) this.shade(); this.plantVersion++;
+    if (this.con.birds) { tendNests(this, d); const c = this.day % 1; if (this.env.set.care && c >= 0.27 && c - d < 0.27) this.care(); }
     if (this.day >= this.sampleAt) { this.sampleAt = this.day + 0.1; this.sample(); }
   }
   /** Runs ahead without rendering. */
@@ -67,7 +80,7 @@ export class World implements PlantHost {
     this.items.push(it); return it;
   }
   hatch(sp: AnimalId, x: number, z: number, c: number, n: number, genes: Genes) {
-    const p = { x, z }; confine(this.con, p, this.ter.ground(x, z), 0.35); const a = newAgent(this, sp, p.x, p.z, 0.01, { ...genes });
+    const p = { x, z }; confine(this.con, p, this.ter.ground(x, z), 0.35); const a = newAgent(this, sp, p.x, p.z, 0.01, { ...genes }); if (isBird(sp)) a.hyd = 1;
     a.body = Math.min(c * 0.72, n / ANIMAL_NC); a.res = c - a.body; a.rn = Math.max(0, n - a.body * ANIMAL_NC); a.age = 0; a.tired = 0.1; if (a.res > a.body * 0.5) { this.env.respire(a.res - a.body * 0.5); a.res = a.body * 0.5; }
     this.join(a); this.stats.births++; return a;
   }
@@ -84,16 +97,16 @@ export class World implements PlantHost {
     this.items.push({ id: this.nextId++, kind: 'leaf', sp: p.sp, x: q.x, y: this.ter.top(q.x, q.z), z: q.z, rot: this.rng.range(0, 6.28), seed: this.rng.int(1e9), c, n, c0: c / (1 - Math.min(0.9, l.eat)), len: d.leafLen * p.size * (p.sp === 'oxalis' ? 0.45 : l.g), wid: d.leafWid * p.size * l.g, age: 0, holder: 0 });
   }
   addSeedling(sp: PlantId, x: number, z: number, c: number, n: number) {
-    const p = newPlant(this.nextId++, sp, x, z, this.rng, 0); p.leaves = []; p.made = 0; p.stem = p.root = 0; p.res = c; p.rn = n; p.age = 0; this.plants.push(p); this.log('sprout', `A young ${PLANTS[sp].name.toLowerCase()} has come up`);
+    const p = newPlant(this.nextId++, sp, x, z, this.rng, 0, this.con.flora); p.leaves = []; p.made = 0; p.stem = p.root = 0; p.res = c; p.rn = n; p.age = 0; this.plants.push(p); this.log('sprout', `A young ${PLANTS[sp].name.toLowerCase()} has come up`);
   }
   log(kind: string, text: string) { const l = this.notes[this.notes.length - 1]; if (l && l.text === text && this.day - l.t < 0.2) return; this.notes.push({ t: this.day, kind, text }); if (this.notes.length > 160) this.notes.shift(); }
 
   private eggStep(d: number) {
     for (let i = this.eggs.length - 1; i >= 0; i--) {
-      const e = this.eggs[i], c = this.ter.cell(e.x, e.z), T = this.env.tSoil, df = ANIMALS[e.sp]; e.t -= d * Math.pow(2, (T - 20) / 10) * smooth(df.temp[0], df.temp[1], T);
+      const e = this.eggs[i], c = this.ter.cell(e.x, e.z), T = this.env.tSoil, df = ANIMALS[e.sp], bird = isBird(e.sp); if (bird) { if (!brood(this, e, d)) { this.soil(c, e.c, e.n); this.eggs.splice(i, 1); this.log('death', `A clutch of ${lower(e.sp)} eggs went cold`); continue; } } else e.t -= d * Math.pow(2, (T - 20) / 10) * smooth(df.temp[0], df.temp[1], T);
       const r = e.c * 0.012 * d; e.c -= r; this.env.respire(r); // embryos breathe
-      if (this.env.wet(c) < 0.14 && this.env.rh < 0.75 && this.rng.chance(d * 0.8) || this.env.surf[c] > 0.4 && !df.floats && this.rng.chance(d)) { const q = 1 / e.k; this.soil(c, e.c * q, e.n * q); e.c -= e.c * q; e.n -= e.n * q; e.k--; }
-      if (e.t <= 0 && e.k > 0) { for (let k = 0; k < e.k; k++) this.hatch(e.sp, e.x + this.rng.gauss() * 0.25, e.z + this.rng.gauss() * 0.25, e.c / e.k, e.n / e.k, e.genes); this.log('birth', `${e.k} ${df.name.toLowerCase()}${e.k > 1 ? 's' : ''} hatched`); e.k = 0; }
+      if (!bird && (this.env.wet(c) < 0.14 && this.env.rh < 0.75 && this.rng.chance(d * 0.8) || this.env.surf[c] > 0.4 && !df.floats && this.rng.chance(d))) { const q = 1 / e.k; this.soil(c, e.c * q, e.n * q); e.c -= e.c * q; e.n -= e.n * q; e.k--; }
+      if (e.t <= 0 && e.k > 0) { for (let k = 0; k < e.k; k++) { const a = this.hatch(e.sp, e.x + this.rng.gauss() * 0.25, e.z + this.rng.gauss() * 0.25, e.c / e.k, e.n / e.k, e.genes); if (bird) settle(this, a, e); } this.log('birth', `${e.k} ${lower(e.sp)}${e.k > 1 ? 's' : ''} hatched`); e.k = 0; }
       if (e.k <= 0) this.eggs.splice(i, 1);
     }
   }
@@ -140,14 +153,23 @@ export class World implements PlantHost {
   /** Height at which a piece of decor beds into the ground. */
   private rest(d: Decor) { const g = this.ter.sample(this.ter.h, d.x, d.z); return g + (d.kind === 'rock' ? d.size * 0.24 : d.kind === 'branch' ? 0.35 : d.kind === 'slate' ? 0.02 : 0); }
   addDecor(kind: DecorKind, x: number, z: number, size = DECOR[kind].size, rot = this.rng.range(0, 6.28)): Decor {
-    const p = { x, z }, box = this.con.shape === 'box' ? Math.min(this.con.w, this.con.d) : 2 * this.ter.groundRadius(); size = Math.min(size, box * (kind === 'branch' ? 0.62 : 0.4)); confine(this.con, p, this.con.soil, Math.min(size * (kind === 'branch' || kind === 'bark' ? 0.55 : 1.25), box * 0.42));
-    const d: Decor = { id: this.nextId++, kind, x: p.x, y: 0, z: p.z, rot, tilt: kind === 'branch' ? this.rng.range(0.25, 0.55) : this.rng.range(-0.12, 0.12), size, seed: this.rng.int(1e6) }; d.y = this.rest(d); this.decor.push(d); this.ter.rasterise(this.decor); this.settle(); return d;
+    const p = { x, z }, box = this.con.shape === 'box' ? Math.min(this.con.w, this.con.d) : 2 * this.ter.groundRadius(); const tall = kind === 'tree' || kind === 'nestbox'; size = tall ? size : Math.min(size, box * (kind === 'branch' ? 0.62 : 0.4)); confine(this.con, p, this.con.soil, kind === 'tree' ? box * 0.3 : kind === 'nestbox' ? 11 : Math.min(size * (kind === 'branch' || kind === 'bark' ? 0.55 : 1.25), box * 0.42));
+    const d: Decor = { id: this.nextId++, kind, x: p.x, y: 0, z: p.z, rot, tilt: kind === 'branch' ? this.rng.range(0.25, 0.55) : this.rng.range(-0.12, 0.12), size, seed: this.rng.int(1e6) }; if (kind === 'dish') { d.food = { c: 0, n: 0 }; this.fillDish(d); } d.y = this.rest(d); this.decor.push(d); this.ter.rasterise(this.decor); this.settle(); return d;
   }
   changeDecor(id: number, c: Partial<Pick<Decor, 'x' | 'z' | 'rot' | 'size'>>) {
-    const d = this.decor.find((q) => q.id === id); if (!d) return; Object.assign(d, c); const box = this.con.shape === 'box' ? Math.min(this.con.w, this.con.d) : 2 * this.ter.groundRadius(), long = d.kind === 'branch' || d.kind === 'bark'; d.size = clamp(d.size, DECOR[d.kind].size * 0.4, Math.min(DECOR[d.kind].size * 1.8, box * (d.kind === 'branch' ? 0.62 : 0.4)));
-    confine(this.con, d, this.con.soil, Math.min(d.size * (long ? 0.55 : 1.25), box * 0.42)); d.y = this.rest(d); this.ter.rasterise(this.decor); this.settle(); for (const a of this.agents) if (a.on === On.Ground) { a.under = 0; a.y = this.ter.top(a.x, a.z); }
+    const d = this.decor.find((q) => q.id === id); if (!d) return; Object.assign(d, c); const box = this.con.shape === 'box' ? Math.min(this.con.w, this.con.d) : 2 * this.ter.groundRadius(), long = d.kind === 'branch' || d.kind === 'bark'; for (const n of this.nests.filter((q) => q.decor === id)) dropNest(this, n); if (d.kind === 'tree' || d.kind === 'nestbox') d.size = clamp(d.size, DECOR[d.kind].size * 0.6, Math.min(DECOR[d.kind].size * 1.15, this.con.height - 22)); else d.size = clamp(d.size, DECOR[d.kind].size * 0.4, Math.min(DECOR[d.kind].size * 1.8, box * (d.kind === 'branch' ? 0.62 : 0.4)));
+    confine(this.con, d, this.con.soil, d.kind === 'tree' ? box * 0.3 : d.kind === 'nestbox' ? 11 : Math.min(d.size * (long ? 0.55 : 1.25), box * 0.42)); d.y = this.rest(d); this.ter.rasterise(this.decor); this.settle(); for (const a of this.agents) if (a.on === On.Ground) { a.under = 0; a.y = this.ter.top(a.x, a.z); }
   }
-  removeDecor(id: number) { this.decor = this.decor.filter((d) => d.id !== id); this.ter.rasterise(this.decor); this.settle(); for (const a of this.agents) if (a.on === On.Ground) { a.under = 0; a.y = this.ter.top(a.x, a.z); } }
+  /** Fresh seed in a dish. */
+  fillDish(d: Decor) { if (!d.food) return; const q = Math.max(0, DISH_FULL * (d.size / DECOR.dish.size) ** 2 - d.food.c); d.food.c += q; d.food.n += q * SEED_NC; this.give(q, q * SEED_NC); }
+  /** The keeper's morning round in an aviary: seed, clean water, and a can for dry plants. */
+  care() {
+    const e = this.env, t = this.ter; for (const d of this.decor) this.fillDish(d); let wet = 0, dry = 0, w = 0; for (const i of t.cells) { if (t.clay[i]) { const q = Math.max(0, 1.1 - e.surf[i]); e.surf[i] += q; w += q; } else { wet += e.wet(i); dry++; } }
+    if (wet / Math.max(1, dry) < 0.62) for (const i of t.cells) if (!t.clay[i]) { const q = Math.max(0, 0.75 * e.topCap(i) - e.top[i]) + Math.max(0, 0.45 * e.deepCap(i) - e.deep[i]) * 0.3; e.top[i] += q; w += q; } this.give(0, 0, w * e.A);
+  }
+  /** An egg-bound bird with nowhere to nest loses her clutch. */
+  soilBrood(a: Agent) { const b = a.brood; if (!b) return; a.brood = null; this.toSoil(a.x, a.z, b.c, b.n); }
+  removeDecor(id: number) { const gone = this.decor.find((d) => d.id === id); if (gone?.food) { this.env.out.c += gone.food.c; this.env.out.n += gone.food.n; } for (const n of this.nests.filter((q) => q.decor === id)) dropNest(this, n); this.decor = this.decor.filter((d) => d.id !== id); this.ter.rasterise(this.decor); this.settle(); for (const a of this.agents) if (a.on === On.Ground) { a.under = 0; a.y = this.ter.top(a.x, a.z); } }
   /** Water runs from the can over a second or two, spreading as it lands. */
   pour(x: number, z: number, ml: number, r = 1.2) { this.can.push({ x, z, ml, r }); }
   private can: { x: number; z: number; ml: number; r: number }[] = [];
@@ -161,13 +183,13 @@ export class World implements PlantHost {
   }
   drain(ml: number) { const e = this.env; let tot = 0; for (const i of this.ter.cells) tot += e.surf[i] + e.deep[i]; const f = clamp(ml / (tot * e.A + 1e-9)); for (const i of this.ter.cells) { const q = (e.surf[i] + e.deep[i]) * f; e.surf[i] *= 1 - f; e.deep[i] *= 1 - f; e.out.w += q * e.A; } }
   addPlant(sp: PlantId, x: number, z: number, grown = 0.5): Plant {
-    const q = { x, z }; confine(this.con, q, this.ter.ground(x, z), 0.8); const p = newPlant(this.nextId++, sp, q.x, q.z, this.rng, grown), t = plantTotals([p]); this.plants.push(p); this.give(t.c, t.n); this.plantVersion++; return p;
+    const q = { x, z }; confine(this.con, q, this.ter.ground(x, z), 0.8); const p = newPlant(this.nextId++, sp, q.x, q.z, this.rng, grown, this.con.flora), t = plantTotals([p]); this.plants.push(p); this.give(t.c, t.n); this.plantVersion++; return p;
   }
   addMoss(x: number, z: number, r: number, amt = 1.6) {
     const e = this.env; for (const i of this.ter.cells) { const d = Math.hypot(this.ter.cx(i) - x, this.ter.cz(i) - z) / r; if (d < 1 && e.surf[i] < 0.3) { const q = amt * e.A * (1 - d * d) * this.rng.range(0.7, 1.2), add = Math.max(0, Math.min(q, 4 * e.A - e.moss[i])); e.moss[i] += add; this.give(add, add * 0.04); } } this.shade();
   }
   addLitter(x: number, z: number, k = 5) {
-    for (let i = 0; i < k; i++) { const q = { x: x + this.rng.gauss() * 1.6, z: z + this.rng.gauss() * 1.6 }; confine(this.con, q, this.ter.ground(q.x, q.z), 1); const len = this.rng.range(2.4, 4), c = len * len * 1.5; this.items.push({ id: this.nextId++, kind: 'leaf', sp: 'beech', x: q.x, y: this.ter.top(q.x, q.z), z: q.z, rot: this.rng.range(0, 6.28), seed: this.rng.int(1e9), c, n: c / 38, c0: c, len, wid: len * 0.56, age: 0, holder: 0 }); this.give(c, c / 38); } this.shade();
+    for (let i = 0; i < k; i++) { const q = { x: x + this.rng.gauss() * 1.6 * (this.con.flora ?? 1), z: z + this.rng.gauss() * 1.6 * (this.con.flora ?? 1) }; confine(this.con, q, this.ter.ground(q.x, q.z), 1); const len = this.rng.range(2.4, 4) * (this.con.flora ? 1.8 : 1), c = len * len * 1.5; this.items.push({ id: this.nextId++, kind: 'leaf', sp: 'beech', x: q.x, y: this.ter.top(q.x, q.z), z: q.z, rot: this.rng.range(0, 6.28), seed: this.rng.int(1e9), c, n: c / 38, c0: c, len, wid: len * 0.56, age: 0, holder: 0 }); this.give(c, c / 38); } this.shade();
   }
   /** A spoonful of living leaf mould: bacteria and fungi, with algae for the glass. */
   inoculate(x: number, z: number, r = 2.2) {
@@ -176,7 +198,7 @@ export class World implements PlantHost {
   seedAlgae(a: number) { const e = this.env; for (let v = 0; v < 5; v++) for (let u = 0; u < WU; u++) { const q = a * this.rng.f() ** 2 * (1 - v / 5) * 2; e.algae[v * WU + u] += q; this.give(q * e.wallCellA, q * e.wallCellA * 0.04); } }
   wipeGlass() { const e = this.env; for (let k = 0; k < WU * WV; k++) { e.out.c += e.algae[k] * e.wallCellA; e.out.n += e.algae[k] * e.wallCellA * 0.04; e.out.w += e.wallW[k] * e.wallCellA; e.algae[k] = 0; e.wallW[k] = 0; } }
   addAnimal(sp: AnimalId, x: number, z: number, n = ANIMALS[sp].group) {
-    const out: Agent[] = []; for (let i = 0; i < n; i++) { const q = { x: x + this.rng.gauss() * (n > 1 ? 1 : 0.1), z: z + this.rng.gauss() * (n > 1 ? 1 : 0.1) }; confine(this.con, q, this.ter.ground(q.x, q.z), ANIMALS[sp].len * 0.35 + 0.1); const a = newAgent(this, sp, q.x, q.z, this.rng.range(0.55, 1)); if (n > 1) a.female = i % 2 === 0; this.give(a.body + a.res, a.body * ANIMAL_NC + a.rn); this.join(a); out.push(a); }
+    const out: Agent[] = []; for (let i = 0; i < n; i++) { const q = { x: x + this.rng.gauss() * (n > 1 ? (isBird(sp) ? 6 : 1) : 0.1), z: z + this.rng.gauss() * (n > 1 ? (isBird(sp) ? 6 : 1) : 0.1) }; confine(this.con, q, this.ter.ground(q.x, q.z), ANIMALS[sp].len * 0.35 + 0.1); const a = newAgent(this, sp, q.x, q.z, this.rng.range(0.55, 1)); if (n > 1) a.female = i % 2 === 0; this.give(a.body + a.res, a.body * ANIMAL_NC + a.rn); this.join(a); out.push(a); }
     if (n === 1 && ANIMALS[sp].sexes) { const m = this.agents.filter((b) => b.sp === sp && b !== out[0]); if (m.length) out[0].female = m.filter((b) => b.female).length <= m.length / 2; } return out;
   }
   /** Lifts something out of the terrarium. */
@@ -193,7 +215,7 @@ export class World implements PlantHost {
   ledger() {
     const e = this.env.totals(), p = plantTotals(this.plants); let c = e.c + p.c + this.env.out.c, n = e.n + p.n + this.env.out.n;
     for (const a of this.agents) { c += a.body + a.res + a.gutC + (a.brood?.c ?? 0); n += a.body * ANIMAL_NC + a.rn + a.gutN + (a.brood?.n ?? 0); }
-    for (const i of this.items) { c += i.c; n += i.n; } for (const g of this.eggs) { c += g.c; n += g.n; } return { c, n, w: e.w + this.env.out.w };
+    for (const i of this.items) { c += i.c; n += i.n; } for (const g of this.eggs) { c += g.c; n += g.n; } for (const g of this.nests) { c += g.c; n += g.n; } for (const d of this.decor) if (d.food) { c += d.food.c; n += d.food.n; } return { c, n, w: e.w + this.env.out.w };
   }
   extent() { return { x: halfX(this.con), z: halfZ(this.con) }; }
   leafCarbon() { let c = 0; for (const p of this.plants) for (const l of p.leaves) c += leafC(PLANTS[p.sp], p, l); return c; }

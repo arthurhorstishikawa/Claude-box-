@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { AnimalId } from '../sim/species';
 import { clamp, hash, lerp, noise3, smooth } from '../sim/rng';
 
+export type Small = Exclude<AnimalId, 'finch' | 'whiteeye' | 'quail'>;
 export const enum Rig { Body, Leg, Antenna, Spring, Tentacle, Shell, Foot, Fixed }
 type V3 = [number, number, number]; type Col = [number, number, number];
 interface Mat { rough: number; sss: number; id: number }
@@ -134,8 +135,8 @@ function centipede(k: number) {
   } return b.done();
 }
 
-export const BODY: Record<AnimalId, (k: number) => THREE.BufferGeometry> = { woodlouse, springtail, worm, snail, spider, centipede };
+export const BODY: Record<Small, (k: number) => THREE.BufferGeometry> = { woodlouse, springtail, worm, snail, spider, centipede };
 /** How each species walks: leg swing (radians), lift, and step cycles for each body length travelled. */
-export const GAIT: Record<AnimalId, { swing: number; lift: number; cycles: number }> = {
+export const GAIT: Record<Small, { swing: number; lift: number; cycles: number }> = {
   woodlouse: { swing: 0.42, lift: 0.028, cycles: 3.1 }, springtail: { swing: 0.5, lift: 0.045, cycles: 2.6 }, worm: { swing: 0, lift: 0, cycles: 2.2 }, snail: { swing: 0, lift: 0, cycles: 5 }, spider: { swing: 0.4, lift: 0.075, cycles: 1.45 }, centipede: { swing: 0.5, lift: 0.022, cycles: 4.6 },
 };

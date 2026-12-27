@@ -1,8 +1,8 @@
 /** Glass containers. Lengths are centimetres; y = 0 is the inside of the floor. */
 import { clamp } from './rng';
 
-export type ContainerId = 'jar' | 'globe' | 'tank' | 'cloche' | 'demijohn';
-export type LidKind = 'cork' | 'glass' | 'none' | 'dome';
+export type ContainerId = 'jar' | 'globe' | 'tank' | 'cloche' | 'demijohn' | 'aviary';
+export type LidKind = 'cork' | 'glass' | 'none' | 'dome' | 'mesh';
 
 export interface ContainerDef {
   id: ContainerId; name: string; blurb: string;
@@ -15,6 +15,8 @@ export interface ContainerDef {
   lid: LidKind;
   glass: number; // wall thickness
   soil: number;  // default ground depth
+  /** How much coarser the ground grid is, how much bigger its plants grow, and how many more animals it holds. */
+  grain?: number; flora?: number; room?: number; birds?: boolean;
 }
 
 const arc = (cx: number, cy: number, rx: number, ry: number, a0: number, a1: number, n: number): [number, number][] =>
@@ -41,6 +43,10 @@ export const CONTAINERS: Record<ContainerId, ContainerDef> = {
   demijohn: {
     id: 'demijohn', name: 'Demijohn', blurb: 'A big narrow-necked bottle. Planted once, then left alone.', shape: 'round', height: 27, w: 0, d: 0, lid: 'cork', glass: 0.36, soil: 5.2,
     profile: [...arc(8.6, 1.6, 1.6, 1.6, -P / 2, 0, 7), [10.4, 6], [10.4, 11], ...arc(2.6, 12, 7.8, 9.6, 0.03, P / 2 - 0.16, 18), [2.35, 23], [2.3, 27]],
+  },
+  aviary: {
+    id: 'aviary', name: 'Planted aviary', blurb: 'A metre of glass and oak with a mesh roof, big enough for birds.', shape: 'box', height: 78, w: 108, d: 60, lid: 'mesh', glass: 0.8, soil: 6,
+    profile: [], grain: 3.6, flora: 3, room: 1.8, birds: true,
   },
 };
 
@@ -107,3 +113,6 @@ export function wallU(c: ContainerDef, x: number, z: number): number {
   if (dz < dx) return (z > 0 ? X - x : c.w + c.d + (x + X)) / t;
   return ((x < 0 ? c.w + (Z - z) : 2 * c.w + c.d + (z + Z)) / t) % 1;
 }
+
+/** Overall size compared with the tank, for anything that has to grow with the container. */
+export const scaleOfCon = (c: ContainerDef) => Math.max(1, halfX(c) / 13.5);

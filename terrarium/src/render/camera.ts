@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { clamp } from '../sim/rng';
 
 export class CameraRig {
-  cam = new THREE.PerspectiveCamera(28, 1, 0.5, 700); target = new THREE.Vector3(0, 7, 0); yaw = 0.35; pitch = 0.2; dist = 62;
+  cam = new THREE.PerspectiveCamera(28, 1, 0.5, 1800); target = new THREE.Vector3(0, 7, 0); yaw = 0.35; pitch = 0.2; dist = 62;
   private goal = { yaw: 0.35, pitch: 0.2, dist: 62, t: new THREE.Vector3(0, 7, 0) }; private vy = 0; private vp = 0;
   follow: (() => THREE.Vector3 | null) | null = null; bounds = { r: 12, h: 20, min: 3.2, max: 110, floor: -0.2 }; idle = 0;
   onTap: (x: number, y: number) => void = () => {}; onHold: (x: number, y: number) => void = () => {}; onDrag: ((x: number, y: number, phase: 'start' | 'move' | 'end') => void) | null = null; onUserPan: () => void = () => {}; onCut: () => void = () => {};
@@ -30,7 +30,7 @@ export class CameraRig {
   private pan(dx: number, dy: number) { this.onUserPan(); const k = (this.dist * Math.tan((this.cam.fov * Math.PI) / 360) * 2) / this.el.clientHeight, c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.goal.t.x += -dx * k * c - dy * k * s * Math.sin(this.pitch); this.goal.t.z += dx * k * s - dy * k * c * Math.sin(this.pitch); this.goal.t.y += dy * k * Math.cos(this.pitch); }
   private wide = 1.22;
   frame(r: number, h: number, soil: number, wide = 1.22) { this.wide = wide; this.bounds = { r, h, min: 3.2, max: Math.max(r, h) * 6.5, floor: -0.3 }; this.goal.t.set(0, Math.max(soil + 1.5, h * 0.42), 0); this.fit(); }
-  fit() { const v = (this.cam.fov * Math.PI) / 360, a = Math.min(1, this.cam.aspect * 1.02); this.goal.dist = clamp(Math.max((this.bounds.h * 0.68) / Math.tan(v), (this.bounds.r * this.wide) / (Math.tan(v) * a) * (this.cam.aspect < 1 ? 1 : 0.9)), 10, this.bounds.max); this.goal.pitch = 0.17; }
+  fit() { const v = (this.cam.fov * Math.PI) / 360, a = Math.min(1, this.cam.aspect * 1.02); this.goal.dist = clamp(Math.max((this.bounds.h * 0.68) / Math.tan(v), (this.bounds.r * this.wide) / (Math.tan(v) * a) * (this.cam.aspect < 1.1 ? 1 : 0.9)), 10, this.bounds.max); this.goal.pitch = 0.17; }
   look(t: THREE.Vector3, dist: number, yaw = this.goal.yaw, pitch = this.goal.pitch, snap = false) { if (snap) this.onCut(); this.goal.t.copy(t); this.goal.dist = dist; this.goal.yaw = yaw; this.goal.pitch = pitch; if (snap) { this.target.copy(t); this.dist = dist; this.yaw = yaw; this.pitch = pitch; } }
   /** Runs \`f\` with the whole container in frame, then puts the camera back. */
   overview(f: () => void) { const g = this.goal, s = { yaw: this.yaw, pitch: this.pitch, dist: this.dist, t: this.target.clone(), sh: { ...this.sh }, to: this.shift, g: { ...g, t: g.t.clone() } }, fo = this.follow; this.follow = null; g.t.set(0, this.bounds.h * 0.44, 0); g.yaw = 0.35; this.shift = { x: 0, y: 0 }; this.fit(); this.update(100); f(); this.follow = fo; this.yaw = s.yaw; this.pitch = s.pitch; this.dist = s.dist; this.target.copy(s.t); this.sh = s.sh; this.shift = s.to; Object.assign(g, { yaw: s.g.yaw, pitch: s.g.pitch, dist: s.g.dist }); g.t.copy(s.g.t); this.update(0); }

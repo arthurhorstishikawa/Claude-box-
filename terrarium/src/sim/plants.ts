@@ -38,8 +38,8 @@ export interface Plant {
 export const leafArea = (d: PlantDef, p: Plant, l: Leaf) => d.area * p.size * p.size * l.g * l.g;
 export const leafC = (d: PlantDef, p: Plant, l: Leaf) => leafArea(d, p, l) * d.lma * (1 - l.eat);
 
-export function newPlant(id: number, sp: PlantId, x: number, z: number, r: Rng, grown = 0.5): Plant {
-  const d = PLANTS[sp], size = r.range(0.82, 1.12);
+export function newPlant(id: number, sp: PlantId, x: number, z: number, r: Rng, grown = 0.5, big = 1): Plant {
+  const d = PLANTS[sp], size = r.range(0.82, 1.12) * big;
   const p: Plant = { id, sp, x, z, seed: r.int(1e9), age: grown * 20, size, leaves: [], made: 0, stem: 0, root: 0, res: 0, rn: 0, health: 1, turgor: 1, dead: false, why: '' };
   const n = Math.max(2, Math.round(d.maxLeaves * grown * r.range(0.5, 0.72)));
   for (let i = 0; i < n; i++) p.leaves.push({ i: p.made++, born: p.age - (n - i) * d.plastochron * 0.9, g: clamp((n - i) / 4 + 0.25, 0, 1), sen: 0, eat: 0 });
@@ -124,7 +124,7 @@ export function prepare(w: PlantHost): number {
   for (const p of w.plants) {
     const d = PLANTS[p.sp]; let a = 0; for (const l of p.leaves) a += leafArea(d, p, l) * (1 - l.eat) * (1 - l.sen);
     const x = p as Plant & { _a: number; _r: number; _g: number; _cells: number[] }; x._a = a; x._r = crownOf(p); x._cells = [];
-    const R = Math.max(x._r, 0.7), k = Math.ceil(R / 0.45), c0 = ter.at(p.x, p.z);
+    const R = Math.max(x._r, 0.7), k = Math.ceil(R / ter.s), c0 = ter.at(p.x, p.z);
     for (let j = -k; j <= k; j++) for (let i = -k; i <= k; i++) { const c = c0 + j * ter.nx + i; if (c >= 0 && c < ter.n && ter.mask[c] && i * i + j * j <= k * k) x._cells.push(c); }
     if (!x._cells.length) x._cells.push(ter.cell(p.x, p.z));
     for (const c of x._cells) env.lai[c] += a / (x._cells.length * env.A);
@@ -188,7 +188,7 @@ export function stepPlants(w: PlantHost, dt: number) {
     if (p.health > 0.7 && p.leaves.length > d.maxLeaves * 0.45 && p.res > live * 0.1 && w.plants.length < 60 && rng.chance(d.spread * dt * fW)) {
       const a = rng.range(0, 6.283), r = p._r * rng.range(0.8, 1.6), q = { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r }; const y = ter.ground(q.x, q.z); confine(w.con, q, y, 0.8);
       const c = Math.min(p.res * 0.5, 6 + live * 0.03), n = Math.min(p.rn * 0.5, c * d.nc * 1.5), cell = ter.cell(q.x, q.z);
-      if (ter.cover[cell] < 0.3 && env.surf[cell] < 0.05 && !w.plants.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 0.9)) { p.res -= c; p.rn -= n; w.addSeedling(p.sp, q.x, q.z, c, n); }
+      if (ter.cover[cell] < 0.3 && env.surf[cell] < 0.05 && !w.plants.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 0.9 * p.size)) { p.res -= c; p.rn -= n; w.addSeedling(p.sp, q.x, q.z, c, n); }
     }
     if (p.health <= 0 || (p.leaves.length === 0 && p.res < 0.05)) { p.dead = true; dead.push(p); }
   }

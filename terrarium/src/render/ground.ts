@@ -70,7 +70,7 @@ export class GroundView {
     if (c.shape === 'round') { // concentric rings, so the edge meets the glass exactly
       const R = (this.rings = Math.round(66 * k)), S = (this.segs = Math.round(200 * k)); for (let i = 0; i <= R; i++) for (let j = 0; j <= S; j++) { const a = (j / S) * Math.PI * 2, r = i / R; pos.push(Math.cos(a) * r, 0, Math.sin(a) * r); }
       for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) { const a = i * (S + 1) + j, b = a + S + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
-    } else { const X = (this.nx = Math.round(230 * k)), Z = (this.nz = Math.round(136 * k)); for (let j = 0; j <= Z; j++) for (let i = 0; i <= X; i++) pos.push((i / X - 0.5) * c.w, 0, (j / Z - 0.5) * c.d); for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) { const a = j * (X + 1) + i, b = a + X + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); } }
+    } else { const X = (this.nx = Math.round((c.birds ? 300 : 230) * k)), Z = (this.nz = Math.round((c.birds ? 170 : 136) * k)); for (let j = 0; j <= Z; j++) for (let i = 0; i <= X; i++) pos.push((i / X - 0.5) * c.w, 0, (j / Z - 0.5) * c.d); for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) { const a = j * (X + 1) + i, b = a + X + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length), 3)); g.setIndex(idx); g.userData.unit = Float32Array.from(pos); return g;
   }
   private sideGeometry(c: ContainerDef) {
@@ -78,8 +78,10 @@ export class GroundView {
     if (c.shape === 'round') { const m = n; for (let i = 0; i < S; i++) idx.push(m, i * (V + 1), (i + 1) * (V + 1)); }
     for (const [k, s] of [['position', 3], ['normal', 3], ['aLay', 4], ['aUv', 2]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(new Float32Array((n + 1) * s), s)); g.setIndex(idx); g.userData = { S, V }; return g;
   }
+  /** In a big container crumbs and hummocks are bigger too, so that it does not look like a lawn seen from the air. */
+  private get coarseness() { return this.w.con.birds ? 2 : 1; }
   /** Drawn ground height: the simulated surface plus fine relief it does not need to know about. */
-  height(x: number, z: number) { const t = this.w.ter, m = this.w.env.moss[t.at(x, z)] ?? 0; return t.sample(t.h, x, z) + fbm3(x * 1.7, 0, z * 1.7, 3, 5) * 0.12 + Math.min(0.16, m * 0.2); }
+  height(x: number, z: number) { const t = this.w.ter, m = this.w.env.moss[t.at(x, z)] ?? 0; return t.sample(t.h, x, z) + fbm3(x * 1.7 / this.coarseness, 0, z * 1.7 / this.coarseness, 3, 5) * 0.12 * this.coarseness + Math.min(0.16, m * 0.2); }
   update(force = false) {
     const { w } = this, t = w.ter, c = w.con;
     if (force || this.version !== t.version) {
@@ -110,7 +112,7 @@ export class GroundView {
   private makeDebris(q: Quality) {
     const T = this.as.tex, geo = (kind: 'rock' | 'chip' | 'twig', seed: number) => { const m = kind === 'twig' ? decorMesh({ id: 0, kind: 'branch', x: 0, y: 0, z: 0, rot: 0, tilt: -0.1, size: 1, seed }, 0.8) : decorMesh({ id: 0, kind: 'rock', x: 0, y: 0, z: 0, rot: 0, tilt: 0, size: 1, seed }, kind === 'rock' ? 0.24 : 0.16), g = new THREE.BufferGeometry(); if (kind === 'chip') for (let i = 1; i < m.pos.length; i += 3) m.pos[i] *= 0.35; if (kind === 'twig') for (let i = 0; i < m.pos.length; i += 3) { m.pos[i + 1] *= 0.55; m.pos[i + 2] *= 0.55; } g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); g.setIndex(m.idx); g.computeVertexNormals(); return g; };
     const mat = (p: { c: THREE.Texture; n: THREE.Texture }, scale: number, key: string) => hook(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { key: 'debris' + key, uniforms: { ...shared, tA: { value: p.c }, tN: { value: p.n } }, vertPars: 'varying vec3 vLoc; varying vec3 vLn;', vert: 'vLoc=transformed+vec3(float(gl_InstanceID)*.37); vLn=objectNormal;', fragPars: `${FIELD_GLSL}${TRIPLANAR} uniform sampler2D tA,tN; varying vec3 vLoc; varying vec3 vLn; float gWet;`, color: `vec3 tw=triW(normalize(vLn)); vec3 dc=tri(tA,vLoc*${scale.toFixed(3)},tw).rgb; diffuseColor.rgb*=dc; gWet=smoothstep(.3,.95,texture2D(uFieldA,fieldUv(vWorld.xz)).r); diffuseColor.rgb*=mix(1.,.5,gWet);`, rough: 'roughnessFactor=mix(.92,.4,gWet);', normal: `{ vec3 wn=triN(tN,vLoc*${scale.toFixed(3)},normalize(vWNormal),tw,.8); normal=normalize((viewMatrix*vec4(wn,0.)).xyz); }` });
-    const area = this.w.ter.cells.length * 0.2; const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const im = new THREE.InstancedMesh(g, m, Math.round(n * q.debris * area)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; this.debris.push(im); this.group.add(im); this.fine.push(g);
+    const area = Math.min(1500, this.w.ter.cells.length * this.w.env.A); const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const im = new THREE.InstancedMesh(g, m, Math.round(n * q.debris * area)); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; this.debris.push(im); this.group.add(im); this.fine.push(g);
       // seen from across the room a crumb covers a pixel or two, so a faceted pebble of the same shape will do
       const rough = new THREE.IcosahedronGeometry(1, 0), box = new THREE.Box3().setFromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute), s = box.getSize(new THREE.Vector3()).multiplyScalar(0.52), m0 = box.getCenter(new THREE.Vector3()); rough.scale(s.x, s.y, s.z); rough.translate(m0.x, m0.y, m0.z); rough.computeVertexNormals(); this.coarse.push(rough); };
     add(geo('rock', 3), mat(T.soil, 0.45, 's'), 3.2); add(geo('rock', 8), mat(T.soil, 0.45, 's'), 2.4); add(geo('rock', 5), mat(T.gravel, 0.3, 'g'), 0.55); add(geo('chip', 6), mat(T.bark, 0.3, 'b'), 0.9); add(geo('twig', 9), mat(T.bark, 0.5, 'w'), 0.5);
@@ -119,8 +121,8 @@ export class GroundView {
     const t = this.w.ter, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), V = new THREE.Vector3(), col = new THREE.Color(), smooth = (a: number, b: number, x: number) => Math.max(0, Math.min(1, (x - a) / (b - a)));
     this.debris.forEach((m, k) => {
       for (let i = 0; i < m.count; i++) {
-        const h = (q: number) => hash(i * 13 + k * 7001, q), c = t.cells[Math.floor(h(0) * t.cells.length)], x = t.cx(c) + (h(1) - 0.5) * 0.45, z = t.cz(c) + (h(2) - 0.5) * 0.45, sandy = t.sand[c] > 0.12;
-        const cl = smooth(-0.35, 0.45, noise3(x * 0.6, k, z * 0.6, 3)); let s = [0.05 + 0.13 * h(3) ** 3, 0.04 + 0.1 * h(3) ** 3, 0.06 + 0.16 * h(3) ** 3, 0.07 + 0.13 * h(3) ** 2, 0.4 + 1.0 * h(3) ** 2][k] * (0.5 + 0.7 * cl); if ((sandy && k < 2) || t.clay[c]) s *= 0.25;
+        const h = (q: number) => hash(i * 13 + k * 7001, q), c = t.cells[Math.floor(h(0) * t.cells.length)], x = t.cx(c) + (h(1) - 0.5) * t.s, z = t.cz(c) + (h(2) - 0.5) * t.s, sandy = t.sand[c] > 0.12;
+        const cl = smooth(-0.35, 0.45, noise3(x * 0.6, k, z * 0.6, 3)); let s = [0.05 + 0.13 * h(3) ** 3, 0.04 + 0.1 * h(3) ** 3, 0.06 + 0.16 * h(3) ** 3, 0.07 + 0.13 * h(3) ** 2, 0.4 + 1.0 * h(3) ** 2][k] * (0.5 + 0.7 * cl) * (this.coarseness > 1 ? 1.9 : 1); if ((sandy && k < 2) || t.clay[c]) s *= 0.25;
         if (k === 4) E.set((h(4) - 0.5) * 0.3, h(5) * 6.28, (h(6) - 0.5) * 0.3); else if (k === 3) E.set((h(4) - 0.5) * 0.9, h(5) * 6.28, (h(6) - 0.5) * 0.9); else E.set(h(4) * 6.28, h(5) * 6.28, h(6) * 6.28);
         const wall = this.w.con.shape === 'round' ? Math.hypot(x, z) > radiusAt(this.w.con, t.h[c]) - s * 0.7 : Math.abs(x) > this.w.con.w / 2 - s * 0.7 || Math.abs(z) > this.w.con.d / 2 - s * 0.7; if (wall) s = 0.0001;
         V.set(x, this.height(x, z) + s * (k === 4 ? 0.05 : k === 3 ? 0.12 : 0.22), z); M.compose(V, Q.setFromEuler(E), S.setScalar(s)); m.setMatrixAt(i, M); col.setScalar(0.75 + 0.6 * h(7)); m.setColorAt(i, col);
@@ -128,7 +130,7 @@ export class GroundView {
     });
   }
   private fine: THREE.BufferGeometry[] = []; private coarse: THREE.BufferGeometry[] = []; private near = true;
-  detail(dist: number) { const near = dist < (this.near ? 25 : 23); if (near === this.near) return; this.near = near; this.debris.forEach((m, i) => { m.geometry = (near ? this.fine : this.coarse)[i]; m.castShadow = near || i > 1; }); }
+  detail(dist: number) { const near = dist < (this.near ? 25 : 23) * this.coarseness; if (near === this.near) return; this.near = near; this.debris.forEach((m, i) => { m.geometry = (near ? this.fine : this.coarse)[i]; m.castShadow = near || i > 1; }); }
   dispose() { for (const g of [...this.fine, ...this.coarse]) g.dispose(); this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.water.geometry.dispose(); }
 }
 
@@ -139,17 +141,23 @@ export class DecorView {
   update() {
     if (this.version === this.w.ter.decorVersion) return; this.version = this.w.ter.decorVersion; this.clear();
     for (const d of this.w.decor) {
-      const m = decorMesh(d, (d.kind === 'rock' || d.kind === 'slate' ? 1.9 : 1.2) * Math.sqrt(this.q.lod)), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); g.setIndex(m.idx); g.computeVertexNormals(); const wood = d.kind === 'branch' || d.kind === 'bark';
-      if (wood) { g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2)); }
-      const mesh = new THREE.Mesh(g, this.material(wood, d.kind === 'slate')); mesh.castShadow = mesh.receiveShadow = true; mesh.userData.decor = d.id; this.group.add(mesh);
+      const m = decorMesh(d, (d.kind === 'rock' || d.kind === 'slate' ? 1.9 : 1.2) * Math.sqrt(this.q.lod)), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); g.setIndex(m.idx); g.computeVertexNormals(); const wood = d.kind === 'branch' || d.kind === 'bark' || d.kind === 'tree', board = d.kind === 'nestbox';
+      if (wood || board) { g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2)); }
+      const mesh = new THREE.Mesh(g, board ? this.board() : d.kind === 'dish' ? this.glaze() : this.material(wood, d.kind === 'slate')); mesh.castShadow = mesh.receiveShadow = true; mesh.userData.decor = d.id; this.group.add(mesh);
     }
   }
+  /** The nearest standing thing of these kinds under a ray. */
+  pick(r: THREE.Raycaster, kinds: string[]) { const hit = r.intersectObjects(this.group.children.filter((m) => kinds.includes(this.w.decor.find((d) => d.id === m.userData.decor)?.kind ?? '')), false)[0]; return hit ? { id: hit.object.userData.decor as number, dist: hit.distance } : null; }
   private mats = new Map<string, THREE.Material>();
+  /** Weathered boards for the nest box. */
+  private board() { let m = this.mats.get('b'); if (m) return m; const T = this.as.tex.wood; m = hook(new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide }), { key: 'board', uniforms: { ...shared, tA: { value: T.c }, tN: { value: T.n } }, vertPars: 'varying vec2 vU;', vert: 'vU=uv;', fragPars: 'uniform sampler2D tA,tN; varying vec2 vU;', color: 'vec3 bc=texture2D(tA,vU.yx*vec2(.12,1.)).rgb; float bl=dot(bc,vec3(.4,.45,.15)); bc=mix(bc*vec3(1.05,.86,.66),vec3(bl)*vec3(1.05,1.,.92),.45+.3*fbm(vWorld*.35)); diffuseColor.rgb=bc*(.72+.4*vnoise(vWorld*vec3(.9,.9,.9)));', rough: 'roughnessFactor=.78;' }); this.mats.set('b', m); return m; }
+  private glaze() { let m = this.mats.get('g'); if (m) return m; m = hook(new THREE.MeshStandardMaterial({ roughness: 0.3, side: THREE.DoubleSide }), { key: 'glaze', uniforms: shared, color: 'float gl=vnoise(vWorld*3.)*.5+vnoise(vWorld*11.)*.3; diffuseColor.rgb=mix(vec3(.30,.36,.34),vec3(.44,.47,.42),gl); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.20,.11),smoothstep(.62,.8,vnoise(vWorld*vec3(8.,8.,8.)))*.5);', rough: 'roughnessFactor=.22+.2*vnoise(vWorld*5.);' }); this.mats.set('g', m); return m; }
   private material(wood: boolean, slate: boolean) {
     const key = wood ? 'w' : slate ? 's' : 'r'; let m = this.mats.get(key); if (m) return m; const T = this.as.tex[wood ? 'bark' : 'rock'];
     m = hook(new THREE.MeshStandardMaterial({ roughness: 0.85, side: wood ? THREE.DoubleSide : THREE.FrontSide }), { key: 'decor' + key, uniforms: { ...shared, tA: { value: T.c }, tN: { value: T.n } }, vertPars: wood ? 'varying vec2 vU;' : '', vert: wood ? 'vU=uv;' : '', fragPars: `${FIELD_GLSL}${TRIPLANAR} uniform sampler2D tA,tN; float gWet,gMoss; vec3 gTw;${wood ? 'varying vec2 vU;' : ''}`,
       color: /* glsl */ `vec3 nw=normalize(vWNormal); vec4 A=texture2D(uFieldA,fieldUv(vWorld.xz)); ${wood ? 'vec3 dc=texture2D(tA,vec2(vU.x,vU.y*.16)).rgb*1.25;' : `gTw=triW(nw); vec3 dc=mix(tri(tA,vWorld*.21,gTw).rgb,tri(tA,vWorld.zxy*.083+.3,gTw).rgb,.4)*${slate ? 'vec3(.62,.68,.74)' : '1.06'};`}
-        float n=fbm(vWorld*1.7), h=nw.y*.75+n*1.15-.62; gMoss=smoothstep(.16,.42,h+A.a*.55-.32+(vnoise(vWorld*9.)-.5)*.25)*smoothstep(.02,.35,A.a+n*.25); dc=mix(dc,mix(vec3(.05,.085,.018),vec3(.13,.19,.035),vnoise(vWorld*26.)),gMoss);
+        float n=fbm(vWorld*1.7), h=nw.y*.75+n*1.15-.62; gMoss=smoothstep(.16,.42,h+A.a*.55-.32+(vnoise(vWorld*9.)-.5)*.25-.6*smoothstep(12.,34.,vWorld.y))*smoothstep(.02,.35,A.a+n*.25); dc=mix(dc,mix(vec3(.05,.085,.018),vec3(.13,.19,.035),vnoise(vWorld*26.)),gMoss);
+        ${wood ? 'float li=smoothstep(.6,.72,fbm(vWorld*.55+9.)+.1*vnoise(vWorld*7.))*(1.-gMoss)*smoothstep(8.,24.,vWorld.y); dc=mix(dc,mix(vec3(.30,.35,.24),vec3(.46,.46,.36),vnoise(vWorld*4.))*(.75+.5*vnoise(vWorld*13.)),li*.8);' : ''}
         gWet=smoothstep(.35,.95,A.r)*smoothstep(.75,.1,n+.12); dc*=mix(1.,.58,gWet*(1.-gMoss)); diffuseColor.rgb=dc;`,
       rough: 'roughnessFactor=mix(mix(.88,.36,gWet),.95,gMoss);', normal: wood ? /* glsl */ `{ vec2 k=(texture2D(tN,vec2(vU.x,vU.y*.16)).xy*2.-1.)*1.5; vec3 dp1=dFdx(vWorld),dp2=dFdy(vWorld); vec2 du1=dFdx(vU),du2=dFdy(vU); vec3 nn=nw*(gl_FrontFacing?1.:-1.), a=cross(dp2,nn),b=cross(nn,dp1), tt=a*du1.x+b*du2.x, bb=a*du1.y+b*du2.y; float inv=inversesqrt(max(dot(tt,tt),dot(bb,bb))+1e-9); vec3 wn=normalize(nn+(tt*k.x+bb*k.y)*inv); wn=normalize(wn+gMoss*.7*(vec3(vnoise(vWorld*22.),vnoise(vWorld*22.+9.),vnoise(vWorld*22.+20.))-.5)); normal=normalize((viewMatrix*vec4(wn,0.)).xyz); }`
         : /* glsl */ `{ vec3 wn=triN(tN,vWorld*.21,nw,gTw,1.25); wn=normalize(wn+gMoss*.8*(vec3(vnoise(vWorld*22.),vnoise(vWorld*22.+9.),vnoise(vWorld*22.+20.))-.5)); normal=normalize((viewMatrix*vec4(wn,0.)).xyz); }` }); this.mats.set(key, m); return m;

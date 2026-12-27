@@ -2,16 +2,17 @@
 import * as THREE from 'three';
 import { Agent, On, lengthOf } from '../sim/agents';
 import { radiusAt, wallDistance, wallFrame, WallFrame } from '../sim/container';
-import { ANIMALS, ANIMAL_IDS, AnimalId } from '../sim/species';
+import { ANIMALS, SMALL_IDS, AnimalId, isBird } from '../sim/species';
 import { clamp, hash, lerp } from '../sim/rng';
 import { World } from '../sim/world';
-import { BODY, GAIT } from './anatomy';
+import { BODY, GAIT, Small } from './anatomy';
 import { Assets, TexName } from './assets';
 import { Quality } from './quality';
+import { BirdView } from './birdView';
 import { TRIPLANAR, SurfaceHooks, depthFor, hook, shared } from './shaders';
 
-const K = 12, COLS = K * 2 + 2, MAX = 260;
-const VERT = (sp: AnimalId) => { const g = GAIT[sp]; return /* glsl */ `
+const K = 12, COLS = K * 2 + 2, MAX = 420;
+const VERT = (sp: Small) => { const g = GAIT[sp]; return /* glsl */ `
 uniform highp sampler2D tRig; attribute float iRow; attribute vec4 aRig; attribute vec2 aHip; attribute vec3 aCol,aMat,aLoc; varying vec3 vCol,vMt,vLoc,vF,vU; varying vec4 vIn;
 vec4 tx(int i){ return texelFetch(tRig,ivec2(i,int(iRow+.5)),0); }
 void turn(inout vec2 v,float a){ float c=cos(a),s=sin(a); v=vec2(v.x*c+v.y*s,-v.x*s+v.y*c); }
@@ -31,7 +32,7 @@ void rig(inout vec3 p,inout vec3 n){
   p=C+(T*(q.x-a)+U*q.y+S*q.z)*L; n=normalize(T*n.x+U*n.y+S*n.z); vF=T; vU=U; vIn=vec4(B.x,B.y,curl,dead);
 }`; };
 interface Skin { tex: TexName; scale: number; bump: number; color: string; rough?: string }
-const SKIN: Record<AnimalId, Skin> = {
+const SKIN: Record<Small, Skin> = {
   woodlouse: { tex: 'cuticle', scale: 2.6, bump: 0.45, color: 'if(id==1){ float sp=vnoise(vLoc*vec3(26.,30.,30.))*.7+vnoise(vLoc*vec3(71.,83.,83.))*.36; float row=smoothstep(.62,.8,sp)*smoothstep(.12,.05,abs(abs(vLoc.z)-.1)-.03); vec3 yel=mix(vec3(.42,.36,.25),vec3(.55,.42,.12),vIn.x); c=mix(c,yel,row*(.25+.75*smoothstep(.35,.9,vIn.x))); c*=mix(vec3(.62,.68,.8),vec3(1.35,1.05,.85),vIn.x)*(.8+.45*vnoise(vLoc*60.)); }' },
   springtail: { tex: 'cuticle', scale: 4.2, bump: 0.35, color: 'if(id==1){ float s=vnoise(vLoc*vec3(120.,120.,120.)); float fr=pow(1.-max(dot(normalize(vNormal),normalize(vViewPosition)),0.),2.); vec3 ir=.5+.5*cos(6.28*(fr*1.4+s*.35+vec3(0.,.33,.62))); c=c*(.65+.75*s)+ir*.05*(.3+fr); c*=mix(vec3(.85,.92,1.1),vec3(1.25,1.05,.8),vIn.x); }' },
   worm: { tex: 'skin', scale: 7, bump: 0.3, color: 'rg=fract((vLoc.x+.5)*118.); float gr=smoothstep(.16,0.,min(rg,1.-rg)); c*=(1.-.38*gr)*(.85+.3*vnoise(vLoc*vec3(40.,90.,90.))); c*=mix(vec3(.85,.8,.85),vec3(1.15,1.05,.95),vIn.x); float irid=pow(1.-max(dot(normalize(vNormal),normalize(vViewPosition)),0.),3.); c+=vec3(.03,.035,.06)*irid;' },
@@ -39,7 +40,7 @@ const SKIN: Record<AnimalId, Skin> = {
   spider: { tex: 'cuticle', scale: 3, bump: 0.3, color: 'if(id!=7) c*=.45+1.*vnoise(vLoc*vec3(38.,110.,110.)); if(id==1||id==3||id==9) c*=mix(vec3(.85,.85,.95),vec3(1.2,1.05,.85),vIn.x);' },
   centipede: { tex: 'cuticle', scale: 5, bump: 0.22, color: 'c*=mix(vec3(.8,.78,.8),vec3(1.3,1.12,.9),vIn.x)*(.85+.3*vnoise(vLoc*55.));' },
 };
-function materials(sp: AnimalId, as: Assets, rows: THREE.DataTexture) {
+function materials(sp: Small, as: Assets, rows: THREE.DataTexture) {
   const s = SKIN[sp], h: SurfaceHooks = {
     key: 'an' + sp, uniforms: { ...shared, tRig: { value: rows }, tN: { value: as.tex[s.tex].n } }, vertPars: 'uniform float uTime;' + VERT(sp), vertNormal: 'vec3 rp=position; rig(rp,objectNormal);', vert: 'transformed=rp; vCol=aCol; vMt=aMat; vLoc=aLoc;',
     fragPars: `${TRIPLANAR} uniform sampler2D tN; varying vec3 vCol,vMt,vLoc,vF,vU; varying vec4 vIn; vec3 gC; float rg=.5;`, color: `vec3 c=vCol; int id=int(vMt.z+.5); if(id!=7){ ${s.color} } c=mix(c,vec3(dot(c,vec3(.33)))*vec3(1.15,.95,.7)*.6,vIn.w*.7); gC=c; diffuseColor.rgb=c;`,
@@ -56,7 +57,7 @@ const TRAILS: Partial<Record<AnimalId, number>> = { worm: 0.22, centipede: 0.14,
 
 class Herd {
   near: THREE.Mesh; far: THREE.Mesh; tiny: THREE.Mesh; rt: THREE.InstancedBufferAttribute; nt = 0; data = new Float32Array(MAX * COLS * 4); tex: THREE.DataTexture; rn: THREE.InstancedBufferAttribute; rf: THREE.InstancedBufferAttribute; n = 0; nn = 0; nf = 0; private mats: ReturnType<typeof materials>;
-  constructor(sp: AnimalId, as: Assets, q: Quality) {
+  constructor(sp: Small, as: Assets, q: Quality) {
     this.tex = new THREE.DataTexture(this.data, COLS, MAX, THREE.RGBAFormat, THREE.FloatType); this.mats = materials(sp, as, this.tex); const mk = (k: number): [THREE.Mesh, THREE.InstancedBufferAttribute] => { const b = BODY[sp](k), g = new THREE.InstancedBufferGeometry(); for (const n of Object.keys(b.attributes)) g.setAttribute(n, b.attributes[n]); g.setIndex(b.index); const r = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1); g.setAttribute('iRow', r); const m = new THREE.Mesh(g, this.mats.m); m.customDepthMaterial = this.mats.d; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; return [m, r]; };
     [this.near, this.rn] = mk(q.lod < 0.7 ? 0.82 : 1); [this.far, this.rf] = mk(0.5); [this.tiny, this.rt] = mk(0.22);
   }
@@ -65,12 +66,12 @@ class Herd {
 }
 
 export class CreatureView {
-  group = new THREE.Group(); private herds = {} as Record<AnimalId, Herd>; views = new Map<number, View>(); private frame = 0; height = 900;
-  constructor(private w: World, as: Assets, q: Quality) { for (const sp of ANIMAL_IDS) { const h = (this.herds[sp] = new Herd(sp, as, q)); this.group.add(h.near, h.far, h.tiny); } }
+  group = new THREE.Group(); private herds = {} as Record<Small, Herd>; views = new Map<number, View>(); private frame = 0; height = 900; birds: BirdView | null = null;
+  constructor(private w: World, as: Assets, q: Quality) { for (const sp of SMALL_IDS as Small[]) { const h = (this.herds[sp] = new Herd(sp, as, q)); this.group.add(h.near, h.far, h.tiny); } if (w.con.birds) { this.birds = new BirdView(w, q); this.group.add(this.birds.group); } }
   /** Where an animal is drawn right now. */
-  posOf(id: number) { const v = this.views.get(id); return v ? v.pos : null; }
+  posOf(id: number) { const v = this.views.get(id); return v ? v.pos : this.birds?.posOf(id) ?? null; }
   /** The animal nearest to a ray, allowing a finger's width. */
-  pick(ray: THREE.Ray, slack: number): number { let best = 0, bs = 1; for (const [id, v] of this.views) { if (v.a.id !== id || !this.w.agentById(id)) continue; let d = 1e9; for (let i = 0; i < v.trail.length; i += 3) d = Math.min(d, ray.distanceToPoint(v.trail[i])); d = Math.min(d, ray.distanceToPoint(v.pos)); const t = v0.copy(v.pos).sub(ray.origin).dot(ray.direction), s = d / (v.len * 0.3 + slack * t); if (this.buried(this.w.agentById(id)!)) continue; if (s < bs) { bs = s; best = id; } } return best; }
+  pick(ray: THREE.Ray, slack: number): number { let best = 0, bs = 1; for (const [id, v] of this.views) { if (v.a.id !== id || !this.w.agentById(id)) continue; let d = 1e9; for (let i = 0; i < v.trail.length; i += 3) d = Math.min(d, ray.distanceToPoint(v.trail[i])); d = Math.min(d, ray.distanceToPoint(v.pos)); const t = v0.copy(v.pos).sub(ray.origin).dot(ray.direction), s = d / (v.len * 0.3 + slack * t); if (this.buried(this.w.agentById(id)!)) continue; if (s < bs) { bs = s; best = id; } } this.birds?.each((id, p, len) => { if (id < 0) return; const t = v0.copy(p).sub(ray.origin).dot(ray.direction), s = ray.distanceToPoint(p) / (len * 0.24 + slack * t); if (s < bs) { bs = s; best = id; } }); return best; }
   private buried(a: Agent) { return a.on === On.Soil && a.y < this.w.ter.ground(a.x, a.z) - 0.25 && wallDistance(this.w.con, a.x, a.z, a.y) > 0.5; }
   private view(id: number, sp: AnimalId, x: number, y: number, z: number, hd: number, L: number): View {
     let v = this.views.get(id); if (!v) { v = { a: { sp, id }, pos: new THREE.Vector3(x, y, z), up: new THREE.Vector3(0, 1, 0), fwd: new THREE.Vector3(Math.cos(hd), 0, Math.sin(hd)), trail: [], ups: [], dist: hash(id, 5) * 9, amp: 0, air: 0, act: 1, seen: 0, len: L }; this.views.set(id, v); } v.seen = this.frame; v.len = L; return v;
@@ -79,7 +80,7 @@ export class CreatureView {
   update(dt: number, alpha: number, speed: number, cam: THREE.PerspectiveCamera) {
     this.frame++; const { w } = this, k = Math.min(1, dt), calm = Math.min(speed, 3); cam.getWorldPosition(v2); const px = this.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
     for (const a of w.agents) {
-      if (this.buried(a)) { this.views.delete(a.id); continue; } const had = this.views.has(a.id), L = lengthOf(a), d = ANIMALS[a.sp], x = lerp(a.px, a.x, alpha), y = lerp(a.py, a.y, alpha), z = lerp(a.pz, a.z, alpha), v = this.view(a.id, a.sp, x, y, z, a.hd, L), was = v0.copy(v.pos), wall = a.on === On.Wall;
+      if (isBird(a.sp)) continue; if (this.buried(a)) { this.views.delete(a.id); continue; } const had = this.views.has(a.id), L = lengthOf(a), d = ANIMALS[a.sp], x = lerp(a.px, a.x, alpha), y = lerp(a.py, a.y, alpha), z = lerp(a.pz, a.z, alpha), v = this.view(a.id, a.sp, x, y, z, a.hd, L), was = v0.copy(v.pos), wall = a.on === On.Wall;
       // where the surface is, and which way is out of it
       const up = v1.set(0, 1, 0), born = !had, f = new THREE.Vector3(Math.cos(a.hd), 0, Math.sin(a.hd)); const soil = a.on === On.Soil;
       if (wall) { wallFrame(w.con, a.u, y, wf); up.set(wf.nx, wf.ny, wf.nz); const s = Math.sin(a.hd), c = Math.cos(a.hd); f.set(wf.tx * c, 0, wf.tz * c).addScaledVector(new THREE.Vector3().crossVectors(new THREE.Vector3(wf.tx, 0, wf.tz), up).multiplyScalar(new THREE.Vector3().crossVectors(new THREE.Vector3(wf.tx, 0, wf.tz), up).y < 0 ? -1 : 1), s); }
@@ -90,14 +91,14 @@ export class CreatureView {
       const step = v.pos.distanceTo(was); v.dist += jump || a.on === On.Air ? 0 : step / L; v.amp += (clamp(step / Math.max(1e-4, dt) / (d.speed * 0.35)) - v.amp) * Math.min(1, dt * 9); v.air += ((a.on === On.Air ? 1 : 0) - v.air) * Math.min(1, dt * 26); const asleep = a.act === 'sleep' || a.act === 'dormant' || a.act === 'curl'; v.act += ((asleep ? 0.08 : a.act === 'rest' ? 0.55 : 1) - v.act) * Math.min(1, dt * 3);
       this.pose(v, a.sp, L, { curl: a.curl, tint: a.genes.tint, dead: 0, wall, soil, under: a.under, air: a.on === On.Air, plant: a.on === On.Plant }, cam, px);
     }
-    for (const it of w.items) if (it.kind === 'corpse') { // carcasses keep their owner's shape and shrink as they are eaten
+    for (const it of w.items) if (it.kind === 'corpse' && !isBird(it.sp as AnimalId)) { // carcasses keep their owner's shape and shrink as they are eaten
       const sp = it.sp as AnimalId, L = it.len * Math.cbrt(clamp(it.c / it.c0, 0.12, 1)), id = -it.id, v = this.view(id, sp, it.x, it.y, it.z, it.rot, L); v.pos.set(it.x, it.holder ? it.y : w.ter.top(it.x, it.z), it.z); v.amp = 0; v.act = 0; const side = sp === 'snail' || sp === 'worm' ? 0 : 1; v.up.set(side * 0.9, side ? -0.4 : 1, 0.2).normalize(); v.fwd.set(Math.cos(it.rot), 0, Math.sin(it.rot)); v.fwd.addScaledVector(v.up, -v.fwd.dot(v.up)).normalize(); if (sp !== 'worm') v.trail.length = 0; if (side) v.pos.y += L * 0.12;
       this.pose(v, sp, L, { curl: sp === 'woodlouse' ? 0.35 : sp === 'snail' ? 0.9 : 0, tint: it.wid, dead: clamp(0.35 + it.age * 0.5), wall: false, soil: false, under: 0, air: true, plant: false }, cam, px);
     }
-    for (const [id, v] of this.views) if (v.seen !== this.frame) this.views.delete(id); for (const sp of ANIMAL_IDS) this.herds[sp].flush();
+    for (const [id, v] of this.views) if (v.seen !== this.frame) this.views.delete(id); for (const sp of SMALL_IDS as Small[]) this.herds[sp].flush(); this.birds?.update(dt, alpha, speed, cam, this.height);
   }
   private pose(v: View, sp: AnimalId, L: number, o: { curl: number; tint: number; dead: number; wall: boolean; soil: boolean; under: number; air: boolean; plant: boolean }, cam: THREE.PerspectiveCamera, px: number) {
-    const H = this.herds[sp]; if (H.n >= MAX) return; const size = (L / Math.max(0.1, cam.position.distanceTo(v.pos))) * px; const D = H.data, row = H.n++, base = row * COLS * 4, lead = TRAILS[sp], c = this.w.con; if (size > 46) H.rn.setX(H.nn++, row); else if (size > 17) H.rf.setX(H.nf++, row); else H.rt.setX(H.nt++, row);
+    const H = this.herds[sp as Small]; if (H.n >= MAX) return; const size = (L / Math.max(0.1, cam.position.distanceTo(v.pos))) * px; const D = H.data, row = H.n++, base = row * COLS * 4, lead = TRAILS[sp], c = this.w.con; if (size > 46) H.rn.setX(H.nn++, row); else if (size > 17) H.rf.setX(H.nf++, row); else H.rt.setX(H.nt++, row);
     const put = (i: number, x: number, y: number, z: number, ux: number, uy: number, uz: number) => { const p = base + i * 4, q = base + (K + i) * 4; D[p] = x; D[p + 1] = y; D[p + 2] = z; D[q] = ux; D[q + 1] = uy; D[q + 2] = uz; };
     if (lead !== undefined && !(sp === 'centipede' && o.dead)) { // long bodies follow the path their head took
       const gap = L / 22, T = v.trail, Us = v.ups; if (!T.length) { Us.length = 0; for (let i = 0; i < 26; i++) { const p = v.pos.clone().addScaledVector(v.fwd, -i * gap); if (!o.wall && !o.soil && !o.air) p.y = lerp(v.pos.y, this.footY(p.x, p.z, o.under), 0.85); T.push(p); Us.push(v.up.clone()); } }
@@ -116,6 +117,6 @@ export class CreatureView {
     } else { const drape = !o.wall && !o.air && !o.plant && sp !== 'spider'; for (let i = 0; i < K; i++) { const s = (i / (K - 1) - 0.5) * L, x = v.pos.x + v.fwd.x * s, z = v.pos.z + v.fwd.z * s; let y = v.pos.y + v.fwd.y * s; if (drape) y = lerp(y, this.footY(x, z, o.under), 0.5); put(i, x, y, z, v.up.x, v.up.y, v.up.z); } }
     const p = base + K * 8; D[p] = L; D[p + 1] = v.dist % 1000; D[p + 2] = v.amp; D[p + 3] = o.curl; D[p + 4] = o.tint; D[p + 5] = v.act; D[p + 6] = o.dead ? 0 : v.air; D[p + 7] = o.dead;
   }
-  dispose() { for (const sp of ANIMAL_IDS) this.herds[sp].dispose(); }
+  dispose() { for (const sp of SMALL_IDS as Small[]) this.herds[sp].dispose(); this.birds?.dispose(); }
 }
 export { UP };
