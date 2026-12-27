@@ -4,6 +4,7 @@
 import { FOLK } from './defs.js';
 import { stoke } from './engines.js';
 import { N, idx } from './terrain.js';
+import { off } from './plots.js';
 import { BIG, SYS, called } from './weather.js';
 import { whither } from './war.js';
 
@@ -76,7 +77,7 @@ export function siding(g, b) {
   for (let k = -5; k <= 5; k++) {
     const x = q.x + dx * k,
       z = q.z + dz * k,
-      i = x > 1 && z > 1 && x < N - 1 && z < N - 1 ? idx(x | 0, z | 0) : -1,
+      i = off(g.terrain, x, z) ? -1 : idx(x | 0, z | 0),
       o = i >= 0 && g.occ[i];
     out.push(i < 0 || (o && o !== b.id) || Math.abs(g.terrain.bed[i] - b.y) > 0.7 ? null : [x, g.terrain.bed[i], z]);
   }
@@ -120,8 +121,8 @@ function route(g, kind, side) {
   return p ? p.filter(i => g.occ[i] !== b.id) : null;
 }
 /** The station has been turned about: its lines start from the new side. */
-export function reroute(g) {
-  for (const l of g.lines || []) if (l.kind === 'rail') l.cells = route(g, 'rail', l.side) || l.cells;
+export function reroute(g, all) {
+  for (const l of g.lines || []) if (all || l.kind === 'rail') l.cells = route(g, l.kind, l.side) || l.cells;
   g.linesV = (g.linesV || 0) + 1;
 }
 export function layLine(g, realm, kind, to) {

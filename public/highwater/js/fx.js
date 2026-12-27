@@ -337,7 +337,7 @@ export class Fx {
     if (main) {
       const k = (main.rad / 50) * (0.9 + 0.2 * main.p),
         tall = 0.85 + main.p * 0.3,
-        f = 1 - smooth(260, 350, Math.hypot(main.x - 64, main.z - 64)),
+        f = 1 - smooth(260, 350, Math.hypot(main.x - N / 2, main.z - N / 2)),
         u = S.mat.uniforms,
         spin = time * 0.05 * (0.6 + main.p);
       S.position.set(main.x, BASE - 2, main.z);
@@ -356,8 +356,8 @@ export class Fx {
         .multiplyScalar(0.95 * (1 - this.w.night * 0.6));
     }
     if (L) {
-      const x = 64 + Math.cos(L.dir) * L.a,
-        z = 64 + Math.sin(L.dir) * L.a,
+      const x = N / 2 + Math.cos(L.dir) * L.a,
+        z = N / 2 + Math.sin(L.dir) * L.a,
         tall = 0.8 + 0.35 * L.p;
       T.position.set(x, BASE, z);
       T.rotation.y = -L.dir;
@@ -397,13 +397,14 @@ export class Fx {
       uDens: { value: 0 },
       uLight: { value: new THREE.Color() },
       uHgt: this.U.uHgt,
+      uSpan: this.U.uSpan,
       uSize: { value: 0.1 },
       uFlash: this.U.uFlash,
       uFogCol: this.U.uFogCol,
       uFogD: this.U.uFogD,
     };
-    const head = `attribute vec4 seed; uniform float uTime, uDens, uSize; uniform vec3 uC, uBox; uniform vec2 uWindV; uniform sampler2D uHgt; varying float vA; varying vec2 vQ; varying float vD; varying vec3 vNn;
-      vec2 ground(vec2 p){ if (p.x < 0.0 || p.y < 0.0 || p.x >= ${N}.0 || p.y >= ${N}.0) return vec2(uC.y - 1.0, -99.0); return texelFetch(uHgt, ivec2(p), 0).rg; }
+    const head = `attribute vec4 seed; uniform float uTime, uDens, uSize, uSpan; uniform vec3 uC, uBox; uniform vec2 uWindV; uniform sampler2D uHgt; varying float vA; varying vec2 vQ; varying float vD; varying vec3 vNn;
+      vec2 ground(vec2 p){ if (p.x < 0.0 || p.y < 0.0 || p.x >= uSpan || p.y >= uSpan) return vec2(uC.y - 1.0, -99.0); return texelFetch(uHgt, ivec2(p), 0).rg; }
       vec2 wrap(vec2 p, vec2 c, vec2 b){ return c + (fract((p - c) / b + 0.5) - 0.5) * b; }
       float h1(float n){ return fract(sin(n) * 43758.5453); }`;
     const frag =
@@ -1021,8 +1022,8 @@ export class Fx {
           7 * Math.sin(q.y * 3) +
           4 * Math.sin(side * 0.16 + q.y * 5) +
           Math.sin(time * 0.9 + i) * 0.8,
-        x = 64 + cx * a - cz * side,
-        z = 64 + cz * a + cx * side,
+        x = N / 2 + cx * a - cz * side,
+        z = N / 2 + cz * a + cx * side,
         near = Math.hypot(x - cam.x, z - cam.z);
       const s = (1.9 + 2.8 * q.z * q.z + 1.6 * (1 - q.y)) * come * smooth(14, 40, near) + 0.001;
       e.set(0, -F.dir + Math.sin(time * 0.3 + i) * 0.12, 0);
@@ -1132,7 +1133,7 @@ export class Fx {
   sheet(x, z) {
     this.cu.uBoltAt.value.set(x, BASE + 20 + Math.random() * 30, z);
     this.flash = Math.max(this.flash, 0.3 + Math.random() * 0.25);
-    if (this.audio) this.audio.thunder(Math.hypot(x - 64, z - 64) + 70);
+    if (this.audio) this.audio.thunder(Math.hypot(x - N / 2, z - N / 2) + 70);
   }
 
   update(dt, gdt, time) {
@@ -1216,7 +1217,7 @@ export class Fx {
       t.visible = !!c && c.form !== 'super';
       if (!c) continue;
       const o = c.rain || c;
-      const far = Math.hypot(c.x - 64, c.z - 64),
+      const far = Math.hypot(c.x - N / 2, c.z - N / 2),
         f = 1 - smooth(230, 330, far),
         k = (c.rad / 50) * (0.85 + 0.3 * c.p) * c.k ** 0.3;
       t.position.set(c.x, BASE - 2, c.z);
@@ -1233,7 +1234,7 @@ export class Fx {
         this.sheet(c.x + Math.random() * 40 - 20, c.z + Math.random() * 40 - 20);
     }
     this.updateStorms(gdt, time, cells, S.hor);
-    if (g.weather.demo && Math.random() < gdt * 0.2) this.sheet(64 + Math.random() * 200 - 100, -60);
+    if (g.weather.demo && Math.random() < gdt * 0.2) this.sheet(N / 2 + Math.random() * 200 - 100, -60);
     // precipitation follows the eye
     const b = clamp(r.dist * 1.7, 30, 110),
       fx = r.x + Math.sin(r.yaw) * r.dist * 0.3,

@@ -1,7 +1,7 @@
 // The neighbouring villages. They stand in their own valleys, under their own share of the same sky: storms break their
 // roofs, floods reach their low houses, drought empties their stores, and they mend and grow again. Rules only.
 import { BUILD, FOLK, hailproof, resist } from './defs.js';
-import { KIND, N, idx, inside } from './terrain.js';
+import { CORE, KIND } from './terrain.js';
 import { Weather } from './weather.js';
 import { clamp, hash2 } from './util.js';
 
@@ -82,6 +82,8 @@ const PLAN = {
   ],
 };
 /** Places about the fire, nearest first, with the least that one there can score. */
+const sq = (x, z) => z * CORE + x,
+  within = (x, z) => x >= 0 && z >= 0 && x < CORE && z < CORE; // neighbours' valleys are all of one size
 const RINGS = [];
 for (let j = -26; j < 26; j++)
   for (let i = -26; i < 26; i++) {
@@ -94,22 +96,22 @@ const HOMES = ['longhouse', 'turf', 'round', 'pile', 'hut'];
 /** Set a village down on its own ground, house by house, the way its people would: level, dry, and close to the fire. */
 export function layOut(T, id) {
   const h = T.home,
-    occ = new Uint8Array(N * N),
+    occ = new Uint8Array(CORE * CORE),
     out = [],
     put = b => {
       for (let z = b.z - 1; z <= b.z + b.d; z++)
         for (let x = b.x - 1; x <= b.x + b.w; x++)
-          if (inside(x, z))
-            occ[idx(x, z)] = z < b.z || x < b.x || z === b.z + b.d || x === b.x + b.w ? Math.max(1, occ[idx(x, z)]) : 2;
+          if (within(x, z))
+            occ[sq(x, z)] = z < b.z || x < b.x || z === b.z + b.d || x === b.x + b.w ? Math.max(1, occ[sq(x, z)]) : 2;
       out.push(b);
     };
   const near = (x, z, k, r) => {
     for (let b = -r; b <= r; b++)
-      for (let a = -r; a <= r; a++) if (inside(x + a, z + b) && T.kind[idx(x + a, z + b)] === k) return true;
+      for (let a = -r; a <= r; a++) if (within(x + a, z + b) && T.kind[sq(x + a, z + b)] === k) return true;
     return false;
   };
-  put({ kind: 'hearth', x: h.x - 1, z: h.z - 1, w: 3, d: 3, y: T.base[idx(h.x, h.z)], lo: T.base[idx(h.x, h.z)], rot: 0 });
-  for (let z = h.z - 3; z <= h.z + 3; z++) for (let x = h.x - 3; x <= h.x + 3; x++) if (inside(x, z)) occ[idx(x, z)] ||= 1;
+  put({ kind: 'hearth', x: h.x - 1, z: h.z - 1, w: 3, d: 3, y: T.base[sq(h.x, h.z)], lo: T.base[sq(h.x, h.z)], rot: 0 });
+  for (let z = h.z - 3; z <= h.z + 3; z++) for (let x = h.x - 3; x <= h.x + 3; x++) if (within(x, z)) occ[sq(x, z)] ||= 1;
   for (const kind of PLAN[id]) {
     const D = BUILD[kind],
       flat = kind === 'field' || kind === 'fold';
@@ -125,13 +127,13 @@ export function layOut(T, id) {
           cx = x + w / 2,
           cz = z + d / 2,
           far = Math.hypot(cx - h.x, cz - h.z);
-        if (far < 5 || x < 2 || z < 2 || x + w > N - 2 || z + d > N - 2) continue;
+        if (far < 5 || x < 2 || z < 2 || x + w > CORE - 2 || z + d > CORE - 2) continue;
         let lo = 99,
           hi = -99,
           no = false;
         for (let b = z; b < z + d && !no; b++)
           for (let a = x; a < x + w; a++) {
-            const i = idx(a, b);
+            const i = sq(a, b);
             if (occ[i] || T.kind[i] === KIND.BED || T.kind[i] === KIND.DIRT) {
               no = true;
               break;
@@ -184,16 +186,16 @@ export function layOut(T, id) {
   if (over) {
     let best = null;
     for (let z = h.z - 14; z <= h.z + 14; z++) {
-      if (z < 4 || z > N - 5) continue;
+      if (z < 4 || z > CORE - 5) continue;
       const c = Math.round(T.riverX(z)),
         F = T.plain(z),
-        low = x => Math.min(T.base[idx(x, z)], T.base[idx(x, z + 1)]) < F - 0.35;
+        low = x => Math.min(T.base[sq(x, z)], T.base[sq(x, z + 1)]) < F - 0.35;
       let a = c,
         b = c;
       while (a > 1 && (low(a) || c - a < 2)) a--;
-      while (b < N - 2 && (low(b) || b - c < 2)) b++;
+      while (b < CORE - 2 && (low(b) || b - c < 2)) b++;
       let no = false;
-      for (let x = a - 1; x <= b + 1; x++) if (occ[idx(x, z)] === 2 || occ[idx(x, z + 1)] === 2) no = true;
+      for (let x = a - 1; x <= b + 1; x++) if (occ[sq(x, z)] === 2 || occ[sq(x, z + 1)] === 2) no = true;
       const s = b - a + Math.abs(z - h.z) * 0.6;
       if (!no && (!best || s < best.s)) best = { s, a, b, z, F };
     }
@@ -206,7 +208,7 @@ export function layOut(T, id) {
         d: 2,
         rot: 0,
         lo: 99,
-        y: Math.max(T.base[idx(best.a - 1, best.z)], T.base[idx(best.b + 1, best.z)], best.F) + 0.25,
+        y: Math.max(T.base[sq(best.a - 1, best.z)], T.base[sq(best.b + 1, best.z)], best.F) + 0.25,
       });
   }
   out.forEach((b, k) => {
@@ -219,9 +221,9 @@ export function layOut(T, id) {
 }
 /** Dry places to stand beside the houses, and which can be reached from which in a straight line: for the people one sees there. */
 export function walks(T, list) {
-  const occ = new Uint8Array(N * N);
+  const occ = new Uint8Array(CORE * CORE);
   for (const b of list)
-    if (b.kind !== 'field') for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) occ[idx(x, z)] = 1;
+    if (b.kind !== 'field') for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) occ[sq(x, z)] = 1;
   const P = [];
   for (const b of list)
     for (const [x, z] of b.kind === 'hearth'
@@ -244,16 +246,16 @@ export function walks(T, list) {
               [b.x - 0.8, b.z + b.d / 2],
             ][b.rot || 0],
           ])
-      if (inside(x | 0, z | 0)) {
-        const i = idx(x | 0, z | 0);
+      if (within(x | 0, z | 0)) {
+        const i = sq(x | 0, z | 0);
         if (!occ[i] && T.kind[i] !== KIND.BED) P.push({ x, z, to: [] });
       }
   const clear = (a, b) => {
     const l = Math.hypot(b.x - a.x, b.z - a.z),
       n = Math.ceil(l * 1.5);
-    let y = T.base[idx(a.x | 0, a.z | 0)];
+    let y = T.base[sq(a.x | 0, a.z | 0)];
     for (let k = 1; k <= n; k++) {
-      const i = idx((a.x + ((b.x - a.x) * k) / n) | 0, (a.z + ((b.z - a.z) * k) / n) | 0),
+      const i = sq((a.x + ((b.x - a.x) * k) / n) | 0, (a.z + ((b.z - a.z) * k) / n) | 0),
         v = T.base[i];
       if (occ[i] || T.kind[i] === KIND.BED || Math.abs(v - y) > 1.3) return false;
       y = v;

@@ -42,7 +42,7 @@ import { EASE, FAIR, KEEP, WAGES, WARES, WARE_NAME, priceOf } from './market.js'
 import { DOES, DRAW, GIVES } from './power.js';
 import { aim, chance, defence, force, landed, marchOut, marchers, payOff, soldiers, whither } from './war.js';
 import { SETTLE, SITES, VALLEYS, settleCost } from './region.js';
-import { KIND, N, idx, latOf, siteOf } from './terrain.js';
+import { CORE, KIND, N, idx, latOf, siteOf } from './terrain.js';
 import { SEATS } from './folk.js';
 import { MARKS, WILDS, latText } from './globe.js';
 import { BELL, BIG, HORIZON, SEASONS, SYS, YEAR, seasonOf, severity, yearOf, called as skyName } from './weather.js';
@@ -2664,13 +2664,13 @@ export class UI {
       const T = this.data?.terrain;
       if (!T) continue;
       const x = c.getContext('2d'),
-        im = x.createImageData(N, N),
+        im = x.createImageData(CORE, CORE),
         dry = T.site === 3,
         wood = new Set(T.trees.map(t => idx(t.x, t.z)));
-      for (let i = 0; i < N * N; i++) {
-        const up = T.base[i] - T.plain((i / N) | 0),
+      for (let i = 0; i < CORE * CORE; i++) {
+        const up = T.base[i] - T.plain((i / CORE) | 0),
           k = T.kind[i],
-          e = i % N && i >= N ? clamp((T.base[i] - T.base[i - 1 - N]) * 0.22, -0.3, 0.3) : 0;
+          e = i % CORE && i >= CORE ? clamp((T.base[i] - T.base[i - 1 - CORE]) * 0.22, -0.3, 0.3) : 0;
         let q =
           k === KIND.BED
             ? [86, 156, 178]

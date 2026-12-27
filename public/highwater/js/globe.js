@@ -1,7 +1,7 @@
 // The whole world. It has no edge: every land is worked out from the world's own number when somebody looks at it.
 // Lands are squares LAND cells across; a settlement is the 128 by 128 valley in the middle of one. Walking north or
 // south changes the latitude, over the pole and down the other side, and the climate goes with it.
-import { KIND, N, SITES, Shape, Terrain, coastOf, codeSeed, latOf, level, siteOf, wildIn } from './terrain.js';
+import { CORE, KIND, SITES, Shape, Terrain, coastOf, codeSeed, latOf, level, siteOf, wildIn } from './terrain.js';
 import { clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { leanOf } from './climate.js';
 import { MARKS, WILDS, wildOf } from './wilds.js';
@@ -9,7 +9,7 @@ import { MARKS, WILDS, wildOf } from './wilds.js';
 export const LAND = 320,
   SEA = 3,
   STEP_LAT = 5,
-  C0 = N / 2;
+  C0 = CORE / 2;
 const FIRST = [
   ['Otter', 'Ash', 'Bram', 'Wel', 'Marl', 'Sorrel', 'Linden', 'Hart'],
   ['Raven', 'Stone', 'Fell', 'Crag', 'Iron', 'Frost', 'High', 'Kestrel'],
@@ -164,6 +164,7 @@ export class Globe {
     this.fixed.set(k, seed);
     this.lands.clear();
     this.grounds.delete(k);
+    this.ways = null;
   }
   shape(L) {
     return (L.shape ||= new Shape(L.seed));
@@ -177,6 +178,32 @@ export class Globe {
       if (this.grounds.size > 14) this.grounds.delete(this.grounds.keys().next().value);
     }
     return T;
+  }
+  /** The trodden roads from the first valley to its neighbours: [from, to, bend], in squares of the world. */
+  roads() {
+    if (this.ways) return this.ways;
+    const T = [
+      [0, 0],
+      [-1, 0],
+      [1, 0],
+      [0, 1],
+    ].map(([a, b]) => {
+      const t = this.terrain(this.land(a, b)).exits;
+      return Object.fromEntries(Object.entries(t).map(([k, [x, z]]) => [k, [x + a * LAND, z + b * LAND]]));
+    });
+    return (this.ways = [
+      [T[0].west, T[1].east, 9],
+      [T[0].east, T[2].west, -8],
+      [T[0].south, [this.terrain(this.land(0, 1)).home.x, LAND + 1], 10],
+    ]);
+  }
+  /** A point `u` of the way along a road, 0 to 1. */
+  along([a, b, bend], u) {
+    const dx = b[0] - a[0],
+      dz = b[1] - a[1],
+      l = Math.hypot(dx, dz),
+      o = Math.sin(u * Math.PI) * bend + Math.sin(u * 14) * 2.2 * Math.sin(u * Math.PI);
+    return [a[0] + dx * u - (dz / l) * o, a[1] + dz * u + (dx / l) * o];
   }
   /** Which land a point belongs to. */
   cell(X, Z) {

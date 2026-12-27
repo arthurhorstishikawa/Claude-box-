@@ -5,14 +5,14 @@ import { N } from './terrain.js';
 import { clamp } from './util.js';
 const THREE = window.THREE;
 
-const M = 2,
-  S = N * M; // two dots to a pace, so that shade keeps close to the wall
+const M = 2; // two dots to a pace, so that shade keeps close to the wall
 const FLAT = new Set(['link', 'field', 'bridge', 'dam', 'seawall', 'quarry', 'claypit', 'earthpit', 'fold']),
   BRIGHT = { tavern: 1.2, lighthouse: 1.2, market: 0.7, school: 0.7, healer: 0.8, smithy: 0.9, furnace: 1.1, kiln: 0.9 };
 
 /** Spread a picture softly by `r` dots each way: two passes along and two down, in time that does not grow with r. */
 export function soften(a, r, tmp) {
-  const w = 2 * r + 1;
+  const w = 2 * r + 1,
+    S = Math.sqrt(a.length);
   for (let pass = 0; pass < 2; pass++)
     for (const [from, to, step, line] of [
       [a, tmp, 1, S],
@@ -32,17 +32,26 @@ export function soften(a, r, tmp) {
 
 export class Ground {
   constructor() {
+    this.fit();
+  }
+  /** A picture as large as the village's land. */
+  fit() {
+    const S = N * M;
+    if (this.tex?.image.width === S) return;
     this.shade = new Float32Array(S * S);
     this.lamp = new Float32Array(S * S);
     this.tmp = new Float32Array(S * S);
     this.data = new Uint8Array(S * S * 4);
-    this.tex = new THREE.DataTexture(this.data, S, S, THREE.RGBAFormat);
+    if (this.tex) {
+      this.tex.dispose();
+      this.tex.image = { data: this.data, width: S, height: S };
+    } else this.tex = new THREE.DataTexture(this.data, S, S, THREE.RGBAFormat);
     this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter;
     this.key = '';
   }
   /** Repaint if anything has been built, felled or grown since the last look. */
   update(g) {
-    let key = g.seed + ':' + g.trees.length;
+    let key = g.seed + ':' + (g.land?.open.length || 0) + ':' + g.trees.length;
     for (const b of g.buildings) key += `,${b.id}.${b.x}.${b.z}.${b.w}${b.prog >= 1 ? '' : 'n'}`;
     let up = 0;
     for (const t of g.trees) if (t.alive && !t.dead) up += Math.round(t.size * 3);
@@ -53,7 +62,8 @@ export class Ground {
     return true;
   }
   paint(g) {
-    const { shade, lamp, tmp, data } = this;
+    const { shade, lamp, tmp, data } = this,
+      S = N * M;
     shade.fill(0);
     lamp.fill(0);
     const box = (a, x, z, w, d, v) => {

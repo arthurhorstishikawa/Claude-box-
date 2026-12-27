@@ -4,7 +4,9 @@ import { GREAT } from './extremes.js';
 import { newBook, note } from './almanac.js';
 import { halfDay } from './climate.js';
 import { Rng, clamp, hash2, lerp, packBytes, smooth, unpackBytes } from './util.js';
-import { N, Terrain, idx, inside, KIND, makeTree } from './terrain.js';
+import { CORE, N, Terrain, idx, inside, KIND, makeTree, resize } from './terrain.js';
+import { Globe } from './globe.js';
+import { PLOT, WIDE, off as offLand, widen } from './plots.js';
 import { Water } from './water.js';
 import { battle, foeNear, isPost, landed, orders, stepRaid, warClock, whither } from './war.js';
 import { catchIn, plume, pool, stacks, taint } from './smoke.js';
@@ -263,13 +265,25 @@ export class Game {
     this.weather.update(this.t, 0.001, 0);
   }
 
-  setup() {
-    this.terrain = new Terrain(this.seed);
+  /** Make this the village whose land the whole game measures by. */
+  measure() {
+    resize(this.land ? WIDE : CORE);
+  }
+  setup(globe) {
+    this.measure();
+    const L = this.land;
+    if (L && !globe) (globe = new Globe(L.clim, L.home)).fix(...L.cell, this.seed);
+    this.terrain = L ? widen(this.seed, L.open, globe, L.cell) : new Terrain(this.seed);
     this.untouched = this.terrain.base.slice(); // kept so a save need not carve the valley again
     this.trees = this.terrain.trees;
     this.water = new Water(N, this.terrain.bed);
     this.water.inCells = this.terrain.inflowCells();
     this.water.leveeCells = [];
+    if (L) {
+      this.water.outs = this.terrain.outs;
+      this.water.shut = this.terrain.shut;
+      this.water.shore = PLOT + CORE - 1;
+    }
     this.occ = new Int32Array(N * N); // building id per cell
     this.shaft = new Set();
     this.nets = [];
@@ -354,7 +368,9 @@ export class Game {
 
   // ---------------------------------------------------------------- queries
   ground(x, z) {
-    return this.terrain.bed[idx(clamp(Math.floor(x), 0, N - 1), clamp(Math.floor(z), 0, N - 1))];
+    const i = idx(clamp(Math.floor(x), 0, N - 1), clamp(Math.floor(z), 0, N - 1)),
+      T = this.terrain;
+    return T.kind[i] === KIND.OFF ? T.base[i] : T.bed[i];
   }
   depth(x, z) {
     return this.water.h[idx(clamp(Math.floor(x), 0, N - 1), clamp(Math.floor(z), 0, N - 1))];
@@ -534,6 +550,10 @@ export class Game {
     return { x: a - 1, z, w: b - a + 3, d: 2 };
   }
 
+  /** Why nothing can stand at the edge of the land. */
+  edge() {
+    return this.land?.open.length >= 20 ? 'Too close to the edge' : 'Too close to the edge. Unlock more land in Ground';
+  }
   canPlace(kind, x, z, rot = 0) {
     const def = BUILD[kind],
       f = this.footprint(kind, x, z, rot),
@@ -555,22 +575,30 @@ export class Game {
     }
     if (def.near === 'ditch') {
       const i = idx(clamp(f.x, 0, N - 1), clamp(f.z, 0, N - 1));
-      r.why =
-        f.x < 2 || f.z < 2 || f.x > N - 3 || f.z > N - 3
-          ? 'Too close to the edge'
-          : this.occ[i]
-            ? 'Something stands here'
-            : T.kind[i] === KIND.BED
-              ? 'That is the river bed'
-              : T.bed[i] > T.base[i] - 0.45
-                ? 'Set it in a ditch. Dig one in Ground first'
-                : '';
+      r.why = offLand(T, f.x, f.z, 2)
+        ? this.edge()
+        : this.occ[i]
+          ? 'Something stands here'
+          : T.kind[i] === KIND.BED
+            ? 'That is the river bed'
+            : T.bed[i] > T.base[i] - 0.45
+              ? 'Set it in a ditch. Dig one in Ground first'
+              : '';
       r.ok = !r.why;
       r.y = T.bed[i];
       return r;
     }
-    if (f.x < 2 || f.z < 2 || f.x + f.w > N - 2 || f.z + f.d > N - 2) {
-      r.why = 'Too close to the edge';
+    if (
+      offLand(T, f.x, f.z, 2) ||
+      offLand(T, f.x + f.w - 1, f.z + f.d - 1, 2) ||
+      offLand(T, f.x + f.w - 1, f.z, 2) ||
+      offLand(T, f.x, f.z + f.d - 1, 2)
+    ) {
+      r.why = this.edge();
+      return r;
+    }
+    if (T.mark && Math.hypot(f.x + f.w / 2 - T.mark.x, f.z + f.d / 2 - T.mark.z) < 9 + Math.max(f.w, f.d) / 2) {
+      r.why = 'Too close to the landmark';
       return r;
     }
     const rails = new Set(
@@ -666,7 +694,7 @@ export class Game {
     const T = this.terrain;
     r.why = f.bad ? 'Place it on the river' : damFault(f);
     if (r.why) return r;
-    if (f.z < 22) {
+    if (f.z - (T.top || 0) < 22) {
       r.why = 'Too near the head of the valley. There is no room for a lake';
       return r;
     }
@@ -674,6 +702,10 @@ export class Game {
       for (let x = f.x; x < f.x + f.w; x++) {
         const i = idx(x, z),
           b = this.occ[i] && this.byId(this.occ[i]);
+        if (T.kind[i] === KIND.OFF) {
+          r.why = this.edge();
+          return r;
+        }
         if (b && ((z >= f.z && z < f.z + 2) || b.kind === 'dam')) {
           r.why = `${BUILD[b.kind].name} is in the way`;
           return r;
@@ -1268,7 +1300,7 @@ export class Game {
 
   /** Paint a bank, a ditch, or level the ground again. Idle folk do the digging. */
   earthwork(x, z, mode) {
-    if (!inside(x, z) || x < 1 || z < 1 || x > N - 2 || z > N - 2) return 'edge';
+    if (offLand(this.terrain, x, z, 1)) return 'edge';
     const i = idx(x, z);
     if (this.occ[i]) return 'blocked';
     const had = this.works.find(w => w.i === i);
@@ -1752,6 +1784,7 @@ export class Game {
   }
 
   passCost(i, from, target) {
+    if (this.terrain.kind[i] === KIND.OFF) return -1;
     const T = this.terrain.bed,
       W = this.water,
       o = this.occ[i];
@@ -2350,7 +2383,7 @@ export class Game {
         r = 8 + ((p.id * 7 + k * 5) % 9) + Math.min(14, this.pop * 0.05);
       const fx = clamp(Math.floor(h.x + Math.cos(a) * r), 1, N - 2),
         fz = clamp(Math.floor(h.z + Math.sin(a) * r), 1, N - 2);
-      if (!this.occ[idx(fx, fz)] && this.water.h[idx(fx, fz)] < 0.2)
+      if (!this.occ[idx(fx, fz)] && this.water.h[idx(fx, fz)] < 0.2 && !offLand(this.terrain, fx, fz))
         return { key: 'forage' + k, x: h.x + Math.cos(a) * r, z: h.z + Math.sin(a) * r, act: 'forage', near: 1.5, tool: 'hoe' };
     }
     if (now.rain > 0.1 || now.snow > 0.1 || now.temp < 4) {
@@ -3111,7 +3144,7 @@ export class Game {
       const i = idx(x | 0, z | 0),
         t = this.treeAt.get(i),
         b = this.occ[i] ? this.bmap.get(this.occ[i]) : null;
-      const h = this.terrain.bed[i] + (t && t.alive ? 4 * t.size : 0) + (b ? 3 : 0) + r.range(0, 5);
+      const h = this.ground(x, z) + (t && t.alive ? 4 * t.size : 0) + (b ? 3 : 0) + r.range(0, 5);
       if (h > bh) {
         bh = h;
         best = { x: (x | 0) + 0.5, z: (z | 0) + 0.5, t, b, y: this.terrain.bed[i] };
@@ -4041,12 +4074,12 @@ export class Game {
     if (se === 3) return;
     const tries = 3;
     for (let k = 0; k < tries; k++)
-      if (r.chance(dt * 4) && this.treeAt.size < 1150) {
+      if (r.chance(dt * 4) && this.treeAt.size < 1150 * (1 + (this.land?.open.length || 0) / 16)) {
         const t = this.trees[r.int(0, this.trees.length - 1)];
         if (!t || !t.alive || t.dead || t.dry > 0.4) continue;
         const x = t.x + r.int(-3, 3),
           z = t.z + r.int(-3, 3);
-        if (x < 1 || z < 1 || x > N - 2 || z > N - 2) continue;
+        if (offLand(this.terrain, x, z, 1)) continue;
         const i = idx(x, z);
         if (
           this.occ[i] ||
@@ -4550,7 +4583,7 @@ export class Game {
       orig = this.untouched;
     for (let i = 0; i < n; i++) db[i] = T.base[i] - orig[i];
     const cut = new Float32Array(n);
-    for (let i = 0; i < n; i++) cut[i] = T.bed[i] - T.base[i];
+    for (let i = 0; i < n; i++) cut[i] = T.kind[i] === KIND.OFF ? 0 : T.bed[i] - T.base[i];
     const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
     return {
       v: 1,
@@ -4558,6 +4591,7 @@ export class Game {
       t: this.t,
       real: this.real,
       rs: this.rng.s,
+      land: this.land,
       weather: this.weather.save(),
       ...pick(this, [
         'res',
@@ -4695,15 +4729,17 @@ export class Game {
     };
   }
 
-  static load(d) {
+  static load(d, globe) {
     retire(d);
     const g = Object.create(Game.prototype);
     g.seed = d.seed;
     g.listeners = [];
     g.rng = new Rng(1);
     g.rng.s = d.rs;
-    g.setup();
-    const T = g.terrain,
+    g.land = d.land;
+    g.setup(globe);
+    const wild = g.trees,
+      T = g.terrain,
       W = g.water,
       n = N * N;
     const u = (s, k, off, fn) => {
@@ -4714,7 +4750,7 @@ export class Game {
       T.base[i] += v;
     });
     u(d.cut, 8, 10, (i, v) => {
-      T.bed[i] = T.base[i] + v;
+      if (T.kind[i] !== KIND.OFF) T.bed[i] = T.base[i] + v; // (land still locked keeps the wall that holds water off it)
     });
     u(d.h, 50, 0, (i, v) => {
       W.h[i] = v;
@@ -4833,6 +4869,22 @@ export class Game {
       const t = makeTree(c % N, (c / N) | 0, d.trees[i + 1], d.trees[i + 2] / 100);
       g.trees.push(t);
       g.treeAt.set(c, t);
+    }
+    const fresh = d.land?.fresh;
+    if (fresh) {
+      // land unlocked a moment ago: its own trees stand on it, and the river runs through it
+      const isNew = (x, z) => fresh.includes(((z / PLOT) | 0) * (N / PLOT) + ((x / PLOT) | 0));
+      for (const t of wild)
+        if (isNew(t.x, t.z) && !g.treeAt.has(idx(t.x, t.z))) {
+          g.trees.push(t);
+          g.treeAt.set(idx(t.x, t.z), t);
+        }
+      for (let i = 0; i < n; i++)
+        if (T.kind[i] === KIND.BED && isNew(i % N, (i / N) | 0)) {
+          W.h[i] = Math.max(0, T.plain((i / N) | 0) - 1.12 - T.bed[i]);
+          W.soil[i] = 1;
+        }
+      delete g.land.fresh;
     }
     unpackTrees(g, d);
     for (const b of g.buildings)

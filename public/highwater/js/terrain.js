@@ -2,9 +2,17 @@
 import { Rng, clamp, fbm, hash2, lerp, noise2, smooth } from './util.js';
 import { NAMES, WILDS, wildOf } from './wilds.js';
 
-export const N = 128;
+/** Every valley starts as this many squares each way. */
+export const CORE = 128;
+/** Squares each way in the village being played, which grows when its people unlock more land (plots.js). */
+export let N = CORE;
+export const resize = n => {
+  N = n;
+};
 export const idx = (x, z) => z * N + x;
 export const inside = (x, z) => x >= 0 && z >= 0 && x < N && z < N;
+const at = (x, z) => z * CORE + x,
+  within = (x, z) => x >= 0 && z >= 0 && x < CORE && z < CORE;
 /**
  * What sort of valley a seed grows. The site is carried in the seed itself (hundred-thousands),
  * so the flood map, the weather and a saved game all agree on it without being told.
@@ -40,7 +48,8 @@ export const wildIn = seed => {
     lat = latOf(seed);
   return k ? NAMES[k - 1] : site === 0 && lat > 30 ? 'meadow' : wildOf({ kind: 'valley', site, lat }, hash2(seed % 1e5, site, 7));
 };
-export const KIND = { GRASS: 0, SAND: 1, ROCK: 2, BED: 3, DIRT: 4 };
+/** OFF is land round about that the village has not unlocked. */
+export const KIND = { GRASS: 0, SAND: 1, ROCK: 2, BED: 3, DIRT: 4, OFF: 5 };
 
 /** The lie of a valley, as sums: cheap to make, and it runs on past the edges. */
 export class Shape {
@@ -200,24 +209,24 @@ export class Shape {
 export class Terrain extends Shape {
   constructor(seed) {
     super(seed);
-    this.base = new Float32Array(N * N); // natural ground
-    this.bed = new Float32Array(N * N); // ground with ditches and levees; what water sees
-    this.kind = new Uint8Array(N * N);
-    this.fert = new Float32Array(N * N);
-    this.dist = new Float32Array(N * N); // distance from the river's middle
+    this.base = new Float32Array(CORE * CORE); // natural ground
+    this.bed = new Float32Array(CORE * CORE); // ground with ditches and levees; what water sees
+    this.kind = new Uint8Array(CORE * CORE);
+    this.fert = new Float32Array(CORE * CORE);
+    this.dist = new Float32Array(CORE * CORE); // distance from the river's middle
     this.generate(this.r);
   }
 
   generate(r) {
     const s = this.seed & 1023;
     const o = {};
-    this.free = new Float32Array(N * N);
-    this.out = new Float32Array(N * N);
-    for (let z = 0; z < N; z++) {
+    this.free = new Float32Array(CORE * CORE);
+    this.out = new Float32Array(CORE * CORE);
+    for (let z = 0; z < CORE; z++) {
       const F = this.plain(z + 0.5),
         rx = this.riverX(z + 0.5);
-      for (let x = 0; x < N; x++) {
-        const i = idx(x, z),
+      for (let x = 0; x < CORE; x++) {
+        const i = at(x, z),
           d = this.riverDist(x + 0.5, z + 0.5),
           h = level(this.ground(x + 0.5, z + 0.5, d, x + 0.5 < rx, F, o), d),
           above = h - F;
@@ -234,15 +243,15 @@ export class Terrain extends Shape {
     this.home = { x: 40, z: 64 };
     for (let z = 44; z < 84; z += 1)
       for (let x = 24; x < 74; x += 1) {
-        const c = this.base[idx(x, z)],
+        const c = this.base[at(x, z)],
           above = c - this.plain(z),
-          d = this.dist[idx(x, z)];
+          d = this.dist[at(x, z)];
         if (above < 1.5 || above > 3.2 || x > this.riverX(z)) continue;
         let flat = 0,
           room = 0;
         for (let b = -8; b <= 8; b += 2)
           for (let a = -8; a <= 8; a += 2) {
-            const q = Math.abs(this.base[idx(clamp(x + a, 0, 127), clamp(z + b, 0, 127))] - c);
+            const q = Math.abs(this.base[at(clamp(x + a, 0, 127), clamp(z + b, 0, 127))] - c);
             if (q < 0.6) room++;
             if (Math.abs(a) < 4 && Math.abs(b) < 4) flat += q;
           }
@@ -260,16 +269,16 @@ export class Terrain extends Shape {
         dd = r.range(14, 34);
       const x = Math.round(this.home.x + Math.cos(a) * dd),
         z = Math.round(this.home.z + Math.sin(a) * dd);
-      if (x < 6 || z < 6 || x > N - 7 || z > N - 7) continue;
-      const above = this.base[idx(x, z)] - this.plain(z);
-      if (above < 1.2 || this.dist[idx(x, z)] < 16) continue;
+      if (x < 6 || z < 6 || x > CORE - 7 || z > CORE - 7) continue;
+      const above = this.base[at(x, z)] - this.plain(z);
+      if (above < 1.2 || this.dist[at(x, z)] < 16) continue;
       if (this.outcrops.some(o => Math.hypot(o.x - x, o.z - z) < 12)) continue;
       this.outcrops.push({ x, z });
       for (let b = -4; b <= 4; b++)
         for (let c = -4; c <= 4; c++) {
           const q = Math.hypot(b, c) + (hash2(x + c, z + b, s) - 0.5) * 2.2;
           if (q < 3.4) {
-            const i = idx(x + c, z + b);
+            const i = at(x + c, z + b);
             this.kind[i] = KIND.ROCK;
             this.base[i] += q < 1.4 ? 1.5 : q < 2.4 ? 1 : 0.5;
           }
@@ -277,43 +286,18 @@ export class Terrain extends Shape {
     }
     this.roads(r);
     this.bed.set(this.base);
-    this.margin();
+    this.lip = margin(this.kind, CORE);
     // trees
     this.trees = [];
-    for (let z = 1; z < N - 1; z++)
-      for (let x = 1; x < N - 1; x++) {
-        const i = idx(x, z);
+    for (let z = 1; z < CORE - 1; z++)
+      for (let x = 1; x < CORE - 1; x++) {
+        const i = at(x, z);
         if (this.kind[i] !== KIND.GRASS || this.lip[i] < 3) continue; // the river keeps its banks clear
         const dh = Math.hypot(x - this.home.x, z - this.home.z);
         if (dh < 9) continue;
         const k = this.tree(x, z, this.base[i], this.dist[i], this.plain(z + 0.5), this.free[i], this.out[i]);
         if (k && (dh > 16 || hash2(x, z, s + 44) < 0.4)) this.trees.push(makeTree(x, z, (k - 1) & 1, sizeOf(x, z, s)));
       }
-  }
-
-  /** Steps from the river's bed, up to 4: 0 is the bed itself, 1 the water's edge. */
-  margin() {
-    this.lip = new Uint8Array(N * N).fill(4);
-    let ring = [];
-    for (let i = 0; i < N * N; i++)
-      if (this.kind[i] === KIND.BED) {
-        this.lip[i] = 0;
-        ring.push(i);
-      }
-    for (let k = 1; k < 4; k++) {
-      const next = [];
-      for (const i of ring)
-        for (let b = -1; b <= 1; b++)
-          for (let a = -1; a <= 1; a++) {
-            const x = (i % N) + a,
-              z = ((i / N) | 0) + b;
-            if (inside(x, z) && this.lip[idx(x, z)] > k) {
-              this.lip[idx(x, z)] = k;
-              next.push(idx(x, z));
-            }
-          }
-      ring = next;
-    }
   }
 
   /** Trodden roads out of the valley, graded so carriers can always walk them when dry. */
@@ -323,24 +307,24 @@ export class Terrain extends Shape {
       rx = this.riverX(zb);
     this.crossing = { x: Math.round(rx), z: zb };
     const west = [0, clamp(h.z + r.int(-20, 20), 10, 116)],
-      south = [clamp(h.x + r.int(-14, 4), 8, 100), N - 1],
-      east = [N - 1, clamp(zb + r.int(-14, 14), 10, 116)];
-    this.exits = { west: [1.5, west[1] + 0.5], south: [south[0] + 0.5, N - 1.5], east: [N - 1.5, east[1] + 0.5] };
+      south = [clamp(h.x + r.int(-14, 4), 8, 100), CORE - 1],
+      east = [CORE - 1, clamp(zb + r.int(-14, 14), 10, 116)];
+    this.exits = { west: [1.5, west[1] + 0.5], south: [south[0] + 0.5, CORE - 1.5], east: [CORE - 1.5, east[1] + 0.5] };
     const was = this.base.slice(); // grade against the untouched ground, not the road just laid
     const lay = (x0, z0, x1, z1, bend) => {
       const len = Math.hypot(x1 - x0, z1 - z0),
         nx = -(z1 - z0) / len,
         nz = (x1 - x0) / len;
-      let y = this.base[idx(clamp(Math.round(x0), 0, N - 1), clamp(Math.round(z0), 0, N - 1))],
+      let y = this.base[at(clamp(Math.round(x0), 0, CORE - 1), clamp(Math.round(z0), 0, CORE - 1))],
         hold = 0;
       for (let k = 0; k <= len; k += 0.5) {
         const u = k / len,
           off = Math.sin(u * Math.PI) * bend + Math.sin(u * 9) * 1.2 * Math.sin(u * Math.PI);
         const x = x0 + (x1 - x0) * u + nx * off,
           z = z0 + (z1 - z0) * u + nz * off;
-        const xi = clamp(Math.round(x), 0, N - 1),
-          zi = clamp(Math.round(z), 0, N - 1),
-          want = was[idx(xi, zi)];
+        const xi = clamp(Math.round(x), 0, CORE - 1),
+          zi = clamp(Math.round(z), 0, CORE - 1),
+          want = was[at(xi, zi)];
         hold -= 0.5;
         if (hold <= 0 && Math.abs(want - y) >= 0.5) {
           y += Math.sign(want - y) * 0.5;
@@ -350,8 +334,8 @@ export class Terrain extends Shape {
           for (let a = -1; a <= 1; a++) {
             const cx = xi + a,
               cz = zi + b;
-            if (!inside(cx, cz) || (Math.abs(a) + Math.abs(b) === 2 && hash2(cx, cz, this.seed & 255) > 0.35)) continue;
-            const i = idx(cx, cz);
+            if (!within(cx, cz) || (Math.abs(a) + Math.abs(b) === 2 && hash2(cx, cz, this.seed & 255) > 0.35)) continue;
+            const i = at(cx, cz);
             if (this.kind[i] === KIND.BED) continue;
             this.base[i] = y;
             this.kind[i] = KIND.DIRT;
@@ -367,7 +351,7 @@ export class Terrain extends Shape {
   /** Upstream channel cells where the river comes in. */
   inflowCells() {
     const out = [];
-    for (let x = 0; x < N; x++) if (this.base[idx(x, 0)] - this.plain(0) < -0.4) out.push(idx(x, 0), idx(x, 1));
+    for (let x = 0; x < CORE; x++) if (this.base[at(x, 0)] - this.plain(0) < -0.4) out.push(at(x, 0), at(x, 1));
     return out;
   }
 }
@@ -378,3 +362,30 @@ export const level = (h, d) => (d < 5 ? Math.round(h * 4) / 4 : Math.round(h * 2
 export const cousin = (x, z, type) => (hash2(x, z, 71) > (type ? 0.6 : 0.68) ? 2 : 0);
 export const sizeOf = (x, z, s) => 0.75 + hash2(x, z, s + 42) * 0.5;
 export const makeTree = (x, z, type, size) => ({ x, z, type, size, hp: 1, fall: 0, dir: 0, alive: true });
+
+/** Steps from the river's bed, up to 4: 0 is the bed itself, 1 the water's edge. */
+export function margin(kind, n) {
+  const lip = new Uint8Array(n * n).fill(4);
+  let ring = [];
+  for (let i = 0; i < n * n; i++)
+    if (kind[i] === KIND.BED) {
+      lip[i] = 0;
+      ring.push(i);
+    }
+  for (let k = 1; k < 4; k++) {
+    const next = [];
+    for (const i of ring)
+      for (let b = -1; b <= 1; b++)
+        for (let a = -1; a <= 1; a++) {
+          const x = (i % n) + a,
+            z = ((i / n) | 0) + b,
+            j = z * n + x;
+          if (x >= 0 && z >= 0 && x < n && z < n && lip[j] > k) {
+            lip[j] = k;
+            next.push(j);
+          }
+        }
+    ring = next;
+  }
+  return lip;
+}

@@ -1,5 +1,6 @@
 // The world you see: blocky ground, living water, trees that bend, people, light and fog.
-import { N, KIND, cousin, idx } from './terrain.js';
+import { CORE, N, KIND, cousin, idx } from './terrain.js';
+import { PLOT, SIDE } from './plots.js';
 import { Globe, LAND } from './globe.js';
 import { clamp, hash2, lerp, noise2, smooth } from './util.js';
 import { YEAR } from './weather.js';
@@ -212,9 +213,8 @@ export class World {
       tlift: 0,
     };
     this.noise = noiseTexture();
-    const data = new Uint8Array(N * N * 4);
-    this.data = data;
-    this.dataTex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+    this.data = new Uint8Array(N * N * 4);
+    this.dataTex = new THREE.DataTexture(this.data, N, N, THREE.RGBAFormat);
     this.dataTex.magFilter = this.dataTex.minFilter = THREE.LinearFilter;
     this.hgt = new Float32Array(N * N * 4);
     this.hgtTex = new THREE.DataTexture(this.hgt, N, N, THREE.RGBAFormat, THREE.FloatType);
@@ -222,6 +222,7 @@ export class World {
     this.ground = new Ground();
     this.U = {
       uSit: { value: this.ground.tex },
+      uSpan: { value: N },
       uLow: { value: 0 },
       uTime: { value: 0 },
       uWind: { value: new THREE.Vector2(1, 0) },
@@ -331,7 +332,7 @@ export class World {
           '#include <common>',
           `#include <common>
         varying vec3 vW; varying vec3 vWN; varying float vGlow; varying float vMask; varying float vThin;
-        uniform vec4 uLamp; uniform vec3 uLampCol; uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uWater, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky, uSun, uSunCol; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData, uSit; uniform float uLow;
+        uniform vec4 uLamp; uniform vec3 uLampCol; uniform float uTime, uSnow, uIced, uWet, uHail, uFlash, uNight, uCover, uOverlay, uWater, uAutumn, uBare; uniform vec3 uGrass, uLeaf, uSky, uSun, uSunCol; uniform vec2 uCloudOff; uniform sampler2D uNoise, uData, uSit; uniform float uLow, uSpan;
         float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`,
         )
         .replace(
@@ -342,7 +343,7 @@ export class World {
         ${
           kind === 'GROUND'
             ? `
-          vec2 uv = vW.xz / ${N}.0; float on = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+          vec2 uv = vW.xz / uSpan; float on = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
           vec4 dt = mix(vec4(0.45, 0.0, 0.0, 0.0), texture2D(uData, uv), on);
           float patchy = texture2D(uNoise, vW.xz * 0.021).b;
           vec3 g = uGrass * (0.86 + 0.3 * patchy) * mix(vec3(1.13, 1.04, 0.72), vec3(0.92, 1.0, 0.95), smoothstep(0.05, 0.55, dt.r));
@@ -482,7 +483,26 @@ export class World {
   }
 
   // ---------------------------------------------------------------- load a game
+  /** Room for a village of another size: pictures of its ground, and lists as long as it has squares. */
+  fit() {
+    this.U.uSpan.value = N;
+    this.ground.fit();
+    this.wcor = this.wvel = this.wlo = this.whi = null;
+    if (this.dataTex.image.width === N) return;
+    this.data = new Uint8Array(N * N * 4);
+    this.hgt = new Float32Array(N * N * 4);
+    for (const [t, data] of [
+      [this.dataTex, this.data],
+      [this.hgtTex, this.hgt],
+    ]) {
+      t.dispose();
+      t.image = { data, width: N, height: N };
+    }
+  }
   attach(game, realm) {
+    game.measure();
+    this.fit();
+    this.plots(null);
     if (this.root) {
       this.scene.remove(this.root);
       this.root.traverse(o => {
@@ -505,6 +525,10 @@ export class World {
     this.bmesh = new Map();
     for (let cz = 0; cz < N / CH; cz++)
       for (let cx = 0; cx < N / CH; cx++) {
+        if (game.terrain.kind[idx(cx * CH, cz * CH)] === KIND.OFF) {
+          this.chunks.push(null); // not the village's land: outland.js draws it
+          continue;
+        }
         const m = new THREE.Mesh(this.chunkGeo(cx, cz), this.matGround);
         m.receiveShadow = true;
         m.castShadow = true;
@@ -570,8 +594,9 @@ export class World {
     if (S.k[i] !== kind + 1) {
       const G = this.globe,
         [cx, cz] = this.cell,
-        X = x + 0.5 + cx * LAND,
-        Z = z + 0.5 + cz * LAND,
+        P = this.g.terrain.pad || 0,
+        X = x + 0.5 + cx * LAND - P,
+        Z = z + 0.5 + cz * LAND - P,
         o = G.at(X, Z);
       o.h = this.g.terrain.base[i];
       S.c.set(G.paint(o, X, Z, kind), i * 4);
@@ -596,7 +621,7 @@ export class World {
         if (H === T.bed) H = H.slice();
         H[b.z * N + b.x] = b.low;
       } // under a shut gate the ditch is still a ditch: the leaf is what stops the water
-    const at = (x, z) => (x < 0 || z < 0 || x >= N || z >= N ? -99 : H[z * N + x]);
+    const at = (x, z) => (x < 0 || z < 0 || x >= N || z >= N || T.kind[z * N + x] === KIND.OFF ? -99 : H[z * N + x]);
     const quad = (p, n, c, m, ao) => {
       const o = pos.length / 3;
       for (let k = 0; k < 4; k++) {
@@ -919,7 +944,7 @@ export class World {
       d[k + 2] = W.h[i] > 0.02 ? Math.min(255, W.h[i] * 255) : 0;
       d[k + 3] = ov ? clamp(ov[i]) * 255 : 0;
       const o = g.occ[i];
-      let top = T.bed[i];
+      let top = T.kind[i] === KIND.OFF ? T.base[i] : T.bed[i];
       if (o) {
         const b = g.bmap && g.bmap.get(o);
         if (b && b.prog >= 1 && b.kind !== 'field')
@@ -1005,11 +1030,12 @@ export class World {
       c = new THREE.Color(),
       g = this.g,
       GW = 32,
+      pad = this.g.terrain.pad || 0,
       bins = new Map();
     this.updateRemains();
     for (const t of g.trees)
       if (t.alive && !t.dead) {
-        const k = t.type + cousin(t.x, t.z, t.type),
+        const k = t.type + cousin(t.x - pad, t.z - pad, t.type),
           id = ((t.z / GW) | 0) * 64 + ((t.x / GW) | 0) * 4 + k;
         let L = bins.get(id);
         if (!L) bins.set(id, (L = []));
@@ -1143,7 +1169,9 @@ export class World {
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-    this.tufts = new THREE.InstancedMesh(g, this.matGrass, 5200);
+    const room = 1 + (this.g.land?.open.length || 0) / 16; // as thick on new land as on old
+    this.most = Math.round(5200 * room);
+    this.tufts = new THREE.InstancedMesh(g, this.matGrass, this.most);
     this.tufts.receiveShadow = true;
     this.tufts.frustumCulled = false;
     this.root.add(this.tufts);
@@ -1177,6 +1205,7 @@ export class World {
         z = (i / N) | 0,
         q = hash2(x, z, 51),
         l = T.lip[i];
+      if (T.kind[i] === KIND.OFF) continue;
       if (l === 1 && T.base[i] - T.plain(z) < 0.6 && T.kind[i] !== KIND.DIRT && noise2(x * 0.17, z * 0.17, 52) > 0.5)
         for (let k = 0; k < 4; k++)
           reeds.push([x + hash2(k, i, 1), T.base[i], z + hash2(k, i, 2), 1.5 + hash2(k, i, 3) * 1.6, k + q * 6]);
@@ -1215,10 +1244,11 @@ export class World {
     this.root.add(this.reeds, this.rocks);
   }
   updateGrass() {
-    if (!SPOTS) {
+    const all = Math.round((17000 * N * N) / (CORE * CORE));
+    if (SPOTS?.length !== all * 6) {
       // where a tuft may stand, how large, which way round, how bright, and whether it is a flower
-      SPOTS = new Float32Array(17000 * 6);
-      for (let k = 0; k < 17000; k++) {
+      SPOTS = new Float32Array(all * 6);
+      for (let k = 0; k < all; k++) {
         const o = k * 6,
           x = (SPOTS[o] = hash2(k, 1, 3) * N),
           z = (SPOTS[o + 1] = hash2(k, 2, 3) * N),
@@ -1238,7 +1268,7 @@ export class World {
     if (!this.tufts.instanceColor) this.tufts.setColorAt(0, hue('#ffffff'));
     const A = this.tufts.instanceMatrix.array,
       C = this.tufts.instanceColor.array;
-    for (let k = 0; k < 17000 && n < 5200; k++) {
+    for (let k = 0; k < all && n < this.most; k++) {
       const o = k * 6,
         s = SPOTS[o + 2];
       if (!s) continue;
@@ -1282,7 +1312,7 @@ export class World {
       n++;
     }
     this.tuftsAll = n;
-    this.tufts.count = Math.min(n, [5200, 3200, 1400][this.lite || 0]);
+    this.tufts.count = Math.min(n, this.most * [1, 0.62, 0.27][this.lite || 0]) | 0;
     this.flowers.count = f;
     this.tufts.instanceMatrix.needsUpdate = this.flowers.instanceMatrix.needsUpdate = this.tufts.instanceColor.needsUpdate = true;
     if (this.flowers.instanceColor) this.flowers.instanceColor.needsUpdate = true;
@@ -1303,6 +1333,7 @@ export class World {
         g.road[i] ||
         T.kind[i] === KIND.DIRT ||
         T.kind[i] === KIND.ROCK ||
+        T.kind[i] === KIND.OFF ||
         T.lip[i] < 4 ||
         g.treeAt.has(i) ||
         g.water.levee[i] > 0 ||
@@ -1908,7 +1939,7 @@ export class World {
     if (flash) fc.lerp(C('#c9d8ff'), flash * 0.35);
     S.haze = lerp(S.haze || 0, clamp((g.haze || 0) - 0.12), Math.min(1, dt * 0.8));
     fc.lerp(C('#6e665a').multiplyScalar(1 - 0.75 * night), S.haze * 0.85);
-    const fogD = S.fog + S.haze * 0.0135;
+    const fogD = (S.fog + S.haze * 0.0135) * (this.sheets ? 0.12 : 1);
     this.scene.fog.color.copy(fc);
     this.scene.fog.density = fogD;
     this.scene.background = null;
@@ -1974,7 +2005,7 @@ export class World {
       r.tx = clamp(r.tx, 4, N - 4);
       r.tz = clamp(r.tz, 4, N - 4);
     }
-    r.tdist = clamp(r.tdist, 11, 92);
+    r.tdist = clamp(r.tdist, 11, this.sheets ? 330 : 92); // from high up while choosing land
     r.tpitch = clamp(r.tpitch, 0.12, 1.25);
     r.x += (r.tx - r.x) * k;
     r.z += (r.tz - r.z) * k;
@@ -1994,7 +2025,7 @@ export class World {
     const X = c.position.x,
       Z = c.position.z;
     const floor =
-      (X > 0 && Z > 0 && X < N && Z < N
+      (this.within(X, Z)
         ? Math.max(this.g.ground(X, Z), this.g.ground(X, Z) + this.g.depth(X, Z))
         : this.out
           ? this.out.top(X, Z)
@@ -2048,14 +2079,91 @@ export class World {
       const x = o.x + d.x * t,
         z = o.z + d.z * t,
         y = o.y + d.y * t;
-      if (x < 0 || z < 0 || x >= N || z >= N) continue;
+      if (!this.within(x, z)) continue;
       const i = idx(x | 0, z | 0);
       if (y <= Math.max(this.g.terrain.bed[i], this.g.terrain.bed[i] + this.g.water.h[i])) return { x, z, y };
     }
     return null;
   }
+  /** Lay a sheet over each parcel of land that could be unlocked. `list`: { plots, near }, `on` is the one chosen; null takes them away. */
+  plots(list, on) {
+    if (this.sheets) {
+      this.scene.remove(this.sheets);
+      this.sheets.traverse(o => {
+        o.geometry?.dispose();
+        o.material?.dispose();
+      });
+    }
+    this.sheets = null;
+    if (!list || !this.out) return;
+    const S = (this.sheets = new THREE.Group()),
+      O = this.g.terrain.pad ? 0 : PLOT, // plots are counted on the wide map, even before there is one
+      STEP = 4,
+      y = (x, z) => this.out.top(x, z) + 0.5;
+    for (const q of list) {
+      const P = [],
+        E = [],
+        has = (a, b) => q.plots.includes(b * SIDE + a);
+      for (const p of q.plots) {
+        const a = p % SIDE,
+          b = (p / SIDE) | 0,
+          x0 = a * PLOT - O,
+          z0 = b * PLOT - O;
+        for (let j = 0; j < PLOT; j += STEP)
+          for (let i = 0; i < PLOT; i += STEP) {
+            const [x, z] = [x0 + i, z0 + j],
+              c = [
+                [x, z],
+                [x, z + STEP],
+                [x + STEP, z + STEP],
+                [x + STEP, z],
+              ].map(([u, v]) => [u, y(u, v), v]);
+            P.push(...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]);
+          }
+        // a border on the sides where the parcel ends
+        for (const [da, db] of [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ]) {
+          if (has(a + da, b + db)) continue;
+          for (let i = 0; i < PLOT; i += STEP) {
+            const w = 1.6,
+              pt = (k, e) =>
+                da ? [x0 + (da > 0 ? PLOT - e * w : e * w), 0, z0 + k] : [x0 + k, 0, z0 + (db > 0 ? PLOT - e * w : e * w)],
+              c = [pt(i, 0), pt(i + STEP, 0), pt(i + STEP, 1), pt(i, 1)].map(([u, , v]) => [u, y(u, v) + 0.1, v]);
+            E.push(...c[0], ...c[1], ...c[2], ...c[0], ...c[2], ...c[3]);
+          }
+        }
+      }
+      const pick = q.plots[0] === on;
+      for (const [L, a] of [
+        [P, pick ? 0.42 : q.near ? 0.2 : 0.08],
+        [E, pick ? 1 : q.near ? 0.85 : 0.3],
+      ]) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
+        const m = new THREE.Mesh(
+          g,
+          new THREE.MeshBasicMaterial({
+            color: pick ? '#ffd76a' : q.near ? '#8ff0b8' : '#dfe6ea',
+            transparent: true,
+            opacity: a,
+            depthTest: false,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            fog: false,
+          }),
+        );
+        m.renderOrder = 20;
+        S.add(m);
+      }
+    }
+    this.scene.add(S);
+  }
   within(x, z) {
-    return x >= 0 && z >= 0 && x < N && z < N;
+    return x >= 0 && z >= 0 && x < N && z < N && this.g.terrain.kind[(z | 0) * N + (x | 0)] !== KIND.OFF;
   }
   /** Where a screen point lands beyond the valley being played: the land it belongs to, known or not. */
   pickFar(px, py) {
@@ -2242,6 +2350,7 @@ export class World {
       for (const i of g.terrainDirty) if (g.terrain.lip[i] <= 1) this.banksDirty = true;
       g.terrainDirty.clear();
       for (const c of cs) {
+        if (!this.chunks[c]) continue;
         this.chunks[c].geometry.dispose();
         this.chunks[c].geometry = this.chunkGeo(c % (N / CH), (c / (N / CH)) | 0);
       }

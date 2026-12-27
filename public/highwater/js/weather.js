@@ -3,6 +3,7 @@
 //
 // Everything is a pure function of time and the list of scheduled systems, so a forecast is
 // simply the same function evaluated ahead with an honest amount of error mixed in.
+import { N } from './terrain.js';
 import { Rng, clamp, hash2, lerp, smooth, wobble } from './util.js';
 import { SITES, coastOf, latOf, siteOf } from './terrain.js';
 import { dress, lineAt, overhead, squallRain, squallWind, PART } from './storms.js';
@@ -931,7 +932,11 @@ export class Weather {
           side = this.track(s, t) - PART.base[1] * hand * c.rad;
         } // the twister hangs from the storm's own base
         out.push(
-          dress({ x: 64 + cx * a - cz * side, z: 64 + cz * a + cx * side, rad: c.rad, k: c.k, p: s.power, sys: s, c }, !i, hand),
+          dress(
+            { x: N / 2 + cx * a - cz * side, z: N / 2 + cz * a + cx * side, rad: c.rad, k: c.k, p: s.power, sys: s, c },
+            !i,
+            hand,
+          ),
         );
       });
     }
@@ -962,8 +967,8 @@ export class Weather {
         cx = Math.cos(s.dir),
         cz = Math.sin(s.dir);
       return {
-        x: 64 + cx * a - cz * side,
-        z: 64 + cz * a + cx * side,
+        x: N / 2 + cx * a - cz * side,
+        z: N / 2 + cz * a + cx * side,
         rad: 2.4 + 2.6 * s.power,
         k: smooth(0, 0.12, u) * (1 - smooth(0.88, 1, u)),
         p: s.power,

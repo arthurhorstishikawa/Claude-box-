@@ -235,7 +235,7 @@ export function runout(T, i) {
           j = q;
         }
       }
-    if (j < 0 || T.kind[j] === KIND.BED) break;
+    if (j < 0 || T.kind[j] === KIND.BED || T.kind[j] === KIND.OFF) break;
     flat = T.base[i] - T.base[j] < 0.3 ? flat + 1 : 0;
     if (flat > 4) break;
     out.push(j);
@@ -261,7 +261,7 @@ export function slopes(g) {
   for (let z = 5; z < N - 5; z++)
     for (let x = 5; x < N - 5; x++) {
       const i = idx(x, z);
-      if (T.kind[i] === KIND.BED || T.kind[i] === KIND.ROCK || T.lip[i] < 4 || g.occ[i]) continue;
+      if (T.kind[i] === KIND.BED || T.kind[i] === KIND.ROCK || T.kind[i] === KIND.OFF || T.lip[i] < 4 || g.occ[i]) continue;
       const h = T.base[i],
         drop = h - Math.min(T.base[i + 5], T.base[i - 5], T.base[i + 5 * N], T.base[i - 5 * N]);
       if (drop < 2) continue;

@@ -1,7 +1,7 @@
 // Where folk go when the bell rings, and what they do when the way there is shut.
 import { BUILD, rooms } from './defs.js';
 import { leave } from './laws.js';
-import { N, idx } from './terrain.js';
+import { N, KIND, idx } from './terrain.js';
 import { clamp } from './util.js';
 
 /** Buildings with a real roof and walls that take in anyone caught out, and how many each. A pit, a mast or a market stall is no cover. */
@@ -124,7 +124,7 @@ export function perch(g, p) {
       z = Math.round(p.z + Math.sin(a) * q);
     if (x < 1 || z < 1 || x > N - 2 || z > N - 2) continue;
     const i = idx(x, z);
-    if (!g.occ[i] && g.water.h[i] < 0.05 && T[i] > by && g.linked(s, i)) {
+    if (!g.occ[i] && g.terrain.kind[i] !== KIND.OFF && g.water.h[i] < 0.05 && T[i] > by && g.linked(s, i)) {
       by = T[i];
       best = i;
     }

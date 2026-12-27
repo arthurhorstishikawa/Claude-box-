@@ -2,7 +2,7 @@
 // wade, bog down, drown and lose their nerve in hail, and they cannot cross a river in flood.
 import { deckAt } from './dams.js';
 import { clamp } from './util.js';
-import { N, inside, idx } from './terrain.js';
+import { KIND, N, inside, idx } from './terrain.js';
 import { BUILD, FOLK, WALLS } from './defs.js';
 
 const BANDS = ['Crow band', 'Ash riders', 'Bent Spears', 'Hollow men', 'Red Hoods', 'Fen wolves', 'Broken Ford', 'Night herders'];
@@ -147,7 +147,13 @@ function open(g, side) {
     const s = (k % 2 ? 1 : -1) * Math.ceil(k / 2),
       x = side === 'south' ? e[0] + s : e[0],
       z = side === 'south' ? e[1] : e[1] + s;
-    if (inside(x | 0, z | 0) && g.depth(x, z) < 0.3 && !g.occ[idx(x | 0, z | 0)]) return [x, z];
+    if (
+      inside(x | 0, z | 0) &&
+      g.terrain.kind[idx(x | 0, z | 0)] !== KIND.OFF &&
+      g.depth(x, z) < 0.3 &&
+      !g.occ[idx(x | 0, z | 0)]
+    )
+      return [x, z];
   }
   return e;
 }
@@ -250,7 +256,7 @@ export function stepRaid(g, dt) {
     const i = idx(clamp(u.x | 0, 0, N - 1), clamp(u.z | 0, 0, N - 1)),
       o = g.occ[i] && g.bmap.get(g.occ[i]),
       deck = o && deckAt(o, u.x | 0),
-      gy = deck ? o.y : g.terrain.bed[i],
+      gy = deck ? o.y : g.ground(u.x, u.z),
       d = deck ? Math.max(0, g.terrain.bed[i] + w.h[i] - o.y) : w.h[i],
       sp = d > 0.25 ? w.speed(i) : 0;
     u.swept = d > 0.72 || (d > 0.42 && sp > 1.5);

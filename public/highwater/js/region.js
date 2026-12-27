@@ -3,6 +3,7 @@
 import { note } from './almanac.js';
 import { Rng, clamp, lerp, smooth } from './util.js';
 import { N, SITES, siteOf } from './terrain.js';
+import { joins, parcels, priceOf, unlock } from './plots.js';
 import { BIG, SYS, Weather, YEAR, called } from './weather.js';
 import { Globe } from './globe.js';
 import { SEATS, bearings, layOut, live, newVillage } from './folk.js';
@@ -20,7 +21,7 @@ import { allot, cutEarly, ration, standing } from './work.js';
 import { SPADE, crowd, delve, plenty } from './level.js';
 import { bathed, beeing, bees, breadOf, cheer, freeze, lessons, orchard, orchardLook, spoil, wheelRun } from './crafts.js';
 import { REBUILD, refill } from './dams.js';
-import { HASTE, LOAD, depart, fire, freight, mirror, railTo, tendLines, wireNews } from './rails.js';
+import { HASTE, LOAD, depart, fire, freight, mirror, railTo, reroute, tendLines, wireNews } from './rails.js';
 import { recall } from './coast.js';
 import { callIn, trips } from './trips.js';
 import { answer, moves } from './moves.js';
@@ -536,6 +537,7 @@ export class Realm {
     g.assignJobs();
     const T = { id: this.nextId++, name: p.name, seed: p.seed, days: p.days, cell: p.cell };
     this.store(T, g);
+    this.game.measure();
     this.towns.push(T);
     this.tie(T);
     this.emit('settled', { T, n: p.people.length });
@@ -662,7 +664,7 @@ export class Realm {
       f.rel = old.folk[i].rel;
       f.met = old.folk[i].met;
     });
-    const g = Game.load(JSON.parse(JSON.stringify(d)));
+    const g = Game.load(JSON.parse(JSON.stringify(d)), this.globe);
     if (T.t - (T.away ?? 0) > 0.25) this.resettle(g);
     g.guide ??= T.id === 1; // towns founded before this was kept
     g.stats.founded = Math.max(1, g.stats.founded || 0);
@@ -677,6 +679,38 @@ export class Realm {
     mirror(g, this);
     g.assignJobs();
     return g;
+  }
+  /** What can be unlocked round the village being played: each parcel of plots, whether it lies next to the village's land, and its price. */
+  parcels() {
+    const open = this.game.land?.open || [];
+    return parcels(this.globe, this.home.cell)
+      .filter(p => !open.includes(p[0]))
+      .map(p => ({ plots: p, near: joins(p, open), cost: priceOf(p, open) }));
+  }
+  /** Why this parcel cannot be unlocked now, or ''. */
+  cannotUnlock(q) {
+    const g = this.game;
+    if (!q.near) return 'Unlock the land in between first';
+    if (g.raid?.units) return 'Not while raiders are in the valley';
+    if (g.fires.length) return 'Put the fires out first';
+    return g.afford(q.cost) ? '' : 'Not enough wood';
+  }
+  /** Add a parcel to the village's land. The village is written down and taken up again on the wider map; time does not pass. */
+  unlock(q) {
+    const old = this.game,
+      why = this.cannotUnlock(q);
+    if (why) return why;
+    old.pay(q.cost);
+    const d = JSON.parse(JSON.stringify(old.save()));
+    unlock(d, q.plots, { clim: this.clim, home: this.origin, cell: this.home.cell });
+    const g = Game.load(d, this.globe);
+    g.log = old.log;
+    g.report = old.report;
+    this.game = g;
+    this.tie();
+    reroute(g, true);
+    g.assignJobs();
+    return '';
   }
   /** Days have passed: the old flood is long gone and the river stands where the weather has put it. */
   resettle(g) {
@@ -1527,7 +1561,7 @@ export class Realm {
     R.lay();
     const T = R.home || R.towns[0];
     R.here = T.id;
-    R.game = Game.load(T.snap);
+    R.game = Game.load(T.snap, R.globe);
     R.game.guide ??= T.id === 1;
     delete T.snap;
     for (const q of R.towns)

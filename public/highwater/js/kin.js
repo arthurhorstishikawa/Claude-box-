@@ -211,6 +211,7 @@ function snowmen(g, dt) {
       z = Math.floor(h.z + Math.sin(a) * r) + 0.5;
     if (
       !free(g, x, z) ||
+      g.terrain.kind[idx(x | 0, z | 0)] === KIND.OFF ||
       g.road[idx(x | 0, z | 0)] ||
       g.snowmen.some(m => Math.hypot(m.x - x, m.z - z) < 2.5) ||
       x < 1 ||

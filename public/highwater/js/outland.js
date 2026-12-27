@@ -1,8 +1,9 @@
 // The rest of the world, drawn around whatever valley is being played: ground in coarser blocks the farther off it is,
 // rivers running on to the sea, other settlements where they really stand, and cloud over every land nobody has seen.
-import { KIND, N, level, sizeOf } from './terrain.js';
+import { CORE, KIND, N, level, sizeOf } from './terrain.js';
 import { LAND, SEA, WILDS } from './globe.js';
 import { SEATS, walks } from './folk.js';
+import { PLOT } from './plots.js';
 import { Crowds } from './crowds.js';
 import { beast, building, forest, landmark, leafTone, mesh, things } from './models.js';
 import { clamp, fbm, hash2, lerp, smooth, noise2 } from './util.js';
@@ -64,6 +65,9 @@ const REACH = 16,
   COLS = 13,
   SPREAD = 44; // squares of the valley's edge carried on each side of the river, and half the river's width further off
 
+/** How far in from the corner of the map the first valley lies. */
+const PAD = () => (N - CORE) / 2;
+
 export class Outland {
   constructor(world, realm) {
     this.w = world;
@@ -75,7 +79,7 @@ export class Outland {
     this.towns = new Map();
     this.job = null;
     this.stage = this.knowing = 0;
-    this.off = realm.home.cell.map(c => c * LAND);
+    this.off = realm.home.cell.map(c => c * LAND - PAD());
     this.full = forest();
     this.low = forest(true);
     this.autumn = world.U.uAutumn.value;
@@ -172,7 +176,6 @@ export class Outland {
       X = r.x + this.off[0],
       Z = r.z + this.off[1],
       keep = new Set(),
-      here = this.realm.home.cell,
       todo = [];
     this.px = r.x;
     this.pz = r.z;
@@ -180,9 +183,7 @@ export class Outland {
       for (let i = Math.floor((X - FAR) / W); i <= Math.floor((X + FAR) / W); i++) {
         const d = Math.hypot((i + 0.5) * W - X, (j + 0.5) * W - Z);
         if (d > FAR) continue;
-        const lx = i - here[0] * 5,
-          lz = j - here[1] * 5;
-        if (lx >= 0 && lx < N / W && lz >= 0 && lz < N / W) continue; // the valley itself is drawn in full elsewhere
+        if (this.ours(i, j)) continue; // the valley itself is drawn in full elsewhere
         const k = i + ',' + j,
           s = d < 62 ? 1 : d < 128 ? 2 : 4,
           was = this.parts.get(k);
@@ -198,6 +199,13 @@ export class Outland {
     if (this.job && !keep.has(this.job.q.k)) this.job = null;
     todo.sort((a, b) => a.d - b.d);
     this.todo = todo;
+  }
+  /** Is all of a square of ground the village's own land? */
+  ours(i, j) {
+    const x = i * W - this.off[0],
+      z = j * W - this.off[1];
+    for (const a of [1, W - 1]) for (const b of [1, W - 1]) if (!this.w.within(x + a, z + b)) return false;
+    return true;
   }
   /** Lands have been charted, or settled: whatever stands near them has to be looked at again. */
   refresh() {
@@ -285,13 +293,14 @@ export class Outland {
       [ox, oz] = this.off,
       home = this.realm.home.cell[0],
       w = this.w,
+      T = w.g.terrain,
       C = w.wcor;
     if (!C) return;
     this.reach ||= [-1, 1].map(side => {
       const rows = [],
         o = {};
       for (let d = 0; d < BOXES * LONG; d += LONG) {
-        const z = side < 0 ? -d : N + d,
+        const z = side < 0 ? (T.top || 0) - d : (T.foot ?? N - 1) + 1 + d,
           x = G.riverX(home, z + oz);
         G.at(x, z + oz + side * 0.01, o);
         if (!this.knows(o.cx, o.cz) || o.flow <= 0.42 || o.plain <= SEA + 0.6) break;
@@ -343,7 +352,7 @@ export class Outland {
     for (const { side, rows } of this.reach) {
       const Y = this.reach[side < 0 ? 0 : 1].y;
       if (rows.length < 2) continue;
-      const row = side < 0 ? 0 : N - 1,
+      const row = side < 0 ? T.top || 0 : (T.foot ?? N - 1),
         mid = rows[0][0],
         F0 = rows[0][1],
         wet = x => x >= 0 && x < N && w.surf[row * N + x] > -50,
@@ -478,13 +487,21 @@ export class Outland {
       az = Z0 - lz * LAND,
       L = G.land(lx, lz),
       town =
-        ax >= 0 && ax < N && az >= 0 && az < N && L.kind === 'valley' && (this.realm.at(lx, lz) || L.folk) && this.knows(lx, lz)
+        ax >= 0 &&
+        ax < CORE &&
+        az >= 0 &&
+        az < CORE &&
+        L.kind === 'valley' &&
+        (this.realm.at(lx, lz) || L.folk) &&
+        this.knows(lx, lz)
           ? G.terrain(L)
           : null; // a settled valley shows its real ground
     let wet = false,
       pond = false,
       lake = 0;
-    const K = new Float32Array(m * m);
+    const K = new Float32Array(m * m),
+      own = X0 - this.off[0] < N && X0 + W > this.off[0] && Z0 - this.off[1] < N && Z0 + W > this.off[1],
+      mine = new Uint8Array(m * m); // squares the village has unlocked, which are drawn in full elsewhere
     for (let j = 0; j < m; j++) {
       for (let i = 0; i < m; i++) {
         const X = X0 + (i - 0.5) * S,
@@ -502,8 +519,8 @@ export class Outland {
           h = Math.max(h + 0.5, Math.round(top / 3) * 3);
           const q = 1.18 + hash2(X >> 2, Z >> 2, 3) * 0.1;
           c = [q * 0.93, q * 0.98, q * 1.03, 0];
-        } else if (town && u >= 0 && v >= 0 && u < N && v < N) {
-          const w = v * N + u;
+        } else if (town && u >= 0 && v >= 0 && u < CORE && v < CORE) {
+          const w = v * CORE + u;
           kind = town.kind[w];
           h = o.h = town.base[w];
           c = G.paint(o, X, Z, kind);
@@ -521,7 +538,8 @@ export class Outland {
           K[k] = h < lake ? lake : 0;
           if (h < lake) pond = true;
         }
-        if (top <= h + 0.3 && known && i && j && i <= n && j <= n)
+        if (own && this.w.within(X - this.off[0], Z - this.off[1])) mine[k] = 1;
+        else if (top <= h + 0.3 && known && i && j && i <= n && j <= n)
           if (kind >= 0) {
             if (kind === KIND.GRASS || kind === KIND.SAND) this.plant(spots, o, X, Z, h, c, S, kind, town);
           } else if ((X0 + (i - 0.5) * S) % 4 < S && (Z0 + (j - 0.5) * S) % 4 < S) this.sow(spots, o, X, Z, h, c);
@@ -546,8 +564,9 @@ export class Outland {
       };
     for (let j = 1; j <= n; j++) {
       for (let i = 1; i <= n; i++) {
-        const k = j * m + i,
-          h = H[k],
+        const k = j * m + i;
+        if (mine[k]) continue;
+        const h = H[k],
           x = (i - 1) * S,
           z = (j - 1) * S,
           c = [C[k * 4], C[k * 4 + 1], C[k * 4 + 2]],
@@ -648,22 +667,7 @@ export class Outland {
   }
   /** Is there a trodden road here, leading to the neighbours? */
   track(X, Z) {
-    if (!this.roads) {
-      const R = (this.roads = []),
-        G = this.globe,
-        T = [
-          [0, 0],
-          [-1, 0],
-          [1, 0],
-          [0, 1],
-        ].map(([a, b]) => {
-          const t = G.terrain(G.land(a, b)).exits,
-            o = [a * LAND, b * LAND];
-          return Object.fromEntries(Object.entries(t).map(([k, [x, z]]) => [k, [x + o[0], z + o[1]]]));
-        });
-      R.push([T[0].west, T[1].east, 9], [T[0].east, T[2].west, -8]);
-      R.push([T[0].south, [G.terrain(G.land(0, 1)).home.x, LAND + 1], 10]);
-    }
+    this.roads ||= this.globe.roads();
     for (const [a, b, bend] of this.roads) {
       const dx = b[0] - a[0],
         dz = b[1] - a[1],
@@ -688,7 +692,7 @@ export class Outland {
       f = o.look.free,
       far = o.look.far,
       id = T.seed & 1023,
-      wood = town && (town.wood ||= new Set(town.trees.map(t => t.z * N + t.x)));
+      wood = town && (town.wood ||= new Set(town.trees.map(t => t.z * CORE + t.x)));
     if (h < SEA + 0.7 || h < o.lake + 0.3 || o.d < 7.5) return;
     if (town && Math.hypot(X - ox - town.home.x, Z - oz - town.home.z) < 15) return;
     const near = S === 1 && kind === KIND.GRASS && c[3] ? 0.32 * smooth(150, 80, far) : 0;
@@ -698,7 +702,7 @@ export class Outland {
           z = Math.floor(Z - S / 2 + 0.01) + b - oz,
           k = kind !== KIND.GRASS ? 0 : T.tree(x, z, h, o.d, o.plain, f, far),
           r = hash2(x, z, 3);
-        if (k && (!wood || x < 0 || z < 0 || x >= N || z >= N || wood.has(z * N + x))) {
+        if (k && (!wood || x < 0 || z < 0 || x >= CORE || z >= CORE || wood.has(z * CORE + x))) {
           const s = sizeOf(x, z, id) * 1.18;
           spots.push([x + ox + 0.5, h, z + oz + 0.5, s, T.woods[k - 1], Math.floor(r * 4), x, z, 0.95 + r * 0.25]);
           continue;
@@ -872,7 +876,10 @@ export class Outland {
           key: T.snap.buildings.map(b => (b.prog >= 1 ? b.id + state(b, b.hp) : '')).join(),
           pop: () => T.snap.people.length,
           W: T.W,
-          list: () => T.snap.buildings.filter(b => b.prog >= 1 && b.kind !== 'dam'),
+          list: () =>
+            T.snap.buildings
+              .filter(b => b.prog >= 1 && b.kind !== 'dam')
+              .map(b => (T.snap.land ? { ...b, x: b.x - PLOT, z: b.z - PLOT } : b)),
         });
     for (const id in SEATS)
       if (this.knows(...SEATS[id]) && !R.at(...SEATS[id])) {
@@ -971,20 +978,15 @@ export class Outland {
       ox = this.off[0],
       oz = this.off[1];
     if (!end) return P;
-    const go = [[e[0], e[1]]];
+    const go = [[e[0] + PAD(), e[1] + PAD()]];
     if (!H[0] && !H[1]) {
       this.track(0, 0);
       const k = cell[0] < 0 ? 0 : cell[0] > 0 ? 1 : 2,
         R = Math.abs(cell[0]) + Math.abs(cell[1]) === 1 && cell[1] >= 0 ? this.roads[k] : null;
       if (R) {
-        const [a, b, bend] = R,
-          dx = b[0] - a[0],
-          dz = b[1] - a[1],
-          l = Math.hypot(dx, dz);
         for (let n = 1; n <= 60; n++) {
-          const u = n / 60,
-            o = Math.sin(u * Math.PI) * bend + Math.sin(u * 14) * 2.2 * Math.sin(u * Math.PI);
-          go.push([a[0] + dx * u - (dz / l) * o, a[1] + dz * u + (dx / l) * o]);
+          const [x, z] = G.along(R, n / 60);
+          go.push([x - ox, z - oz]);
         }
       }
     }
@@ -1006,6 +1008,7 @@ export class Outland {
         const x = a[0] + ((b[0] - a[0]) * k) / m,
           z = a[1] + ((b[1] - a[1]) * k) / m,
           o = G.at(x + ox, z + oz);
+        if (n < 62 && this.w.within(x, z)) continue; // over the village's own land the road is really there
         P.push([
           x,
           B && Math.abs(z - cz - B.z - 1) < 1.4 && x - cx > B.x && x - cx < B.x + B.w

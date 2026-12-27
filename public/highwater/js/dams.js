@@ -198,7 +198,7 @@ export function lakeOf(T, f) {
   let n = 0;
   while (todo.length) {
     const i = todo.pop();
-    if (o[i] || T.bed[i] >= full) continue;
+    if (o[i] || T.bed[i] >= full) continue; // (land not unlocked stands far above any lake)
     o[i] = clamp(0.3 + (full - T.bed[i]) * 0.3);
     n++;
     const x = i % N,

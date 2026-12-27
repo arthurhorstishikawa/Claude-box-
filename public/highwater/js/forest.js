@@ -312,7 +312,7 @@ export function source(g, x, z) {
           d = Math.hypot(a, b);
         if (d >= bd || u < 1 || v < 1 || u > N - 2 || v > N - 2) continue;
         const i = idx(u, v);
-        if (h[i] > 0.05 || g.occ[i]) continue;
+        if (h[i] > 0.05 || g.occ[i] || g.terrain.kind[i] === KIND.OFF) continue;
         if (h[i + 1] > 0.12 || h[i - 1] > 0.12 || h[i + N] > 0.12 || h[i - N] > 0.12) {
           bd = d;
           best = { x: u + 0.5, z: v + 0.5, near: 0.8 };

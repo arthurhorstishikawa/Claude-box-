@@ -181,7 +181,7 @@ export function fair(g, dt) {
     stalls = clamp(Math.ceil(g.pop / 12), 2, STALLS.length);
   for (const id of M.open) {
     const b = g.bmap.get(id),
-      at = here.filter(p => p.visit.m === id),
+      at = here.filter(p => p.visit?.m === id),
       all = at.filter(p => p.visit.role === 'sell'),
       B = at.filter(p => p.visit.role === 'buy');
     for (const p of all) {

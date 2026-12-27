@@ -42,7 +42,8 @@ export class Shore {
   spot(g, out, z0, s, o) {
     const T = g.terrain,
       z = z0 + s;
-    if (z < N - 1) {
+    const foot = T.foot ?? N - 1;
+    if (z < foot) {
       const x = T.riverX(z),
         i = (z | 0) * N + clamp(x | 0, 0, N - 1);
       o.x = x;
@@ -51,7 +52,7 @@ export class Shore {
       return o;
     }
     const R = out?.reach?.[1],
-      j = (z - N) / 4;
+      j = (z - foot - 1) / 4;
     if (R && j < R.rows.length - 1.01) {
       const k = Math.max(0, j) | 0,
         u = Math.max(0, j) - k,
@@ -63,8 +64,8 @@ export class Shore {
       return o;
     }
     const e = R?.rows[R.rows.length - 1],
-      off = z - (e ? e[2] : N);
-    o.x = (e ? e[0] : T.riverX(N - 1)) + Math.sin(off * 0.02) * off * 0.3;
+      off = z - (e ? e[2] : foot);
+    o.x = (e ? e[0] : T.riverX(foot)) + Math.sin(off * 0.02) * off * 0.3;
     o.z = z;
     o.y = SEA + 0.05;
     return o;
@@ -186,7 +187,7 @@ export class Shore {
       this.lamps = n;
     }
     for (let k = 0; k < DRIFT; k++) {
-      const z = (hash2(k, 3) * N + g.real * (1.1 + hash2(k, 4) * 0.5)) % (N - 1),
+      const z = (T.top || 0) + ((hash2(k, 3) * N + g.real * (1.1 + hash2(k, 4) * 0.5)) % ((T.foot ?? N - 1) - (T.top || 0))),
         x = T.riverX(z) + (hash2(k, 5) - 0.5) * 4,
         i = (z | 0) * N + clamp(x | 0, 0, N - 1),
         wet = W.h[i] > 0.15 && g.weather.now.temp > -7;

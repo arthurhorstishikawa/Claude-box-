@@ -1,5 +1,6 @@
 // Levelling: pick a height, mark out a piece of ground, and folk dig or fill every square of it until it matches.
-import { N, KIND, inside } from './terrain.js';
+import { N, KIND } from './terrain.js';
+import { off } from './plots.js';
 import { YEAR } from './weather.js';
 
 /** Widest box that can be marked out at once, in paces. */
@@ -13,7 +14,7 @@ const LABOUR = 0.015;
 export function bar(g, i) {
   const x = i % N,
     z = (i / N) | 0;
-  if (!inside(x, z) || x < 3 || z < 3 || x > N - 4 || z > N - 4) return 'edge';
+  if (off(g.terrain, x, z, 3)) return 'edge';
   if (g.occ[i] || g.under?.has(i)) return 'built';
   if (g.shaft.has(i)) return 'shaft';
   if (g.terrain.kind[i] === KIND.BED || g.water.h[i] > 0.4) return 'river';

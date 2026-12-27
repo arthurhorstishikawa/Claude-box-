@@ -1,6 +1,7 @@
 // Draws the railways and the telegraph: ballast, sleepers and rails that follow the ground, poles with their wire, and the
 // trains that run on them, from the station out over the hills to the other town. The rules are in rails.js.
 import { N } from './terrain.js';
+import { off } from './plots.js';
 import { SEA } from './globe.js';
 import { SEATS } from './folk.js';
 import { mesh } from './models.js';
@@ -164,7 +165,7 @@ export class Tracks {
       if (l.kind === 'rail')
         for (let k = 0, step = 1; k < P.length - 1; k += step) {
           const p = P[k],
-            far = Math.hypot(p[0] - 64, p[2] - 64);
+            far = Math.hypot(p[0] - N / 2, p[2] - N / 2);
           step = far > 105 ? 3 : 1;
           const q = P[Math.min(P.length - 1, k + step)];
           if (!p[4] || !q[4]) continue;
@@ -210,7 +211,7 @@ export class Tracks {
             x = p[0] + sx * o,
             z = p[2] + sz * o,
             down = l.cut > 0 && Math.abs(k - mid) < 9,
-            inn = x >= 0 && z >= 0 && x < N && z < N,
+            inn = !off(g.terrain, x, z),
             y = inn ? g.terrain.bed[(z | 0) * N + (x | 0)] : p[3],
             top = [-1, 1].map(s => [x + sx * 0.35 * s, y + (down ? 0.3 : 2.5), z + sz * 0.35 * s]);
           poles.push([x, y, z, a, down ? 1.35 : 0]);

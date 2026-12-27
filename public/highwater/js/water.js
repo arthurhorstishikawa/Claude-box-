@@ -54,6 +54,9 @@ export class Water {
     this.leveeHp = new Float32Array(m); // 1 = sound, 0 = scoured away
     this.peak = new Float32Array(m); // deepest water seen since the last reset
     this.inCells = []; // where the river enters
+    this.outs = null; // and where water leaves: the lowest square of each column
+    this.shore = 0; // no tide comes in above this row
+    this.shut = null; // 1 for land that is not the village's, where there is no water to work out
     this.inflow = 0; // river discharge at the upstream edge
     this.volIn = 0;
     this.volOut = 0;
@@ -171,10 +174,13 @@ export class Water {
     }
 
     // --- and the sea, when the tide stands higher at the mouth than the river does
+    const outs = (this.outs ||= Array.from({ length: n }, (_, x) => (n - 1) * n + x));
     if (this.sea)
-      for (let x = 0, z = n - 1; x < n; x++) {
-        const i = z * n + x,
-          up = this.sea - bed[i] - h[i];
+      for (const i of outs) {
+        const x = i % n,
+          z = (i / n) | 0;
+        if (z < this.shore) continue;
+        const up = this.sea - bed[i] - h[i];
         if (up > 0) {
           h[i] += up;
           this.volIn += up;
@@ -298,11 +304,9 @@ export class Water {
       }
 
     // --- river leaves at normal depth
-    const row = (n - 1) * n,
-      sea = this.sea || 0; // by the coast it leaves no lower than the tide stands
-    for (let x = 0; x < n; x++) {
-      const i = row + x,
-        d = h[i];
+    const sea = this.sea || 0; // by the coast it leaves no lower than the tide stands
+    for (const i of outs) {
+      const d = h[i];
       if (d > EPS) {
         const v = Math.min((Math.cbrt(d * d) * Math.sqrt(this.outSlope)) / rough[i], Math.sqrt(G * d));
         const out = Math.min(d, d * v * dt, sea ? Math.max(0, bed[i] + d - sea) : d);
@@ -314,7 +318,7 @@ export class Water {
 
     // --- tidy, soak in, settle silt
     let hmax = 0;
-    const { soil, cap, silt, peak } = this;
+    const { soil, cap, silt, peak, shut } = this;
     const soak = this.infiltrate ? 0.0009 * dt : 0;
     this.mud = (this.mud || 0) + dt;
     this.turn = ((this.turn || 0) + 1) % SETTLE;
@@ -326,7 +330,7 @@ export class Water {
       for (let x = A[z], e = B[z]; x <= e; x++) {
         const i = z * n + x;
         let d = h[i];
-        if (d < 0) d = 0;
+        if (d < 0 || (shut && shut[i])) d = 0;
         if (d > 0) {
           if (x < l) l = x;
           r = x;

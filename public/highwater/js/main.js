@@ -15,12 +15,13 @@ import { N, SITES, idx, latOf, siteOf } from './terrain.js';
 import { clamp } from './util.js';
 import { icon } from './icons.js';
 import { runs, called } from './weather.js';
-import { risk, forecast } from './floodworker.js';
+import { risk, forecast, lay } from './floodworker.js';
 import { joinNote } from './grid.js';
 import { floors, hitch, join, noPair, pairs } from './spans.js';
 import { dateOf } from './almanac.js';
 import { paste, subject } from './press.js';
 import { shoot } from './camera.js';
+import { PLOT, SIDE, WIDE, describe } from './plots.js';
 
 const $ = s => document.querySelector(s),
   KEY = 'highwater.save.v1',
@@ -125,16 +126,98 @@ class App {
       }
     }, 60);
   }
+  /** The parcel of locked land under a point of the ground, if any. */
+  parcelAt(f) {
+    if (!f || !this.realm) return null;
+    const O = (WIDE - N) / 2,
+      a = Math.floor((f.x + O) / PLOT),
+      b = Math.floor((f.z + O) / PLOT);
+    if (a < 0 || b < 0 || a >= SIDE || b >= SIDE) return null;
+    return this.realm.parcels().find(q => q.plots.includes(b * SIDE + a));
+  }
+  /** Look over the land round about, and unlock a piece of it. */
+  land(on = null) {
+    if (this.mode) this.endMode();
+    this.ui.close();
+    this.mode = { kind: 'land', on };
+    const r = this.world.rig;
+    if (on === null) {
+      r.tx = r.tz = N / 2;
+    }
+    r.tdist = this.world.w < this.world.h ? 310 : 230;
+    r.tpitch = 1.2;
+    r.tyaw = Math.round(r.tyaw / 6.2832) * 6.2832; // north at the top
+    r.tlift = 0;
+    this.drawLand();
+  }
+  drawLand() {
+    const m = this.mode,
+      R = this.realm,
+      L = (m.list = R.parcels()),
+      q = L.find(p => p.plots[0] === m.on),
+      why = q && R.cannotUnlock(q),
+      n = this.game.land?.open.length || 0;
+    this.world.plots(L, m.on);
+    this.ui.tool(
+      `${
+        !L.length
+          ? '<p><b>All the land here is yours.</b></p>'
+          : q
+            ? `<p><b>${(m.about ||= {})[m.on] || (m.about[m.on] = describe(R.globe, R.home.cell, q.plots))}.</b> ${why || `Costs ${q.cost.wood} wood for boundary posts.`}</p>`
+            : `<p>Tap a green piece of land to look at it. Each piece you unlock slows the game a little.${n ? ` You have unlocked ${n} of 20.` : ''}</p>`
+      }<div class="row"><button class="btn grow" id="tdone">Done</button>${q ? `<button class="btn go grow" id="tland" ${why ? 'disabled' : ''}>Unlock, ${q.cost.wood} wood</button>` : ''}</div>`,
+    );
+    $('#tdone').onclick = () => this.endMode();
+    if (q && !why) $('#tland').onclick = () => this.unlock(q);
+  }
+  unlock(q) {
+    if (this.riding) return;
+    this.riding = true;
+    const v = $('#veil');
+    v.querySelector('p').textContent = 'Setting out the new land';
+    v.hidden = false;
+    setTimeout(() => {
+      try {
+        const was = N,
+          r = this.world.rig,
+          view = { ...r },
+          speed = this.speed,
+          why = this.realm.unlock(q);
+        if (why) {
+          this.ui.toast(why, 'warn');
+          return;
+        }
+        this.endMode();
+        const by = (N - was) / 2; // the first time, the whole map moves over to make room
+        for (const k of ['x', 'z', 'tx', 'tz']) view[k] += by;
+        this.use(this.realm.game);
+        this.ui.attach(this.game);
+        Object.assign(r, view);
+        this.setSpeed(speed);
+        this.save(true);
+        this.sound.play('good');
+        this.ui.toast('The land is yours. Build on it as you like', 'good');
+        this.land();
+        Object.assign(r, { tx: view.tx, tz: view.tz });
+      } finally {
+        this.riding = false;
+        this.last = 0;
+        v.hidden = true;
+      }
+    }, 60);
+  }
   askRisk() {
-    const seed = this.game.seed;
-    if (this.worker) this.worker.postMessage({ type: 'risk', seed });
+    const seed = this.game.seed,
+      T = lay(this.game.terrain, this.game.untouched.slice());
+    if (T.shut) for (let i = 0; i < T.bed.length; i++) if (T.shut[i]) T.bed[i] = this.game.terrain.bed[i];
+    if (this.worker) this.worker.postMessage({ type: 'risk', seed, T });
     else
       setTimeout(() => {
-        if (this.game.seed === seed && !this.game.risk) this.fromWorker({ type: 'risk', seed, ...risk(seed) });
+        if (this.game.seed === seed && !this.game.risk) this.fromWorker({ type: 'risk', seed, n: T.bed.length, ...risk(T) });
       }, 1200);
   }
   fromWorker(m) {
-    if (m.type === 'risk' && m.seed === this.game.seed) {
+    if (m.type === 'risk' && m.seed === this.game.seed && m.n === this.game.untouched.length) {
       this.game.risk = m.map;
       this.stage = m.stage;
     }
@@ -639,7 +722,7 @@ class App {
     if (k === 'dam') {
       const T = this.game.terrain;
       let best = null;
-      for (let z = 22; z < N - 10; z++) {
+      for (let z = (T.top || 0) + 22; z < N - 10; z++) {
         const f = this.game.canPlace(k, T.riverX(z), z);
         if (f.bad || f.open) continue;
         const v = f.w + (z > T.home.z - 6 ? 40 : 0) - z * 0.15 + (f.ok || !/way/.test(f.why) ? 0 : 60);
@@ -897,7 +980,7 @@ class App {
                   `<button class="btn grow" data-w="${k}" aria-pressed="${m.what === k}"${MARK[k] ? ` style="--mark:${MARK[k]}"` : ''}>${T[k][0]}</button>`,
               )
               .join('')}</div><p>${T[m.what][1]} Use two fingers to move the view.</p>`
-      }${m.what === 'level' ? '<div class="row"><button class="btn" id="ldn" aria-label="Lower">−</button><p class="grow mid" id="lto"></p><button class="btn" id="lup" aria-label="Higher">+</button></div><p id="lnote"></p>' : ''}${own ? `<div class="row">${TIER.map((n, k) => `<button class="btn grow" data-tier="${k}" aria-pressed="${(m.tier ??= 0) === k}" style="--mark:${MARK[['cheap', 'fair', 'dear'][k]]}">${n}, ${RENT[k]}</button>`).join('')}</div><p id="pnote"></p><p><b id="earth"></b></p>` : ''}<div class="row">${own ? `<button class="btn" data-w="levee" aria-label="Back to ground work">${icon('dig')}</button>` : '<p class="grow"><b id="earth"></b></p>'}${m.what === 'save' ? '<button class="btn" id="tbest">Save 20 more</button>' : m.what === 'plant' ? '<button class="btn" id="tstumps">Replant stumps</button>' : m.what === 'price' ? (own ? `<button class="btn" id="tfree" ${g.rents ? '' : 'disabled'}>No rent</button><button class="btn grow" id="tfit">Price it for me</button>` : '') : '<button class="btn" id="tstop">Drop the rest</button>'}<button class="btn ${m.what === 'level' ? '' : 'go'}" id="tdone">Done</button>${m.what === 'level' ? '<button class="btn go" id="tlevel">Flatten it</button>' : ''}</div>`,
+      }${m.what === 'level' ? '<div class="row"><button class="btn" id="ldn" aria-label="Lower">−</button><p class="grow mid" id="lto"></p><button class="btn" id="lup" aria-label="Higher">+</button></div><p id="lnote"></p>' : ''}${own ? `<div class="row">${TIER.map((n, k) => `<button class="btn grow" data-tier="${k}" aria-pressed="${(m.tier ??= 0) === k}" style="--mark:${MARK[['cheap', 'fair', 'dear'][k]]}">${n}, ${RENT[k]}</button>`).join('')}</div><p id="pnote"></p><p><b id="earth"></b></p>` : ''}<div class="row">${own ? `<button class="btn" data-w="levee" aria-label="Back to ground work">${icon('dig')}</button>` : '<p class="grow"><b id="earth"></b></p>'}${m.what === 'save' ? '<button class="btn" id="tbest">Save 20 more</button>' : m.what === 'plant' ? '<button class="btn" id="tstumps">Replant stumps</button>' : m.what === 'price' ? (own ? `<button class="btn" id="tfree" ${g.rents ? '' : 'disabled'}>No rent</button><button class="btn grow" id="tfit">Price it for me</button>` : '') : '<button class="btn" id="tstop">Drop the rest</button><button class="btn" id="tmore">More land</button>'}<button class="btn ${m.what === 'level' ? '' : 'go'}" id="tdone">Done</button>${m.what === 'level' ? '<button class="btn go" id="tlevel">Flatten it</button>' : ''}</div>`,
     );
     $('#tool').onclick = e => {
       const q = e.target.closest('[data-tier]')?.dataset.tier;
@@ -916,6 +999,7 @@ class App {
       }
     };
     $('#tdone').onclick = () => this.endMode();
+    if ($('#tmore')) $('#tmore').onclick = () => this.land();
     if ($('#tfit')) {
       $('#tfit').onclick = () => {
         this.sound.play(priceAll(g) ? 'place' : 'no');
@@ -1156,6 +1240,7 @@ class App {
     this.earthNote();
   }
   endMode() {
+    this.world.plots(null);
     this.mode = null;
     this.world.ghost(null);
     this.world.light([]);
@@ -1175,6 +1260,9 @@ class App {
       q: fc.map(s => s.discharge),
       rain: fc.map(runs),
       inCells: w.inCells,
+      outs: w.outs,
+      shut: w.shut,
+      shore: w.shore,
       leveeCells: w.leveeCells.slice(),
     };
     for (const k of ['bed', 'h', 'qx', 'qz', 'rough', 'soil', 'cap', 'levee', 'leveeHp', 'sed']) d[k] = w[k].slice();
@@ -1263,12 +1351,18 @@ class App {
       }
       w.overlay = this.thirst.o;
       on = 0.8;
-    } else if (this.mode && this.mode.kind !== 'span' && this.game.risk) {
+    } else if (this.mode && this.mode.kind !== 'span' && this.mode.kind !== 'land' && this.game.risk) {
       w.overlay = this.game.risk;
       on = 0.8;
     }
     if (on) w.U.uWater.value = this.replay || this.mode?.lake ? 1 : 0;
-    if (this.mode && !['plant', 'save', 'link'].includes(this.mode.what) && this.game.risk && !this.told) {
+    if (
+      this.mode &&
+      this.mode.kind !== 'land' &&
+      !['plant', 'save', 'link'].includes(this.mode.what) &&
+      this.game.risk &&
+      !this.told
+    ) {
       this.told = true;
       this.ui.toast('Orange stripes mark ground a flood can reach', 'info');
     }
@@ -1450,8 +1544,21 @@ class App {
       return;
     }
     if (m?.kind === 'span') return this.tapSpan(x, y);
+    if (m?.kind === 'land') {
+      const q = !h && this.parcelAt(this.world.pickFar(x, y));
+      m.on = q ? q.plots[0] : null;
+      this.sound.play('tap');
+      this.drawLand();
+      return;
+    }
     if (!h) {
-      const f = !m && this.world.pickFar(x, y);
+      const f = !m && this.world.pickFar(x, y),
+        q = this.parcelAt(f);
+      if (q?.near) {
+        this.sound.play('tap');
+        this.land(q.plots[0]);
+        return;
+      }
       if (f) {
         this.sound.play('tap');
         this.ui.openLand(...f.cell);
