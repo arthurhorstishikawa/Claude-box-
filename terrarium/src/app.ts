@@ -24,6 +24,8 @@ import { trends } from './ui/trends';
 const SPEEDS = [0, 1, 5, 20, 60]; const stepFor = (s: number) => (s <= 1 ? 0.05 : s <= 5 ? 0.1 : 0.2);
 type Pick = { type: 'agent' | 'plant' | 'item' | 'decor' | 'egg' | 'nest'; id: number };
 interface Tool { name: string; hint: string; brush?: GroundTool | 'moss'; tap?: (x: number, z: number) => void; size?: boolean; pic?: string }
+/** Present when the game is played as a page on claude.ai, where files are saved through the viewer. */
+const hosted = (window as unknown as { claude?: { use(n: string): Promise<unknown> } }).claude;
 const base = import.meta.env.BASE_URL, pic = (k: string) => `${base}cards/${k}.webp`;
 
 export class Game {
@@ -204,7 +206,8 @@ export class Game {
   private photo(on: boolean) { document.body.classList.toggle('photo', on); this.shift(); }
   private async shoot() {
     const st = this.st, s = st.scale; st.scale = Math.min(2, 2600 / Math.max(innerWidth, innerHeight) / Math.min(devicePixelRatio, st.q.pixel)); st.resize(innerWidth, innerHeight); st.render(0, this.alpha, 1); const url = this.canvas.toDataURL('image/jpeg', 0.92); st.scale = s; st.resize(innerWidth, innerHeight); const name = `${this.w.name.replace(/[^\w -]+/g, '') || 'Terrarium'} day ${Math.floor(this.w.day) + 1} ${clockText(this.w.day).replace(':', '')}.jpg`;
-    try { if (Capacitor.isNativePlatform()) { await Filesystem.writeFile({ path: `Terrarium/${name}`, data: url.split(',')[1], directory: Directory.Documents, recursive: true }); this.toast('Saved to Documents, in the Terrarium folder'); } else { h('a', { href: url, download: name }).click(); this.toast('Photograph saved'); } } catch (e) { this.toast(`Could not save the photograph (${(e as Error).message})`); }
+    try { if (Capacitor.isNativePlatform()) { await Filesystem.writeFile({ path: `Terrarium/${name}`, data: url.split(',')[1], directory: Directory.Documents, recursive: true }); this.toast('Saved to Documents, in the Terrarium folder'); } else if (hosted) { const d = await (hosted.use('downloads') as Promise<{ save(f: { filename: string; data: Blob }): Promise<unknown> } | null>); if (!d) { this.toast('This page cannot save files here.'); return; } await d.save({ filename: name, data: new Blob([Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }) }); this.toast('Photograph saved'); }
+      else { h('a', { href: url, download: name }).click(); this.toast('Photograph saved'); } } catch (e) { this.toast(`Could not save the photograph (${(e as Error).message})`); }
   }
 
   /** Four times a second is plenty for words and meters. */

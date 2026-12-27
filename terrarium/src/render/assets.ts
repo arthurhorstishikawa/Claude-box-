@@ -6,6 +6,11 @@ export const TEX = ['soil', 'sand', 'gravel', 'rock', 'bark', 'wood', 'drops', '
 export type TexName = (typeof TEX)[number];
 export interface Pair { c: THREE.Texture; n: THREE.Texture }
 
+/** The rooms are EXR images kept as base64 text, because some hosts refuse to serve the format itself. */
+function exr(b: ArrayBuffer): THREE.DataTexture {
+  const d = new EXRLoader().setDataType(THREE.HalfFloatType).parse(b) as unknown as { data: Uint16Array; width: number; height: number; format: THREE.PixelFormat; type: THREE.TextureDataType; colorSpace?: string };
+  const t = new THREE.DataTexture(d.data, d.width, d.height, d.format, d.type); t.colorSpace = d.colorSpace ?? THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = false; t.needsUpdate = true; return t;
+}
 export class Assets {
   tex = {} as Record<TexName, Pair>; private envs = new Map<string, THREE.DataTexture>();
   async load(aniso: number, progress: (f: number) => void) {
@@ -16,7 +21,7 @@ export class Assets {
   }
   async env(name: string) {
     let t = this.envs.get(name); if (t) return t;
-    t = await new EXRLoader().setDataType(THREE.HalfFloatType).loadAsync(`${base}hdri/${name}.exr`) as THREE.DataTexture;
+    t = exr(Uint8Array.from(atob(await (await fetch(`${base}hdri/${name}.json`)).json()), (c) => c.charCodeAt(0)).buffer);
     t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; this.envs.set(name, t); return t;
   }
 }

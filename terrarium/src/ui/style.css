@@ -60,5 +60,7 @@ input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; hei
 @media (max-height: 640px) and (orientation: landscape) { .item > b { font-size: 84px; } }
 .shut { position: fixed; bottom: calc(26px + var(--b)); left: 50%; transform: translateX(-50%); display: none; gap: 18px; align-items: center; } .photo .shut { display: flex; } .photo .top, .photo .dock, .photo .alert, .photo .panel, .photo .armed, .photo .ret { opacity: 0 !important; pointer-events: none !important; } .photo .top *, .photo .dock * { pointer-events: none !important; } .shut button:first-child { width: 68px; height: 68px; border-radius: 50%; border: 4px solid var(--text); background: rgba(236, 238, 228, .25); }
 .busy .dock, .busy .top { opacity: 0; }
+@media (min-width: 820px) { .sheet .dock { right: 396px; } }
+@media (min-width: 820px) and (max-width: 1099px) { .sheet .dock .nav span:not(.ic) { display: none; } }
 @media (max-width: 819px) { .sheet .dock { opacity: 0; transform: translateY(20px); } .sheet .dock > div { pointer-events: none; } .sheet .armed { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-delay: 0s !important; } }

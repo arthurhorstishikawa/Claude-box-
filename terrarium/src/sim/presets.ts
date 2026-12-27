@@ -6,7 +6,7 @@ import { World } from './world';
 export interface Preset { id: string; name: string; container: ContainerId; blurb: string; build(seed: number): World }
 
 function spread(w: World, plan: [PlantId, number, number][]) {
-  const E = w.extent(), R = Math.min(E.x, w.ter.groundRadius() * (w.con.shape === 'box' ? 9 : 1)), Z = w.con.shape === 'box' ? E.z : R, F = w.con.flora ?? 1, put: { x: number; z: number; r: number }[] = w.decor.map((d) => ({ x: d.x, z: d.z, r: d.kind === 'branch' || d.kind === 'nestbox' ? 0.8 : d.kind === 'tree' ? 1.5 : (d.size * 0.9) / F }));
+  const E = w.extent(), R = Math.min(E.x, w.ter.groundRadius() * (w.con.shape === 'box' ? 9 : 1)), Z = w.con.shape === 'box' ? E.z : R, F = w.con.flora ?? 1, put: { x: number; z: number; r: number }[] = w.decor.map((d) => ({ x: d.x, z: d.z, r: d.kind === 'branch' || d.kind === 'nestbox' ? 0.8 : d.kind === 'tree' ? 1.5 : d.kind === 'dish' ? 4.6 : (d.size * 0.9) / F }));
   for (const [sp, n, grown] of plan) for (let i = 0; i < n; i++) {
     let best = -1e9, bx = 0, bz = 0; const tall = sp === 'fern' || sp === 'grass' || sp === 'peperomia';
     for (let k = 0; k < 40; k++) { // tall plants toward the back, low ones in front, none on top of each other
