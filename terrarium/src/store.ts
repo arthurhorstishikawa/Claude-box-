@@ -42,7 +42,7 @@ export class Store {
   async all() { return (await this.b.all()).sort((a, b) => b.updated - a.updated); }
   read(id: string) { return this.b.read(id); } write(m: Meta, j: string) { return this.b.write(m, j); } meta(m: Meta) { return this.b.meta(m); } remove(id: string) { return this.b.remove(id); }
 }
-export interface Prefs { quality: string; scene: string; dof: boolean; away: boolean; last: string; met: boolean; logos: boolean }
+export interface Prefs { quality: string; scene: string; dof: boolean; away: boolean; last: string; met: boolean; logos: boolean; /** what the governor settled on last time */ tuned?: { q: string; trim: number; dyn: number } }
 const DEF: Prefs = { quality: '', scene: 'forest', dof: true, away: false, last: '', met: false, logos: true };
 export function loadPrefs(): Prefs { try { return { ...DEF, ...JSON.parse(localStorage.getItem('terrarium.prefs') ?? '{}') }; } catch { return { ...DEF }; } }
 export function savePrefs(p: Prefs) { try { localStorage.setItem('terrarium.prefs', JSON.stringify(p)); } catch { /* private browsing */ } }

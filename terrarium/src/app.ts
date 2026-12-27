@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { App as Native } from '@capacitor/app';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Assets } from './render/assets';
-import { QUALITY, QualityId, guessQuality } from './render/quality';
+import { QUALITY, QualityId, drawnBySoftware, guessQuality } from './render/quality';
 import { SCENES, SceneId, Stage } from './render/stage';
 import { lengthOf } from './sim/agents';
 import { CONTAINERS, ContainerId, scaleOfCon, wallU } from './sim/container';
@@ -38,20 +38,22 @@ export class Game {
   async start() {
     const boot = new Boot(this.prefs.logos);
     try {
-      await this.store.open(); const q = (this.prefs.quality || guessQuality()) as QualityId; if (!(q in QUALITY)) this.prefs.quality = ''; boot.quality(q in QUALITY ? q : guessQuality()); await this.as.load(QUALITY[q].aniso, (f) => boot.progress(f * 0.85));
+      await this.store.open(); if (!(this.prefs.quality in QUALITY)) this.prefs.quality = ''; const q = (this.prefs.quality || guessQuality()) as QualityId; boot.quality(q); await this.as.load(QUALITY[q].aniso, (f) => boot.progress(f * 0.85));
       this.st = new Stage(this.canvas, this.as, q); this.st.dof = this.prefs.dof ? 1 : 0; await this.st.setScene((this.prefs.scene in SCENES ? this.prefs.scene : 'forest') as SceneId); boot.progress(0.92);
     } catch (e) { console.error(e); boot.fail(`This device could not start the 3D view (${(e as Error).message}). WebGL 2 is needed.`); return; }
     this.build(); const metas = await this.store.all(), m = metas.find((x) => x.id === this.prefs.last) ?? metas[0]; let ok = false; if (m) ok = await this.load(m, boot.note); if (!ok) this.fresh('woodland', 'Woodland jar');
     this.input(); this.resize(); addEventListener('resize', () => this.resize()); document.addEventListener('visibilitychange', () => { if (document.hidden) void this.save(true); this.last = 0; }); addEventListener('pagehide', () => void this.save()); if (Capacitor.isNativePlatform()) { void Native.addListener('backButton', () => { if (!this.back()) void Native.minimizeApp(); }); void Native.addListener('pause', () => void this.save()); }
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); void this.save().then(() => location.reload()); });
-    this.st.render(0.016, 1, 1); await boot.done(!this.prefs.met); this.busy = false; requestAnimationFrame(this.loop); if (!this.prefs.met) { setTimeout(() => this.toast('Drag to look around. Tap an animal to meet it.', 6000), 1500); this.prefs.met = true; this.keep(); }
+    const tuned = this.prefs.tuned, tier = this.st.quality; if (tuned?.q === tier) { this.st.tune(tuned.trim, tuned.dyn); this.st.render(0.016, 1, 1); } else this.st.calibrate(); this.st.onTune = () => { this.prefs.tuned = { q: tier, trim: this.st.trim, dyn: this.st.dynamic }; this.keep(); }; this.st.onTune();
+    await boot.done(!this.prefs.met); this.busy = false; requestAnimationFrame(this.loop); if (drawnBySoftware()) setTimeout(() => this.toast('This browser is drawing without the graphics chip, which is very slow. Turn on hardware acceleration in its settings.', 9000), this.prefs.met ? 1200 : 8000); if (!this.prefs.met) { setTimeout(() => this.toast('Drag to look around. Tap an animal to meet it.', 6000), 1500); this.prefs.met = true; this.keep(); }
   }
   private keep() { savePrefs(this.prefs); }
   private resize() { this.st.resize(innerWidth, innerHeight); this.shift(); }
 
   // ---------------------------------------------------------------- the clock
   private loop = (t: number) => {
-    requestAnimationFrame(this.loop); const dt = this.last ? Math.min(0.1, (t - this.last) / 1000) : 0.016; this.last = t; if (this.busy || document.hidden) return;
+    requestAnimationFrame(this.loop); if (t - this.last < 10) return; // a 120 Hz screen gets every other frame
+    const dt = this.last ? Math.min(0.1, (t - this.last) / 1000) : 0.016; this.last = t; if (this.busy || document.hidden) return;
     this.applyBrush(t); this.advance(dt); this.st.render(dt, this.alpha, this.speed || 1); this.reticle();
     if ((this.slowUi += dt) > 0.25) { this.slowUi = 0; this.refresh(); } if ((this.saveAt += dt) > 25) { this.saveAt = 0; void this.save(); }
   };
@@ -198,7 +200,7 @@ export class Game {
   private settingsPanel(): [string, Node[], string] {
     const seg = (opts: [string, string][], cur: string, set: (k: string) => void, label: string) => { const s = h('div.seg', { role: 'group', 'aria-label': label }); for (const [k, n] of opts) s.append(h('button', { 'aria-pressed': String(k === cur), onclick: (e: Event) => { [...s.children].forEach((b) => { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', String(b === e.currentTarget)); }); set(k); } }, n)); [...s.children].forEach((b, i) => b.classList.toggle('on', opts[i][0] === cur)); return s; };
     const sw = (t: string, d: string, on: boolean, set: (v: boolean) => void) => this.toggle(t, d, on, (v) => { set(v); this.keep(); });
-    const q = (this.prefs.quality || guessQuality()) as QualityId; return ['Settings', [h('h3.sect', null, 'Surroundings'), seg((Object.keys(SCENES) as SceneId[]).map((k) => [k, SCENES[k].name]), this.st.scene, (k) => { this.prefs.scene = k; this.keep(); void this.st.setScene(k as SceneId); }, 'Surroundings'), h('h3.sect', null, 'Picture quality'), seg((Object.keys(QUALITY) as QualityId[]).map((k) => [k, QUALITY[k].name]), q, async (k) => { if (k === q) return; this.prefs.quality = k; this.keep(); await this.save(); location.reload(); }, 'Picture quality'), h('p.hint', { style: 'margin:8px 0 6px' }, 'Resolution also drops by itself when the device struggles.'),
+    const q = (this.prefs.quality || guessQuality()) as QualityId; return ['Settings', [h('h3.sect', null, 'Surroundings'), seg((Object.keys(SCENES) as SceneId[]).map((k) => [k, SCENES[k].name]), this.st.scene, (k) => { this.prefs.scene = k; this.keep(); void this.st.setScene(k as SceneId); }, 'Surroundings'), h('h3.sect', null, 'Picture quality'), seg((Object.keys(QUALITY) as QualityId[]).map((k) => [k, QUALITY[k].name]), q, async (k) => { if (k === q) return; this.prefs.quality = k; this.keep(); await this.save(); location.reload(); }, 'Picture quality'), h('p.hint', { style: 'margin:8px 0 6px' }, 'Resolution and effects also drop by themselves when the device struggles, and come back when it can carry them.'),
       sw('Depth of field', 'Blurs what the lens is not focused on', this.prefs.dof, (v) => { this.prefs.dof = v; this.st.dof = v ? 1 : 0; }), sw('Time passes while closed', 'Catches up on as much as three terrarium days', this.prefs.away, (v) => (this.prefs.away = v)), sw('Opening logos', 'Shown each time the game starts', this.prefs.logos, (v) => (this.prefs.logos = v)), h('p.hint', { style: 'margin-top:14px' }, 'One terrarium day lasts four minutes at normal speed. Hold a finger on the glass to tap it. Surroundings from Poly Haven (CC0). Thimblewren, Loamlight and Skitterwork are made up for this game; the techniques named while it loads are real.')], ''];
   }
 

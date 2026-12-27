@@ -4,36 +4,52 @@ import { ContainerDef, perimeter, wallFrame } from '../sim/container';
 import { WU, WV } from '../sim/env';
 import { World } from '../sim/world';
 import { Assets } from './assets';
-import { ENV_GLSL, NOISE, TRIPLANAR, hook, shared } from './shaders';
+import { ENV_GLSL, noise, TRIPLANAR, hook, shared } from './shaders';
 
 export const refractUniforms = { tScene: { value: null as THREE.Texture | null }, tSceneDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) }, uNight: { value: 0 } };
-const COMMON = /* glsl */ `precision highp float; uniform sampler2D tScene; uniform sampler2D tSceneDepth; uniform vec2 uRes; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uTime; varying vec3 vW; varying vec3 vN; ${NOISE} ${ENV_GLSL}
+const common = () => /* glsl */ `precision highp float; uniform sampler2D tScene; uniform sampler2D tSceneDepth; uniform vec2 uRes; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uTime; varying vec3 vW; varying vec3 vN; ${noise()} ${ENV_GLSL}
 void occlude(){ if(texture2D(tSceneDepth,gl_FragCoord.xy/uRes).x<gl_FragCoord.z-1e-6) discard; }
 vec3 behind(vec2 off,float lod){ return textureLod(tScene,clamp(gl_FragCoord.xy/uRes+off,vec2(.002),vec2(.998)),lod).rgb; }
 float spec(vec3 n,vec3 v,float a){ vec3 h=normalize(v+uSunDir); float d=max(dot(n,h),0.); float k=d*d*(a*a-1.)+1.; return a*a/(3.1416*k*k)*.25; }`;
 const VERT = /* glsl */ `attribute vec2 aWall; varying vec3 vW; varying vec3 vN; varying vec2 vWall; varying vec2 vCm; void main(){ vWall=aWall; vCm=uv; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; }`;
 
-const GLASS = /* glsl */ `${COMMON} varying vec2 vWall; varying vec2 vCm; uniform sampler2D tWet; uniform sampler2D tDrops; uniform sampler2D tDropN; uniform float uBack; uniform float uTint;
+/** WALL: the inside surface, which carries fog, drops and algae. EDGE: a polished edge. Everything else is clear and costs very little. */
+const glass = () => /* glsl */ `${common()} varying vec2 vWall; varying vec2 vCm; uniform sampler2D tWet; uniform sampler2D tDrops; uniform sampler2D tDropN; uniform float uBack; uniform float uTint;
 void main(){ occlude(); vec3 v=normalize(cameraPosition-vW), n=normalize(vN); if(dot(n,v)<0.) n=-n; float nv=clamp(dot(n,v),0.,1.);
   vec3 wob=n+.012*(vec3(vnoise(vW*.7),vnoise(vW*.7+7.),vnoise(vW*.7+19.))-.5); wob=normalize(wob); // hand-made glass is never quite flat
-  float F=.04+.96*pow(1.-nv,5.); vec4 st=vWall.x>-.5?texture2D(tWet,vec2(vWall.x,vWall.y)):vec4(0.); float inside=vWall.x>-.5?1.:0.;
+  float F=.04+.96*pow(1.-nv,5.); float rim=pow(1.-nv,2.6); vec3 vn=(viewMatrix*vec4(n,0.)).xyz; vec2 off=-vn.xy*rim*.11; float drop=0.,fog=0.,al=0.; vec2 dn=vec2(0.);
+#ifdef WALL
   // condensation: fine fog first, then beads that merge and grow as water collects
   // a lens held close looks between the drops: haze and algae thin out right in front of it
-  float close=smoothstep(3.,16.,length(cameraPosition-vW)); close=mix(1.,close,1.-uBack); st.rg*=mix(.12,1.,close); float w=st.r*inside; vec2 p=vCm*.24; vec4 d1=vec4(texture2D(tDrops,p).r,texture2D(tDropN,p).rgb), d2=vec4(texture2D(tDrops,p*2.7+.4).r,texture2D(tDropN,p*2.7+.4).rgb);
-  float g1=smoothstep(.0,.06,w*1.15-d1.x)*smoothstep(.02,.1,d1.w)*step(d1.x,.985), g2=smoothstep(0.,.08,w*1.7-d2.x)*smoothstep(.02,.1,d2.w)*step(d2.x,.985); float far1=smoothstep(.35,1.1,length(fwidth(p))*256./8.), far2=smoothstep(.35,1.1,length(fwidth(p))*2.7*256./8.); g1*=1.-far1; g2*=1.-far2; float drop=max(g1,g2*.9); // beads finer than a pixel melt into haze
-  // R holds size thresholds: small beads have low values, so they show first
-  vec2 dn=(d1.yz*2.-1.)*g1+(d2.yz*2.-1.)*g2*(1.-g1); float fog=smoothstep(.1,1.,w)*(1.-drop)*(.25+.75*vnoise(vec3(vCm*.9,1.)));
-  vec3 vn=normalize((viewMatrix*vec4(n,0.)).xyz); float rim=pow(1.-nv,2.6); vec2 off=-vn.xy*rim*.11; off+=dn*.055*drop;
-  float al=clamp(st.g*2.6,0.,1.)*inside*(.35+.65*smoothstep(.3,.7,fbm(vec3(vCm*1.9,2.))+st.g*.6));
-  float edge=step(2.5,uTint); float a=clamp(rim*1.35+drop*.94+fog*.3,0.,1.); a=mix(a,.8,edge); vec3 tint=mix(vec3(1.),vec3(.80,.90,.865),clamp(rim*1.6*uTint,0.,1.)); vec3 r=behind(off,fog*1.7+drop*.5)*tint; r=mix(r,r*vec3(.5,.74,.66)+envSoft(vec3(n.x,.35,n.z),5.)*vec3(.10,.20,.17),edge); r=mix(r,r*.86+envSoft(vec3(0.,.4,0.)+n*.3,6.)*.055,fog);
-  vec3 ref=skyMap(reflect(-v,wob),1.6)*F*mix(1.,.45,uBack); vec3 bn=normalize(n+(dn.x*normalize(cross(vec3(0.,1.,0.),n)+1e-4)+vec3(0.,dn.y,0.))*1.1); float s=spec(bn,v,.14)*drop*1.1+spec(wob,v,.035)*F*2.*(1.-drop); ref+=uSunCol*min(s,5.)*.5; ref+=skyMap(reflect(-v,bn),3.)*drop*.05;
-  vec3 green=vec3(.045,.10,.018)*(uSunCol*.5+envSoft(vec3(0.,1.,0.),7.)*.5+.02); vec3 col=r*a*(1.-al)+green*al; a=a*(1.-al)+al*.9; gl_FragColor=vec4(col+ref,a); }`;
-const WATER = /* glsl */ `${COMMON} varying float vD; uniform float uCalm;
+  vec4 st=vWall.x>-.5?texture2D(tWet,vWall):vec4(0.); float close=smoothstep(3.,16.,length(cameraPosition-vW)); close=mix(1.,close,1.-uBack); st.rg*=mix(.12,1.,close); float w=st.r; vec2 p=vCm*.24; float fine=length(fwidth(p))*32.;
+  if(w>.004){
+    float far1=smoothstep(.35,1.1,fine), far2=smoothstep(.35,1.1,fine*2.7); // beads finer than a pixel melt into haze
+    // R holds size thresholds: small beads have low values, so they show first
+    if(far1<1.){ float d=textureLod(tDrops,p,0.).r; vec3 m=textureLod(tDropN,p,0.).rgb; float g=smoothstep(.0,.06,w*1.15-d)*smoothstep(.02,.1,m.b)*step(d,.985)*(1.-far1); drop=g; dn=(m.rg*2.-1.)*g; }
+    if(far2<1.){ vec2 p2=p*2.7+.4; float d=textureLod(tDrops,p2,0.).r; vec3 m=textureLod(tDropN,p2,0.).rgb; float g=smoothstep(0.,.08,w*1.7-d)*smoothstep(.02,.1,m.b)*step(d,.985)*(1.-far2); dn+=(m.rg*2.-1.)*g*(1.-drop); drop=max(drop,g*.9); }
+    fog=smoothstep(.1,1.,w)*(1.-drop)*(.25+.75*vnoise(vec3(vCm*.9,1.))); off+=dn*.055*drop;
+  }
+  if(st.g>.004) al=clamp(st.g*2.6,0.,1.)*(.35+.65*smoothstep(.3,.7,fbm(vec3(vCm*1.9,2.))+st.g*.6));
+#endif
+#ifdef EDGE
+  float a=.8;
+#else
+  float a=clamp(rim*1.35+drop*.94+fog*.3,0.,1.);
+#endif
+  vec3 r=vec3(0.); if(a>.003){ r=behind(off,fog*1.7+drop*.5)*mix(vec3(1.),vec3(.80,.90,.865),clamp(rim*1.6*uTint,0.,1.)); }
+#ifdef EDGE
+  r=r*vec3(.5,.74,.66)+skyMap(normalize(vec3(n.x,.35,n.z)),6.)*vec3(.10,.20,.17);
+#endif
+  if(fog>.01) r=mix(r,r*.86+skyMap(normalize(vec3(0.,.4,0.)+n*.3),7.)*.055,fog);
+  vec3 ref=skyMap(reflect(-v,wob),1.6)*F*mix(1.,.45,uBack); float s=spec(wob,v,.035)*F*2.*(1.-drop);
+  if(drop>.01){ vec3 bn=normalize(n+(dn.x*normalize(cross(vec3(0.,1.,0.),n)+1e-4)+vec3(0.,dn.y,0.))*1.1); s+=spec(bn,v,.14)*drop*1.1; ref+=skyMap(reflect(-v,bn),3.)*drop*.05; } ref+=uSunCol*min(s,5.)*.5;
+  vec3 col=r*a; if(al>.003){ vec3 green=vec3(.045,.10,.018)*(uSunCol*.5+skyMap(vec3(0.,1.,0.),8.)*.5+.02); col=col*(1.-al)+green*al; a=a*(1.-al)+al*.9; } gl_FragColor=vec4(col+ref,a); }`;
+const water = () => /* glsl */ `${common()} varying float vD; uniform float uCalm;
 void main(){ occlude(); if(vD<.004) discard; vec3 v=normalize(cameraPosition-vW); float e=.12; vec2 q=vW.xz*2.4; float t=uTime*.35; float h0=vnoise(vec3(q,t)),hx=vnoise(vec3(q+vec2(e,0.),t)),hz=vnoise(vec3(q+vec2(0.,e),t)); float edge=smoothstep(.22,0.,vD); vec3 n=normalize(normalize(vN)+vec3((h0-hx),0.,(h0-hz))*.09*uCalm); if(dot(n,v)<0.) n=-n; float F=.02+.98*pow(1.-clamp(dot(n,v),0.,1.),5.);
   vec3 vn=(viewMatrix*vec4(n,0.)).xyz, vz=(viewMatrix*vec4(0.,1.,0.,0.)).xyz; vec3 r=behind((vn.xy-vz.xy)*.16-vz.xy*min(vD,1.)*.018,min(vD*2.,2.)); r*=exp(-vD*vec3(1.3,.75,.95)*.8); r+=vec3(.012,.018,.008)*(1.-exp(-vD*1.2))*(uSunCol*.3+.2);
   vec3 ref=skyMap(reflect(-v,n),2.)*F+uSunCol*min(spec(n,v,.06),14.)*F*2.; float a=smoothstep(.004,.05,vD); gl_FragColor=vec4((r*(1.-F)+ref)*a,a); }`;
 
-export function makeWaterMaterial() { return new THREE.ShaderMaterial({ uniforms: { ...shared, ...refractUniforms, uCalm: { value: 1 } }, vertexShader: `attribute float aDepth; varying float vD; varying vec3 vW; varying vec3 vN; void main(){ vD=aDepth; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; }`, fragmentShader: WATER, transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); }
+export function makeWaterMaterial() { return new THREE.ShaderMaterial({ uniforms: { ...shared, ...refractUniforms, uCalm: { value: 1 } }, vertexShader: `attribute float aDepth; varying float vD; varying vec3 vW; varying vec3 vN; void main(){ vD=aDepth; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; }`, fragmentShader: water(), transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); }
 
 /** A box with its long edges eased, as a joiner would leave them. */
 function rounded(w: number, h: number, d: number, r: number) { const s = new THREE.Shape(), long = w >= h && w >= d ? 'x' : h >= d ? 'y' : 'z', [a, b, l] = long === 'x' ? [d, h, w] : long === 'y' ? [w, d, h] : [w, h, d], x = a / 2 - r, y = b / 2 - r; s.moveTo(-x, -y); s.lineTo(x, -y); s.lineTo(x, y); s.lineTo(-x, y); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: l - 2 * r, bevelEnabled: true, bevelSize: r, bevelThickness: r, bevelSegments: 2, curveSegments: 1 }); g.translate(0, 0, -l / 2 + r); if (long === 'x') g.rotateY(Math.PI / 2); if (long === 'y') g.rotateX(Math.PI / 2); return g; }
@@ -42,10 +58,12 @@ export class GlassView {
   constructor(private w: World, private as: Assets) {
     this.tex = new THREE.DataTexture(this.data, WU, WV); this.tex.wrapS = THREE.RepeatWrapping; this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter; this.build(w.con); this.clear.add(this.lid); this.solid.add(this.lidSolid);
   }
-  private mat(back: boolean, tint = 1) {
-    const m = new THREE.ShaderMaterial({ uniforms: { ...shared, ...refractUniforms, tWet: { value: this.tex }, tDrops: { value: this.as.tex.drops.c }, tDropN: { value: this.as.tex.drops.n }, uBack: { value: back ? 1 : 0 }, uTint: { value: tint } }, vertexShader: VERT, fragmentShader: GLASS, side: back ? THREE.BackSide : THREE.FrontSide, transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); this.mats.push(m); return m;
+  private mat(back: boolean, tint: number, wall: boolean) {
+    const m = new THREE.ShaderMaterial({ defines: { ...(wall ? { WALL: 1 } : {}), ...(tint > 2.5 ? { EDGE: 1 } : {}) }, uniforms: { ...shared, ...refractUniforms, tWet: { value: this.tex }, tDrops: { value: this.as.tex.drops.c }, tDropN: { value: this.as.tex.drops.n }, uBack: { value: back ? 1 : 0 }, uTint: { value: tint } }, vertexShader: VERT, fragmentShader: glass(), side: back ? THREE.BackSide : THREE.FrontSide, transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); this.mats.push(m); return m;
   }
-  private add(g: THREE.BufferGeometry, to: THREE.Group, tint = 1) { for (const back of [true, false]) { const m = new THREE.Mesh(g, this.mat(back, tint)); m.renderOrder = back ? 1 : 4; m.frustumCulled = false; to.add(m); } }
+  private add(g: THREE.BufferGeometry, to: THREE.Group, tint = 1) { const wall = (g.getAttribute('aWall').array as Float32Array).some((x, i) => !(i & 1) && x > -0.5); for (const back of [true, false]) { const m = new THREE.Mesh(g, this.mat(back, tint, wall)); m.renderOrder = back ? 1 : 4; m.frustumCulled = false; to.add(m); if (back && !wall && tint < 2) this.extra.push(m); } }
+  /** Skins that add little to the picture: the far side of the outer surface. */
+  private extra: THREE.Mesh[] = []; set light(on: boolean) { for (const m of this.extra) m.visible = !on; }
   private lathe(pts: [number, number][], wall: boolean, seg = 128) {
     const c = this.w.con, g = new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), seg), P = g.getAttribute('position'), n = P.count, a = new Float32Array(n * 2).fill(-1), uv = new Float32Array(n * 2), per = perimeter(c), base = this.w.env.wallBase;
     for (let i = 0; i < n; i++) { const y = P.getY(i), f = 0.25 - Math.floor(i / pts.length) / seg; uv[i * 2] = f * per; uv[i * 2 + 1] = y; if (wall) { a[i * 2] = f + 1; a[i * 2 + 1] = (y - base) / (c.height - base); } } g.setAttribute('aWall', new THREE.BufferAttribute(a, 2)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g;

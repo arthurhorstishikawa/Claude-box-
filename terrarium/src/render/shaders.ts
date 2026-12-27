@@ -7,6 +7,8 @@ export const shared = {
   uEnvRot: { value: 0 },
   uEnvGain: { value: 1 },
   uTime: { value: 0 },
+  uNoise: { value: null as THREE.Data3DTexture | null }, // random values on a grid, read back smoothly
+  uSky: { value: null as THREE.Texture | null },         // the surroundings as the lens sees them, already blurred
   uFieldA: { value: null as THREE.Texture | null }, // wetness, sand, gravel, moss
   uFieldB: { value: null as THREE.Texture | null }, // mould, detritus, burrows, standing water
   uFieldBox: { value: new THREE.Vector4() },        // origin xz, size xz
@@ -14,7 +16,15 @@ export const shared = {
   uSunCol: { value: new THREE.Color() },
 };
 
-export const NOISE = /* glsl */ `
+/** On phones the noise is read from a small volume texture: one lookup instead of eight hashes. */
+let cheap = false;
+export const noise = () => (cheap ? NOISE_TEX : NOISE);
+const NOISE_TEX = /* glsl */ `
+uniform highp sampler3D uNoise;
+float vnoise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return texture(uNoise,(i+f+.5)*.015625).r; }
+float fbm(vec3 p){ return vnoise(p)*.5+vnoise(p*2.03)*.27+vnoise(p*4.1)*.15+vnoise(p*8.3)*.08; }
+`;
+const NOISE = /* glsl */ `
 float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 float vnoise(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),f.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),f.x),f.y),
@@ -24,6 +34,7 @@ float fbm(vec3 p){ return vnoise(p)*.5+vnoise(p*2.03)*.27+vnoise(p*4.1)*.15+vnoi
 export const ENV_GLSL = /* glsl */ `
 uniform sampler2D uEnv; uniform float uEnvRot; uniform float uEnvGain;
 vec3 skyMap(vec3 d,float lod){ float a=atan(d.z,d.x)+uEnvRot; vec2 uv=vec2(a*.15915494+.5, asin(clamp(d.y,-1.,1.))*.31830989+.5); return textureLod(uEnv,uv,lod).rgb*uEnvGain; }
+uniform sampler2D uSky; vec3 skySoft(vec3 d){ return textureLod(uSky,vec2((atan(d.z,d.x)+uEnvRot)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5),0.).rgb*uEnvGain; }
 vec3 envSoft(vec3 d,float lod){ vec3 s=skyMap(d,lod)*2.; vec3 t=normalize(cross(d,vec3(.01,1.,.02))),b=cross(t,d); float r=exp2(lod)*.0075;
   for(int i=0;i<6;i++){ float a=float(i)*1.0472; s+=skyMap(normalize(d+(t*cos(a)+b*sin(a))*r),lod); } return min(s/8.,vec3(14.)); }
 `;
@@ -48,8 +59,9 @@ float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity,
 }
 `;
 let patched = false;
-export function patchThree(taps: number) {
-  if (patched) return; patched = true;
+export function patchThree(taps: number, light: boolean) {
+  if (patched) return; patched = true; cheap = light;
+  if (light) { const n = 64, d = new Uint16Array(n ** 3); let s = 0x2545f491; for (let i = 0; i < d.length; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; d[i] = THREE.DataUtils.toHalfFloat((s >>> 0) / 4294967296); } const t = new THREE.Data3DTexture(d, n, n, n); t.format = THREE.RedFormat; t.type = THREE.HalfFloatType; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 2; t.needsUpdate = true; shared.uNoise.value = t; }
   const c = THREE.ShaderChunk.shadowmap_pars_fragment, a = c.indexOf('float getShadow('), b = c.indexOf('vec2 cubeToUV');
   const end = b > 0 ? c.lastIndexOf('}', b) + 1 : c.lastIndexOf('}') + 1;
   THREE.ShaderChunk.shadowmap_pars_fragment = `#define PCSS_BLOCK ${Math.max(5, Math.round(taps * 0.5))}\n#define PCSS_TAPS ${taps}\n` + c.slice(0, a) + PCSS + c.slice(end);
@@ -66,12 +78,12 @@ export interface SurfaceHooks {
 export function hook(m: THREE.MeshStandardMaterial, h: SurfaceHooks) {
   m.customProgramCacheKey = () => h.key;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, h.uniforms ?? {});
+    Object.assign(s.uniforms, { uNoise: shared.uNoise }, h.uniforms ?? {});
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWorld; varying vec3 vWNormal;\n${h.vertPars ?? ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${h.vertNormal ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${h.vert ?? ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 wq=vec4(transformed,1.); vec3 wn=objectNormal;\n#ifdef USE_INSTANCING\nwq=instanceMatrix*wq; wn=mat3(instanceMatrix)*wn;\n#endif\nvWorld=(modelMatrix*wq).xyz; vWNormal=normalize(mat3(modelMatrix)*wn); }`);
-    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWorld; varying vec3 vWNormal;\n${NOISE}\n${h.fragPars ?? ''}`)
+    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWorld; varying vec3 vWNormal;\n${noise()}\n${h.fragPars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${h.color ?? ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${h.rough ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h.normal ?? ''}`)
@@ -94,9 +106,9 @@ export function depthFor(h: Pick<SurfaceHooks, 'vertPars' | 'vert' | 'vertNormal
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side });
   m.customProgramCacheKey = () => 'd' + h.key;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, h.uniforms ?? {});
+    Object.assign(s.uniforms, { uNoise: shared.uNoise }, h.uniforms ?? {});
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${h.cut ? 'varying vec3 vWorld;' : ''}\n${h.vertPars ?? ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvec3 objectNormal=normal;\n${h.vertNormal ?? ''}\n${h.vert ?? ''}`);
-    if (h.cut) s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE}\n${h.cutPars ?? ''}`).replace('#include <map_fragment>', h.cut);
+    if (h.cut) s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${noise()}\n${h.cutPars ?? ''}`).replace('#include <map_fragment>', h.cut);
   };
   return m;
 }

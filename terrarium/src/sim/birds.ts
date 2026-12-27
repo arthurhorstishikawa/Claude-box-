@@ -111,7 +111,7 @@ function parenting(w: World, a: Agent, n: Nest, hun: number): boolean {
   }
   if (eggs) { const sitting = w.agents.some((b) => b !== a && b.nest === n.id && (b.act === 'brood' || (b.food === 'brood' && b.act === 'fly'))); if (sitting || (a.sp === 'quail' && !a.female) || hun > 0.72 || a.hyd < 0.35) return false; toNest(w, a, n, 'brood'); return true; }
   if (!a.female) return false;
-  if (!a.brood && a.res > resMax(a) * 0.45 && r.chance(0.3)) { const dad = w.agents.find((b) => b.nest === n.id && b !== a) ?? a; conceive(w, a, dad); } if (a.brood && a.brood.t <= 0) { toNest(w, a, n, 'lay'); return true; } return false;
+  if (!a.brood && a.res > resMax(a) * 0.45 && w.crowd(a.sp) + def(a).clutch * 0.5 <= w.cap(a.sp) && r.chance(0.3)) { const dad = w.agents.find((b) => b.nest === n.id && b !== a) ?? a; conceive(w, a, dad); } if (a.brood && a.brood.t <= 0) { toNest(w, a, n, 'lay'); return true; } return false;
 }
 
 // ------------------------------------------------------------------ deciding
@@ -134,7 +134,7 @@ function think(w: World, a: Agent) {
   if (fullness(a) < 0.9 && r.chance(B(a).bugs * (0.02 + 0.34 * need(a))) && toPrey(w, a)) return;
   if (hun > 0.34 && r.chance(0.25 + hun) && toDish(w, a)) return;
   // pairing
-  if (isAdult(a) && !nest && a.cool <= 0 && !a.brood && a.res > resMax(a) * 0.45 && a.health > 0.7 && w.count[a.sp] < w.cap(a.sp) && !a.female) {
+  if (isAdult(a) && !nest && a.cool <= 0 && !a.brood && a.res > resMax(a) * 0.45 && a.health > 0.7 && w.crowd(a.sp) < w.cap(a.sp) && !a.female) {
     const m = nearest(w, a, 200, (b) => b.sp === a.sp && b.female && isAdult(b) && !b.nest && !b.brood && b.cool <= 0 && b.act !== 'sleep' && b.on !== On.Air && b.res > resMax(b) * 0.35); if (m) { if (flier(a) && m.on === On.Perch ? toPerch(w, a, 'court', 'near', m, m.id) : (go(w, a, 'court', m.x + r.range(-1, 1) * 8, standing(w, m.x, m.z), m.z + r.range(-1, 1) * 8, -1, m.id), true)) return; }
   }
   // time to spare

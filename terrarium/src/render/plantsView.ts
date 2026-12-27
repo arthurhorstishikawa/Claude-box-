@@ -57,9 +57,11 @@ const CUT = /* glsl */ `if(vA.z>.004){ vec2 q=vUvL; float e=min(min(q.y,1.-q.y)*
 const MAXI = 1400;
 /** One instanced draw for each kind of leaf. */
 class Batch {
-  mesh: THREE.InstancedMesh; a: THREE.InstancedBufferAttribute; b: THREE.InstancedBufferAttribute; n = 0;
+  mesh: THREE.InstancedMesh; a: THREE.InstancedBufferAttribute; b: THREE.InstancedBufferAttribute; n = 0; private shapes: THREE.BufferGeometry[];
+  /** A lighter cut of the same leaf, for when the whole aviary is in view. */
+  far(on: boolean) { const g = this.shapes[on ? 1 : 0]; if (this.mesh.geometry !== g) this.mesh.geometry = g; }
   constructor(kind: string, as: Assets, q: Quality) {
-    const g = GEO[kind](Math.min(1.4, 0.6 + q.lod * 0.45)), L = LOOK[kind], T = as.tex[L.tex]; this.a = new THREE.InstancedBufferAttribute(new Float32Array(MAXI * 4), 4); this.b = new THREE.InstancedBufferAttribute(new Float32Array(MAXI * 4), 4); this.a.setUsage(THREE.DynamicDrawUsage); this.b.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iA', this.a); g.setAttribute('iB', this.b);
+    const g = GEO[kind](Math.min(1.4, 0.6 + q.lod * 0.45)), L = LOOK[kind], T = as.tex[L.tex]; this.a = new THREE.InstancedBufferAttribute(new Float32Array(MAXI * 4), 4); this.b = new THREE.InstancedBufferAttribute(new Float32Array(MAXI * 4), 4); this.a.setUsage(THREE.DynamicDrawUsage); this.b.setUsage(THREE.DynamicDrawUsage); this.shapes = [g, GEO[kind](0.4)]; for (const s of this.shapes) { s.setAttribute('iA', this.a); s.setAttribute('iB', this.b); }
     const h: SurfaceHooks = { key: 'leaf' + kind, uniforms: { ...shared, tA: { value: T.c }, tN: { value: T.n }, uTint: { value: new THREE.Vector3(...L.tint) } }, vertPars: LEAF_V + 'varying vec2 vUvL;', vertNormal: 'vec3 lp=position; leafBend(lp,objectNormal);', vert: 'transformed=lp; vA=iA; vB=iB; vL=aLf; vUvL=uv; vP=position;',
       fragPars: `uniform sampler2D tA,tN; uniform vec3 uTint; varying vec4 vA,vB; varying vec2 vL,vUvL; varying vec3 vP; vec3 gLeaf; float gDead;`,
       color: /* glsl */ `float bite=1.; ${CUT} vec3 lc=texture2D(tA,vUvL).rgb*uTint; float lum=dot(lc,vec3(.3,.6,.1)); lc=mix(lc,lc*vec3(1.35,1.18,.7)+vec3(.01,.016,0.),clamp((.45-vB.w)*1.3,0.,.6)); lc*=.82+.36*vB.z;
@@ -111,7 +113,7 @@ export class PlantView {
   private mossA: THREE.InstancedBufferAttribute; private mossI: THREE.InstancedBufferAttribute;
   private sporeGeometry() { const path = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.03, 0.45, 0), new THREE.Vector3(0.0, 0.85, 0.03), new THREE.Vector3(0.09, 1, 0.06)]), a = new THREE.TubeGeometry(path, 12, 0.012, 5), b = new THREE.SphereGeometry(0.05, 8, 6); b.scale(1, 1.7, 1); b.rotateZ(-0.9); b.translate(0.14, 0.99, 0.07); const tint = (g: THREE.BufferGeometry, c: THREE.Color) => g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.getAttribute('position').count }, () => [c.r, c.g, c.b]).flat(), 3)); tint(a, lin(0x9a4a22)); tint(b, lin(0x8c7a2c)); return mergeGeometries([a, b])!; }
   update(cam: THREE.PerspectiveCamera) {
-    const now = performance.now(), near = cam.position.length() < 34 * Math.min(2, this.w.con.flora ?? 1); this.moss.visible = near; this.mossFar.visible = !near; this.mossFar.castShadow = !this.w.con.birds;
+    const now = performance.now(), near = cam.position.length() < 34 * Math.min(2, this.w.con.flora ?? 1); this.moss.visible = near; this.mossFar.visible = !near; this.mossFar.castShadow = !this.w.con.birds; for (const k in this.batches) this.batches[k].far(!!this.w.con.birds && !near);
     if ((this.seen !== this.w.plantVersion && now - this.at > 140) || this.terV !== this.w.ter.decorVersion) { this.seen = this.w.plantVersion; this.at = now; this.leaves(); }
     if (Math.abs(this.w.env.clock - this.mossAt) > 0.03 || this.terV !== this.w.ter.decorVersion) { this.mossAt = this.w.env.clock; this.mosses(); } this.terV = this.w.ter.decorVersion;
   }

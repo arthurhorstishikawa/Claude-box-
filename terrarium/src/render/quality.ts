@@ -6,8 +6,12 @@ export const QUALITY: Record<QualityId, Quality> = {
   high: { name: 'High', pixel: 1.8, msaa: 4, ao: true, aoSamples: 12, aoScale: 0.5, dofTaps: 26, shadow: 2048, shadowTaps: 14, moss: 1, debris: 1, lod: 1, aniso: 8, shadowEvery: 1 },
   ultra: { name: 'Ultra', pixel: 2.5, msaa: 4, ao: true, aoSamples: 20, aoScale: 0.75, dofTaps: 44, shadow: 4096, shadowTaps: 24, moss: 1.35, debris: 1.3, lod: 1.5, aniso: 16, shadowEvery: 1 },
 };
-/** A cautious first guess; the frame-time governor lowers the resolution further if needed. */
+/** The name the browser gives the graphics chip, if it tells. */
+function chip(): string { try { const g = document.createElement('canvas').getContext('webgl2'); if (!g) return ''; const e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return n; } catch { return ''; } }
+/** True when there is no graphics chip behind the page and the processor paints every pixel. */
+export const drawnBySoftware = () => /swiftshader|llvmpipe|softpipe|basic render|software/i.test(chip());
+/** A cautious first guess; the governor takes it from there. */
 export function guessQuality(): QualityId {
-  const mem = (navigator as { deviceMemory?: number }).deviceMemory ?? 4, cores = navigator.hardwareConcurrency ?? 4, touch = matchMedia('(pointer: coarse)').matches;
-  if (!touch) return cores >= 8 ? 'high' : 'medium'; return mem >= 6 && cores >= 8 ? 'medium' : mem >= 3 && cores >= 6 ? 'medium' : 'low';
+  const name = chip(), mem = (navigator as { deviceMemory?: number }).deviceMemory ?? 4, cores = navigator.hardwareConcurrency ?? 4, touch = matchMedia('(pointer: coarse)').matches; if (/swiftshader|llvmpipe|softpipe|basic render|software/i.test(name)) return 'low';
+  if (touch) return mem >= 4 && cores >= 6 ? 'medium' : 'low'; return /nvidia|geforce|rtx|radeon (rx|pro)|apple m\d/i.test(name) ? 'high' : cores >= 4 ? 'medium' : 'low';
 }

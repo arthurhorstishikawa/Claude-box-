@@ -97,18 +97,18 @@ class Flock {
 interface Pose { pos: THREE.Vector3; yaw: number; pitch: number; roll: number; spread: number; flap: number; amp: number; hy: number; hp: number; tuck: number; step: number; stride: number; grip: number; jaw: number; fluff: number; crouch: number; fan: number; tail: number; eye: number; gy: number; gp: number; look: number; seen: number; t: number; hop: number; aim: THREE.Vector3; len: number }
 
 export class BirdView {
-  group = new THREE.Group(); private flocks = {} as Record<BirdId, Flock>; private poses = new Map<number, Pose>(); private frame = 0; private nests = new Map<number, { g: THREE.Group; built: number }>(); private eggs: THREE.InstancedMesh; private seeds: THREE.InstancedMesh; private seedAt = ''; private straw: THREE.Material;
+  group = new THREE.Group(); private flocks = {} as Record<BirdId, Flock>; private poses = new Map<number, Pose>(); private frame = 0; private nests = new Map<number, { g: THREE.Group; built: number }>(); private eggs: THREE.InstancedMesh; private seeds: THREE.InstancedMesh; private seedAt = ''; private grain: THREE.BufferGeometry[] = []; private straw: THREE.Material;
   constructor(private w: World, q: Quality) {
     for (const b of BIRD_IDS as BirdId[]) { this.flocks[b] = new Flock(b, q); for (const l of this.flocks[b].lods) this.group.add(l.mesh); }
     const em = hook(new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.15 }), { key: 'bigegg', vertPars: 'varying vec3 vLo; varying float vI;', vert: 'vLo=position; vI=float(gl_InstanceID);', fragPars: 'varying vec3 vLo; varying float vI;', color: 'float ol=smoothstep(.3,.22,diffuseColor.b); float sp=smoothstep(.62,.7,vnoise(vLo*7.+vI*3.))+smoothstep(.7,.74,vnoise(vLo*17.+vI)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.07,.04,.02),clamp(sp,0.,1.)*ol*.75);', sss: 'sssColor=diffuseColor.rgb*.5; sssWrap=.6;' });
     const eg = new THREE.SphereGeometry(1, 28, 20), P = eg.getAttribute('position'); for (let i = 0; i < P.count; i++) { const y = P.getY(i), k = 0.76 * (1 - 0.14 * y); P.setX(i, P.getX(i) * k); P.setZ(i, P.getZ(i) * k); } eg.computeVertexNormals(); this.eggs = new THREE.InstancedMesh(eg, em, 60);
-    const sm = hook(new THREE.MeshStandardMaterial({ roughness: 0.5 }), { key: 'seed', sss: 'sssColor=diffuseColor.rgb*.5; sssWrap=.4;' }), sg = new THREE.SphereGeometry(1, 7, 5); sg.scale(1, 0.7, 0.72); this.seeds = new THREE.InstancedMesh(sg, sm, 1500); for (const m of [this.eggs, this.seeds]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.group.add(m); }
+    const sm = hook(new THREE.MeshStandardMaterial({ roughness: 0.5 }), { key: 'seed', sss: 'sssColor=diffuseColor.rgb*.5; sssWrap=.4;' }), sg = new THREE.SphereGeometry(1, 7, 5); sg.scale(1, 0.7, 0.72); this.grain = [sg, new THREE.SphereGeometry(1, 4, 2).scale(1.1, 0.77, 0.8)]; this.seeds = new THREE.InstancedMesh(sg, sm, 1500); for (const m of [this.eggs, this.seeds]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.group.add(m); }
     this.straw = hook(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }), { key: 'straw', sss: 'sssColor=diffuseColor.rgb*.6; sssWrap=.4;' });
   }
   posOf(id: number) { return this.poses.get(id)?.aim ?? null; }
   each(f: (id: number, p: THREE.Vector3, len: number) => void) { this.poses.forEach((p, id) => f(id, p.aim, p.len)); }
   update(dt: number, alpha: number, speed: number, cam: THREE.PerspectiveCamera, height: number) {
-    this.frame++; const { w } = this, px = height / (2 * Math.tan((cam.fov * Math.PI) / 360)); if (!w.con.birds) return;
+    this.frame++; const { w } = this, px = height / (2 * Math.tan((cam.fov * Math.PI) / 360)); if (!w.con.birds) return; const far = cam.position.length() > 80; this.seeds.geometry = this.grain[far ? 1 : 0]; this.seeds.castShadow = !far;
     for (const a of w.agents) if (isBird(a.sp)) this.bird(a, dt, alpha, Math.min(speed, 4), cam, px);
     for (const it of w.items) if (it.kind === 'corpse' && isBird(it.sp as AnimalId)) this.body(it, cam, px);
     for (const [id, p] of this.poses) if (p.seen !== this.frame) this.poses.delete(id); for (const b of BIRD_IDS as BirdId[]) this.flocks[b].flush(); this.nesting(); this.food();
@@ -172,6 +172,6 @@ export class BirdView {
     for (const d of D) { const fill = clamp(d.food!.c / (DISH_FULL * (d.size / 5.4) ** 2)), R = d.size * 0.84 * Math.sqrt(Math.min(1, fill * 3 + 0.02)), top = d.size * (0.12 + 0.2 * Math.sqrt(fill)); for (let i = 0; i < per && fill > 0.0005; i++) { if (i / per > 0.15 + fill * 2.4) break; const h = (q: number) => hash(i + d.id * 977, q), r = Math.sqrt((i + 0.5) / per) * R, a = i * 2.39996 + h(1) * 0.3, dome = 1 - (r / Math.max(R, 0.1)) ** 2 * 0.4, big = h(2) > 0.965; E.set(h(3) * 6, h(4) * 6, h(5) * 6); M.compose(V.set(d.x + Math.cos(a) * r, d.y + lerp(d.size * 0.12, top * dome, 0.9) + h(6) * 0.09, d.z + Math.sin(a) * r), Q.setFromEuler(E), S.setScalar(big ? 0.34 : 0.13 + 0.05 * h(7))); this.seeds.setMatrixAt(n, M); this.seeds.setColorAt(n++, big ? pal[4 + (i % 2)] : pal[Math.floor(h(8) * 4)]); } }
     this.seeds.count = n; this.seeds.instanceMatrix.needsUpdate = true; if (this.seeds.instanceColor) this.seeds.instanceColor.needsUpdate = true;
   }
-  dispose() { for (const b of BIRD_IDS as BirdId[]) this.flocks[b].dispose(); for (const id of [...this.nests.keys()]) this.drop(id); for (const m of [this.eggs, this.seeds]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } this.straw.dispose(); }
+  dispose() { for (const b of BIRD_IDS as BirdId[]) this.flocks[b].dispose(); for (const id of [...this.nests.keys()]) this.drop(id); for (const g of this.grain) g.dispose(); for (const m of [this.eggs, this.seeds]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } this.straw.dispose(); }
 }
 void ANIMALS;

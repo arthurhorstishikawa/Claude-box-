@@ -39,6 +39,8 @@ export class World implements PlantHost {
   }
   get day() { return this.env.clock; }
   /** Most of one kind the container can hold before crowding stops them breeding. */
+  /** Living animals of a kind together with those about to hatch. */
+  crowd(sp: AnimalId) { return this.count[sp] + this.eggs.reduce((n, e) => n + (e.sp === sp ? e.k : 0), 0); }
   cap(sp: AnimalId) { return isBird(sp) ? ANIMALS[sp].cap : Math.round(ANIMALS[sp].cap * (this.con.room ?? 1)); }
   private perchList: Perch[] = []; private perchAt = -1;
   /** Every twig a bird could sit on. */

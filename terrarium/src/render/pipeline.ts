@@ -45,7 +45,7 @@ const COMP = /* glsl */ `uniform sampler2D tColor; uniform sampler2D tAo; unifor
 void main(){ vec3 c=texture2D(tColor,vUv).rgb; if(uAo>0.){ vec4 a=texture2D(tAo,vUv); float l=dot(c,vec3(.25,.6,.15)), ao=mix(1.,a.a,uAo*(1.-.45*smoothstep(.5,2.2,l)));
   vec3 tint=c/(l+.12); vec3 m=max(vec3(ao),ao*(ao*(ao*(tint*.35)-tint*.25)+.95)); c=c*m+a.rgb*tint*.42*uAo; } gl_FragColor=vec4(min(c,vec3(60.)),1.); }`;
 const MERGE = /* glsl */ `${DEPTH} uniform sampler2D tScene; uniform sampler2D tGlass; uniform sampler2D tFocus; uniform vec3 uFocus;
-void main(){ float F0=clamp(texture2D(tFocus,vec2(.5)).r,uFocus.x*.45,uFocus.x*1.35); vec4 g=texture2D(tGlass,vUv); vec3 c=texture2D(tScene,vUv).rgb*(1.-g.a)+g.rgb; float d=lin(vUv); float coc=clamp((1./F0-1./min(d,F0*5.))*uFocus.y,-uFocus.z*.6,uFocus.z); gl_FragColor=vec4(max(c,vec3(0.)),coc); }`;
+void main(){ float F0=clamp(texture2D(tFocus,vec2(.5)).r,uFocus.x*.45,uFocus.x*1.35); vec4 g=texture2D(tGlass,vUv); vec3 c=min(texture2D(tScene,vUv).rgb,vec3(60.))*(1.-g.a)+g.rgb; float d=lin(vUv); float coc=clamp((1./F0-1./min(d,F0*5.))*uFocus.y,-uFocus.z*.6,uFocus.z); gl_FragColor=vec4(max(c,vec3(0.)),coc); }`;
 // Autofocus: nearest-weighted depth around the centre of the frame, eased over time by blending into one pixel
 const AF = /* glsl */ `${DEPTH} uniform float uRate; uniform float uWant; void main(){ float s=0.,w=0.; for(int i=0;i<24;i++){ float r=sqrt((float(i)+.5)/24.)*.09,a=float(i)*2.3999632; float d=lin(vec2(.5)-.5*uProj.zw+vec2(cos(a),sin(a))*r); float k=1./(d*d); s+=d*k; w+=k; } float f=uWant>0.?uWant:s/w; gl_FragColor=vec4(f,0.,0.,uRate); }`;
 const DOF = /* glsl */ `uniform sampler2D tScene; uniform vec2 uPx; float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
@@ -82,19 +82,19 @@ export class Pipeline {
   private aoA!: THREE.WebGLRenderTarget; private aoB!: THREE.WebGLRenderTarget; private dofT!: THREE.WebGLRenderTarget; private mips: THREE.WebGLRenderTarget[] = [];
   private ao: Pass; private blur: Pass; private comp: Pass; private merge: Pass; private dof: Pass; private down: Pass; private up: Pass; private fin: Pass; private af: Pass; private afT: THREE.WebGLRenderTarget; /** Known distance to keep sharp, or 0 to focus on whatever is in the middle. */ lock = 0; fresh = true;
   /** Set each frame by the stage. */
-  exposure = 1; night = 0; warm = 0.4; focus = 40; aperture = 1; w = 1; h = 1;
+  private made = ''; exposure = 1; night = 0; warm = 0.4; focus = 40; aperture = 1; w = 1; h = 1;
   constructor(private r: THREE.WebGLRenderer, public q: Quality) {
     const d = { tDepth: null, uProj: new THREE.Vector4(), uNF: new THREE.Vector2() };
     this.ao = new Pass(AO, U({ ...d, tColor: null, uPx: new THREE.Vector2(), uRadius: 1.5 }), { SAMPLES: Math.max(4, q.aoSamples) }); this.blur = new Pass(BLUR, U({ ...d, tAo: null, uDir: new THREE.Vector2() }));
-    this.comp = new Pass(COMP, U({ tColor: null, tAo: null, uAo: q.ao ? 1 : 0 })); this.merge = new Pass(MERGE, U({ ...d, tScene: null, tGlass: null, uFocus: new THREE.Vector3(), tFocus: null })); this.af = new Pass(AF, U({ ...d, uRate: 1, uWant: 0 })); this.af.mat.transparent = true; this.af.mat.blending = THREE.NormalBlending; this.afT = this.rt(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.comp = new Pass(COMP, U({ tColor: null, tAo: null, uAo: 1 })); this.merge = new Pass(MERGE, U({ ...d, tScene: null, tGlass: null, uFocus: new THREE.Vector3(), tFocus: null })); this.af = new Pass(AF, U({ ...d, uRate: 1, uWant: 0 })); this.af.mat.transparent = true; this.af.mat.blending = THREE.NormalBlending; this.afT = this.rt(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.dof = new Pass(DOF, U({ tScene: null, uPx: new THREE.Vector2(), uMax: 10 }), { TAPS: q.dofTaps || 1 }); this.down = new Pass(DOWN, U({ t: null, uPx: new THREE.Vector2(), uFirst: 0 })); this.up = new Pass(UP, U({ t: null, tBase: null, uPx: new THREE.Vector2() }));
     this.fin = new Pass(FINAL, U({ tScene: null, tDof: null, tBloom: null, uDof: 0, uBloom: 0.35, uExp: 1, uTime: 0, uNight: 0, uAspect: 1, uPx: new THREE.Vector2(), uWarm: 0.4 }));
   }
   private rt(w: number, h: number, o: THREE.RenderTargetOptions = {}) { return new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, ...o }); }
   setSize(w: number, h: number) {
-    if (w === this.w && h === this.h) return; this.dispose(); this.w = w; this.h = h; const q = this.q;
-    this.color = this.rt(w, h, { depthBuffer: true, samples: q.msaa }); this.color.depthTexture = new THREE.DepthTexture(this.color.width, this.color.height, THREE.UnsignedIntType);
-    this.scene = this.rt(w, h, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.glass = this.rt(w, h, { samples: q.msaa ? 4 : 0 }); this.merged = this.rt(w, h);
+    if (w === this.w && h === this.h && this.made === `${this.q.msaa}${this.q.ao}`) return; this.dispose(); this.w = w; this.h = h; const q = this.q;
+    this.color = this.rt(w, h, { depthBuffer: true, samples: q.msaa, ...(q.ao ? {} : { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }) }); this.made = `${q.msaa}${q.ao}`; this.color.depthTexture = new THREE.DepthTexture(this.color.width, this.color.height, THREE.UnsignedIntType);
+    this.scene = q.ao ? this.rt(w, h, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }) : this.color; /* nothing to composite: the glass refracts the plain image */ this.glass = this.rt(w, h, { samples: q.msaa }); this.merged = this.rt(w, h);
     const a = q.aoScale; this.aoA = this.rt(w * a, h * a); this.aoB = this.rt(w * a, h * a); this.dofT = this.rt(w / 2, h / 2); this.mips = []; for (let i = 1; i <= 6; i++) this.mips.push(this.rt(w / 2 ** i, h / 2 ** i));
   }
   dispose() { for (const t of [this.color, this.scene, this.glass, this.merged, this.aoA, this.aoB, this.dofT, ...this.mips]) if (t) { t.depthTexture?.dispose(); t.dispose(); } }
@@ -106,7 +106,7 @@ export class Pipeline {
       this.camera(this.ao, cam); let u = this.ao.mat.uniforms; u.tColor.value = this.scene.texture; u.uPx.value.set(1 / this.color.width, 1 / this.color.height); this.ao.render(r, this.aoA);
       this.camera(this.blur, cam); u = this.blur.mat.uniforms; u.tAo.value = this.aoA.texture; u.uDir.value.set(1 / this.aoA.width, 0); this.blur.render(r, this.aoB); u.tAo.value = this.aoB.texture; u.uDir.value.set(0, 1 / this.aoA.height); this.blur.render(r, this.aoA);
     }
-    let u = this.comp.mat.uniforms; u.tColor.value = this.color.texture; u.tAo.value = this.aoA.texture; this.comp.render(r, this.scene);
+    let u = this.comp.mat.uniforms; if (q.ao) { u.tColor.value = this.color.texture; u.tAo.value = this.aoA.texture; this.comp.render(r, this.scene); }
     r.setClearColor(0, 0); r.setRenderTarget(this.glass); r.clear(); r.render(clear, cam);
     this.camera(this.af, cam); u = this.af.mat.uniforms; u.uRate.value = this.fresh ? 1 : 0.14; u.uWant.value = this.lock; this.fresh = false; r.autoClear = false; this.af.render(r, this.afT); r.autoClear = true;
     this.merge.mat.uniforms.tFocus.value = this.afT.texture; this.camera(this.merge, cam); u = this.merge.mat.uniforms; u.tScene.value = this.scene.texture; u.tGlass.value = this.glass.texture; const px = this.h / 1080; u.uFocus.value.set(this.focus, this.aperture * this.focus * 26 * px, 15 * px); this.merge.render(r, this.merged);
